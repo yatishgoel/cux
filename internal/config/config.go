@@ -42,10 +42,13 @@ type StrategyConfig struct {
 }
 
 // UpdateCheckConfig controls whether cux checks for newer releases on
-// the GitHub repo. Off by default so installing cux never causes a
-// network call the user didn't ask for. `cux setup` offers to enable
-// it interactively. The cadence cap means we ping GitHub at most once
-// per CadenceHours regardless of how often `cux` runs.
+// the GitHub repo.
+//
+// On by default, and `cux setup` turns it on unconditionally — it was
+// off, behind an interactive prompt, until 1b3da0c made setup
+// zero-prompt. Disable it with `cux config set update_check.enabled
+// false`. The cadence cap means we ping GitHub at most once per
+// CadenceHours regardless of how often `cux` runs.
 type UpdateCheckConfig struct {
 	Enabled      bool `json:"enabled"`
 	CadenceHours int  `json:"cadence_hours"`
@@ -314,6 +317,12 @@ func Set(c Config, key, value string) (Config, error) {
 // accessor that renders Current, so the catalogue cannot claim a default
 // the code does not use — it used to restate them by hand, and two had
 // drifted (#41).
+//
+// Both columns carry the value as the config would hold it, never a
+// display placeholder: strategy.order's default renders as "" and it is
+// the printer that shows "(empty)". Putting the placeholder here would
+// make config.Set(c, key, info.Default) store the literal "(empty)" as a
+// drain priority, which is exactly the use the field name invites.
 type KeyInfo struct {
 	Key         string
 	Default     string
@@ -383,16 +392,9 @@ func Keys(c Config) []KeyInfo {
 	specs := keySpecs()
 	out := make([]KeyInfo, 0, len(specs))
 	for _, s := range specs {
-		def := s.render(d)
-		if def == "" {
-			// An empty string is not a readable default in a table; the
-			// hand-written catalogue rendered strategy.order's as
-			// "(empty)" and that display is preserved.
-			def = "(empty)"
-		}
 		out = append(out, KeyInfo{
 			Key:         s.key,
-			Default:     def,
+			Default:     s.render(d),
 			Description: s.description,
 			Current:     s.render(c),
 		})

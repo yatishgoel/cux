@@ -1017,7 +1017,13 @@ func cmdConfig(args []string) {
 			if len(cur) > curW {
 				cur = cur[:curW-1] + "…"
 			}
-			fmt.Printf("%-*s  %-*s  %s (default: %s)\n", keyW, k.Key, curW, cur, k.Description, k.Default)
+			// Keys() returns raw values; the placeholder for an empty
+			// default belongs to the display, not to the config package.
+			def := k.Default
+			if def == "" {
+				def = "(empty)"
+			}
+			fmt.Printf("%-*s  %-*s  %s (default: %s)\n", keyW, k.Key, curW, cur, k.Description, def)
 		}
 	case "edit":
 		if err := editConfigInteractive(); err != nil {
@@ -1707,26 +1713,6 @@ func enableUpdateChecks() error {
 		cfg.UpdateCheck.CadenceHours = 6
 	}
 	return config.Save(cfg)
-}
-
-// stripANSI removes ANSI escape sequences so we can measure visual width.
-func stripANSI(s string) string {
-	var out []byte
-	inEsc := false
-	for i := 0; i < len(s); i++ {
-		if inEsc {
-			if (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') {
-				inEsc = false
-			}
-			continue
-		}
-		if s[i] == '\x1b' {
-			inEsc = true
-			continue
-		}
-		out = append(out, s[i])
-	}
-	return string(out)
 }
 
 func stdinIsTTY() bool {

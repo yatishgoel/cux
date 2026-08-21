@@ -148,12 +148,13 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | UPD-002 | updater | The sidecar must parse as a well-formed 64-char hex SHA-256; empty or malformed bodies error rather than panic | INTENDED | `updater.parseChecksumSidecar` | `TestVerifyChecksumRejectsEmptySidecarWithoutPanicking`, `TestVerifyChecksumRejectsMalformedSidecar`, `TestParseChecksumSidecar` | 2 | Fixed in #4. Previously `strings.Fields(body)[0]` indexed out of range on an empty 200 response. Phase 1 defect **F**. |
 | CFGKEY-001 | config | Every default `cux config keys` advertises is the value `Defaults()` actually uses | INTENDED | `config.Keys` | `TestAdvertisedDefaultsMatchDefaults` | 4 | Fixed in #41. The catalogue restated each default as a hand-written string beside the accessor reading the live value; two had drifted. `Keys` now renders Default and Current through the same accessor, so divergence is structurally impossible. |
 | CFGKEY-002 | config | `theme` advertises `claude` and `update_check.enabled` advertises `true` | INTENDED | `config.Keys` | `TestPreviouslyDriftedDefaultsAreCorrect` | 4 | Fixed in #41. These are the two rows that had drifted; pinned by name so a regression identifies itself rather than appearing as one of nineteen anonymous rows. |
-| CFGKEY-003 | config | Every key in the catalogue is accepted by `config.Set` | INTENDED | `config.Set` | `TestEveryCatalogueKeyIsSettable` | 4 | Added in #41. Deriving defaults does not by itself stop a key being advertised that `Set` rejects. |
-| CFGKEY-004 | config | The catalogue has no duplicate keys, no empty descriptions, and renders an empty default as `(empty)` | INTENDED | `config.Keys` | `TestCatalogueIsWellFormed` | 4 | Added in #41. The `(empty)` rendering is preserved from the hand-written catalogue; `strategy.order` is the only key it applies to. |
+| CFGKEY-003 | config | Every key's accessor reads that key's own field and no other's | INTENDED | `config.Keys` | `TestEachKeyReadsItsOwnField` | 4 | Added in #41 after review. Because one accessor now renders both Default and Current, a copy-paste error corrupts them identically and CFGKEY-001 cannot see it — that guard is vacuous against the current implementation and only catches a re-introduced literal. Setting one key must move exactly one row. |
+| CFGKEY-004 | config | The catalogue is well formed, every key is settable, and every key is covered by the accessor check | INTENDED | `config.Keys` | `TestCatalogueIsWellFormedAndFullyCovered` | 4 | Added in #41 after review. `Keys` returns raw values on both columns; the `(empty)` placeholder moved to the printer, because `config.Set(c, key, info.Default)` storing the literal `(empty)` as a drain priority is the use the field name invites. |
 | SETUP-001 | setup | The set of slash commands `cux setup` verifies is exactly the set it installs | INTENDED | `main.slashCommands` | `TestVerifiedSlashCommandsMatchInstalledOnes` | 4 | Fixed in #41. The installer wrote nine files while the verifier checked eight. Both now derive from one map, and the test walks the real installed tree rather than that map, so re-introducing a hand-written list in either function still fails. |
 | SETUP-002 | setup | `cux/support.md` is installed **and** verified | INTENDED | `main.setupSlashCommandPaths` | `TestSupportSlashCommandIsBothInstalledAndVerified` | 4 | Fixed in #41. This is the defect itself: `cux setup` could report success with `support.md` missing, leaving `/cux:support` broken with no indication. |
-| SETUP-003 | setup | Every verified slash command is genuinely checked, so removing any one is detectable | INTENDED | `main.setupSlashCommandPaths` | `TestSetupInstalledFailsWhenACommandIsRemoved` | 4 | Added in #41. Guards against achieving parity by verifying nothing — a subtest per command. |
+| SETUP-003 | setup | `setupInstalled` reports false when any one installed command is missing | INTENDED | `main.setupInstalled` | `TestSetupInstalledFailsWhenACommandIsRemoved` | 4 | Added in #41; rewritten after review. The first version never called `setupInstalled` — it asserted a path it had just ranged over was still in the list, and would have passed with zero subtests if the list were empty, the exact mutation it claimed to guard. It now installs hooks and commands, asserts true, then removes each command in turn and asserts false. |
 | SETUP-004 | setup | Every embedded slash-command body is non-empty and resolves to a distinct path | INTENDED | `main.slashCommands` | `TestSlashCommandsAreWellFormed` | 4 | Added in #41. Keys are compile-time constants, never user input; the parent-reference check documents that rather than implying sanitisation exists. |
+| UPDCHK-001 | updater | `update_check.enabled` defaults to **true**, and README, package docs, and `cux config keys` all say so | INTENDED | `config.Defaults` | `TestPreviouslyDriftedDefaultsAreCorrect` | 4 | Fixed in #41 after review. `1b3da0c` flipped the default false→true without updating the README row, the `UpdateCheckConfig` doc ("Off by default so installing cux never causes a network call the user didn't ask for"), or the `updater` package doc ("cux makes no network call out of the box"). Correcting only `cux config keys` would have left the **user-facing privacy claim** as the surviving instance of the very defect #41 is about. |
 
 ---
 
@@ -161,10 +162,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 114 |
+| INTENDED | 115 |
 | LEGACY-CONTRACT | 1 |
 | UNRESOLVED | 3 |
-| **Total** | **118** |
+| **Total** | **119** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

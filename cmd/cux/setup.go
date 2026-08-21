@@ -66,9 +66,12 @@ func slashCommands() map[string][]byte {
 
 // slashCommandPath resolves one slashCommands key to an absolute path.
 // The keys are compile-time constants in this file, never user input, so
-// there is nothing to sanitise — but they are joined through
-// filepath.FromSlash so the nested "cux/" entries land in a subdirectory
-// on Windows too, rather than in a file with a slash in its name.
+// there is nothing to sanitise.
+//
+// FromSlash is belt-and-braces, not load-bearing: filepath.Join already
+// cleans, which converts separators on Windows, so the nested "cux/"
+// entries would land in a subdirectory either way. It is kept because it
+// states the intent at the point the slash-separated keys are consumed.
 func slashCommandPath(rel string) string {
 	return filepath.Join(paths.ClaudeDir(), "commands", filepath.FromSlash(rel))
 }
