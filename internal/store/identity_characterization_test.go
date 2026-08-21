@@ -171,39 +171,80 @@ func TestSortedSlotsFallsBackToNumericOnLengthDrift(t *testing.T) {
 	}
 }
 
-// ID-009 (BUG-ADJACENT): the drift check is by COUNT, not by SET. A
-// Sequence of the right length naming a slot that does not exist — and
-// omitting one that does — is trusted verbatim.
+// ID-009: Sequence is honoured only when it names each managed slot
+// exactly once. Any other sequence falls back to numeric order, and every
+// account still appears exactly once.
 //
-// Consequence: SortedSlots can return a phantom slot and silently drop a
-// real account, and it is the ordering used for display, rotation, and
-// the key slice fed to usage staleness accounting.
+// This was a BUG until #8. The drift check was by COUNT alone, so a
+// same-length-but-wrong sequence was trusted verbatim: [1 2 99] over
+// accounts {1,2,3} returned a phantom slot 99 and silently dropped the
+// real slot 3. That ordering feeds the account table, /switch rotation,
+// and the usage-staleness key slice.
 //
-// Pins CURRENT behavior. Phase 2 candidate.
-func TestSortedSlotsTrustsASameLengthButWrongSequence_BUG(t *testing.T) {
-	s := identityState()
-	s.Sequence = []int{1, 2, 99} // right length, slot 3 missing, 99 phantom
-
-	got := s.SortedSlots()
-
-	if len(got) != 3 {
-		t.Fatalf("SortedSlots() = %v, want length 3", got)
+// Evolved from `TestSortedSlotsTrustsASameLengthButWrongSequence_BUG`.
+func TestSortedSlotsRequiresSequenceToBeAPermutation(t *testing.T) {
+	cases := []struct {
+		name     string
+		sequence []int
+		want     []int
+	}{
+		{"correct permutation is honoured", []int{3, 1, 2}, []int{3, 1, 2}},
+		{"identity order is honoured", []int{1, 2, 3}, []int{1, 2, 3}},
+		{"phantom slot falls back to numeric", []int{1, 2, 99}, []int{1, 2, 3}},
+		{"duplicate entry falls back to numeric", []int{1, 1, 2}, []int{1, 2, 3}},
+		{"too short falls back to numeric", []int{3, 1}, []int{1, 2, 3}},
+		{"too long falls back to numeric", []int{1, 2, 3, 4}, []int{1, 2, 3}},
+		{"empty falls back to numeric", nil, []int{1, 2, 3}},
+		{"all phantoms falls back to numeric", []int{7, 8, 9}, []int{1, 2, 3}},
 	}
 
-	hasPhantom, hasReal := false, false
-	for _, slot := range got {
-		if slot == 99 {
-			hasPhantom = true
-		}
-		if slot == 3 {
-			hasReal = true
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			st := identityState()
+			st.Sequence = c.sequence
+
+			got := st.SortedSlots()
+			if len(got) != len(c.want) {
+				t.Fatalf("SortedSlots() = %v, want %v", got, c.want)
+			}
+			for i := range c.want {
+				if got[i] != c.want[i] {
+					t.Fatalf("SortedSlots() = %v, want %v", got, c.want)
+				}
+			}
+		})
+	}
+}
+
+// ID-012: the invariant that matters regardless of what Sequence says —
+// every managed account appears exactly once, and nothing else ever does.
+// A phantom slot offered as a swap target is the dangerous failure.
+func TestSortedSlotsAlwaysCoversEveryAccountExactlyOnce(t *testing.T) {
+	sequences := [][]int{
+		nil, {}, {1}, {1, 2}, {1, 2, 3}, {3, 2, 1},
+		{1, 2, 99}, {1, 1, 1}, {99, 98, 97}, {1, 2, 3, 3},
 	}
 
-	if !hasPhantom || hasReal {
-		t.Fatalf("defect appears fixed: SortedSlots() = %v (phantom=%v real3=%v). "+
-			"Update docs/behavior-inventory.md (ID-009) and this test together.",
-			got, hasPhantom, hasReal)
+	for _, seq := range sequences {
+		st := identityState()
+		st.Sequence = seq
+
+		got := st.SortedSlots()
+
+		seen := map[int]int{}
+		for _, slot := range got {
+			seen[slot]++
+		}
+		for slot := range st.Accounts {
+			if seen[slot] != 1 {
+				t.Errorf("sequence %v: slot %d appears %d times in %v, want exactly 1", seq, slot, seen[slot], got)
+			}
+		}
+		for slot := range seen {
+			if _, ok := st.Accounts[slot]; !ok {
+				t.Errorf("sequence %v: SortedSlots() = %v contains phantom slot %d", seq, got, slot)
+			}
+		}
 	}
 }
 

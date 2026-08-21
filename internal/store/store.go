@@ -356,10 +356,37 @@ func (s *State) NextInRotation(current int) int {
 	return s.Sequence[(idx+1)%len(s.Sequence)]
 }
 
+// sequenceIsPermutation reports whether Sequence names each managed slot
+// exactly once.
+//
+// The check used to be a length comparison alone, which a drifted
+// sequence of the right size passes: Sequence [1 2 99] over accounts
+// {1,2,3} was returned verbatim, offering slot 99 — which does not exist
+// — and hiding slot 3 entirely. That ordering feeds the account table,
+// /switch rotation, and the key slice used for usage-staleness
+// accounting, so a real account could vanish from rotation while a
+// phantom was offered as a swap target.
+func (s *State) sequenceIsPermutation() bool {
+	if len(s.Sequence) != len(s.Accounts) {
+		return false
+	}
+	seen := make(map[int]bool, len(s.Sequence))
+	for _, slot := range s.Sequence {
+		if _, ok := s.Accounts[slot]; !ok {
+			return false // names a slot that does not exist
+		}
+		if seen[slot] {
+			return false // names the same slot twice
+		}
+		seen[slot] = true
+	}
+	return true
+}
+
 // SortedSlots returns slots in Sequence order — the order users see when
 // listing or rotating. New entries are appended to the end on Add.
 func (s *State) SortedSlots() []int {
-	if len(s.Sequence) == len(s.Accounts) {
+	if s.sequenceIsPermutation() {
 		out := make([]int, len(s.Sequence))
 		copy(out, s.Sequence)
 		return out

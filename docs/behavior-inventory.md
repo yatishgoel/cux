@@ -67,7 +67,8 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | ID-006 | store | Resolving an email shared by two seats is **non-deterministic** (Go map order) | UNRESOLVED | `store.FindByEmail` | `TestResolveSharedEmailIsAmbiguousAcrossSeats` | 10 | Either seat is "correct" under today's contract. Slot or alias is the unambiguous path. A Provider dimension must not worsen this. |
 | ID-007 | store | `SortedSlots` returns `Sequence` when its **length** matches the account count | INTENDED | `store.State.SortedSlots` | `TestSortedSlotsUsesSequenceWhenLengthsAgree` | 10 | User-visible rotation order |
 | ID-008 | store | On length drift, falls back to numeric order and still returns every account | INTENDED | `store.State.SortedSlots` | `TestSortedSlotsFallsBackToNumericOnLengthDrift` | 10 | |
-| ID-009 | store | A **same-length but wrong** Sequence is trusted verbatim — a phantom slot is returned and a real account is dropped | BUG | `store.State.SortedSlots` | `TestSortedSlotsTrustsASameLengthButWrongSequence_BUG` | 2 | Drift check is by count, not by set. Feeds display, rotation, and usage-staleness key slices. |
+| ID-009 | store | `Sequence` is honoured only when it names each managed slot **exactly once**; any other sequence falls back to numeric order | INTENDED | `store.State.sequenceIsPermutation` | `TestSortedSlotsRequiresSequenceToBeAPermutation` | 2 | Fixed in #8. Was a BUG found during Phase 1: the drift check was by count alone, so `[1 2 99]` over accounts `{1,2,3}` returned a phantom slot and silently dropped a real account. Feeds the account table, `/switch` rotation, and usage-staleness key slices. |
+| ID-012 | store | Whatever `Sequence` says, every managed account appears **exactly once** and no phantom slot ever appears | INTENDED | `store.State.SortedSlots` | `TestSortedSlotsAlwaysCoversEveryAccountExactlyOnce` | 2 | Added in #8. The invariant that actually matters — a phantom slot offered as a swap target is the dangerous failure. |
 | ID-010 | store | `SortedSlots` on an empty pool returns an empty slice | INTENDED | `store.State.SortedSlots` | `TestSortedSlotsEmptyPool` | 10 | |
 | ID-011 | store | `CacheKey` joins UUID and OrgUUID, falling back to OrgUUID then email; two seats sharing an email get distinct keys | INTENDED | `store.Account.CacheKey` | `TestCacheKeyPrecedenceAndSeatSeparation` | 10 | Foundational for the Provider dimension. UUID **without** OrgUUID also falls back to email — the pair is required. |
 | CLASS-001 | hooks | Classifier tier boundaries: strong prose is event-agnostic; error-type and generic tiers are StopFailure-gated; generic needs a context word | INTENDED | `hooks.classifyRateLimit` | `TestClassifyFailureTierBoundaries` | 9 | Issue #39 shaped these guards |
@@ -112,12 +113,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 55 |
+| INTENDED | 57 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 7 |
+| BUG | 6 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 5 |
-| **Total** | **70** |
+| **Total** | **71** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
