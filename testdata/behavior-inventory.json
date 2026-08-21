@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "BUG": 7,
+    "BUG": 6,
     "DEAD-CODE": 2,
-    "INTENDED": 55,
+    "INTENDED": 57,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 5
   },
@@ -275,10 +275,20 @@
     {
       "id": "ID-009",
       "area": "store",
-      "classification": "BUG",
-      "test": "TestSortedSlotsTrustsASameLengthButWrongSequence_BUG",
+      "classification": "INTENDED",
+      "test": "TestSortedSlotsRequiresSequenceToBeAPermutation",
+      "source": "store.State.sequenceIsPermutation",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "ID-012",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestSortedSlotsAlwaysCoversEveryAccountExactlyOnce",
       "source": "store.State.SortedSlots",
-      "future_phase": 2
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "ID-010",
