@@ -30,11 +30,13 @@
     "cux": "bin/cux.js"
   },
   "scripts": {
-    "postinstall": "node install.js"
+    "postinstall": "node install.js",
+    "test": "node --test"
   },
   "files": [
     "bin/",
     "install.js",
+    "checksum.js",
     "README.md",
     "LICENSE"
   ],

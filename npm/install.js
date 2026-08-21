@@ -14,6 +14,7 @@ import { delimiter, dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { pipeline } from "node:stream/promises";
+import { parseChecksumSidecar } from "./checksum.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
@@ -106,27 +107,6 @@ async function sha256(path) {
   const hash = createHash("sha256");
   await pipeline(createReadStream(path), hash);
   return hash.digest("hex");
-}
-
-// parseChecksumSidecar extracts the expected digest from a .sha256 body.
-// The release workflow writes `sha256sum` output ("<64 hex>  <name>"),
-// but a bare digest is accepted too.
-//
-// Deliberately strict, mirroring updater.parseChecksumSidecar in Go:
-// anything that is not a well-formed SHA-256 digest throws rather than
-// silently disabling verification.
-function parseChecksumSidecar(body) {
-  const fields = String(body).trim().split(/\s+/).filter(Boolean);
-  if (fields.length === 0) {
-    throw new Error("checksum sidecar is empty");
-  }
-  const want = fields[0].toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(want)) {
-    throw new Error(
-      `checksum sidecar is malformed: expected a 64-character SHA-256 digest, got ${want.length} characters`,
-    );
-  }
-  return want;
 }
 
 function pathEnvValue() {
