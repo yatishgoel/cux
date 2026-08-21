@@ -36,6 +36,11 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           out="cux-${GOOS}-${GOARCH}${{ matrix.suffix }}"
           go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$out" ./cmd/cux
+          # Format is load-bearing: updater.parseChecksumSidecar and
+          # npm/install.js both read field[0] of this file. Do not switch
+          # to `shasum --tag` or `openssl dgst`, whose output starts with
+          # the algorithm name — every upgrade on every platform would
+          # fail closed.
           sha256sum "$out" > "$out.sha256"
       - name: Upload artifact
         uses: actions/upload-artifact@v4

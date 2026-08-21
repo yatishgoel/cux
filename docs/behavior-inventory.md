@@ -2,6 +2,10 @@
 
 **A factual map of behavior at commit `105ca68` (v0.3.11). Not architecture, not aspiration.**
 
+Rows added *after* the baseline commit describe behavior introduced by a
+later phase. Their "Future phase" column names the phase that **introduced**
+them rather than one that still owes work, and their Notes say which PR.
+
 This document records what the code **does today**, established by the Phase 1
 characterization suite. It exists so that Phase 5 ("move Claude behind
 provider-neutral seams") can prove it changed nothing.
@@ -95,6 +99,8 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | USAGE-007 | usage | Never-polled is **unknown** age, not stale; `StaleReading` is `>=` at the boundary | INTENDED | `usage.AccountUsage.StaleReading` | `TestNeverPolledIsUnknownNotStale` | 4 | Stops a pre-`polled_at` cache file disabling the pool |
 | REBAL-001 | strategy | `ShouldRebalance` has **no runtime caller** — "drain-mode 5-hour recovery" is documented behavior that never runs | DEAD-CODE | `strategy.ShouldRebalance` | `TestShouldRebalanceHasNoRuntimeCaller_DEADCODE` | 2 | Phase 0 defect **I**. Verified by AST-parsing every non-test file. README and `docs/architecture.md` both described it as live; architecture.md is now corrected. |
 | REBAL-002 | history | `TriggerRebalance` is defined and never emitted | DEAD-CODE | `history.TriggerRebalance` | `TestTriggerRebalanceIsNeverEmitted_DEADCODE` | 2 | No user's history file can contain it |
+| UPD-001 | updater | An update is **never installed unless checksum verification positively succeeds** — missing, unreachable, unreadable, empty, malformed, and mismatched sidecars all abort | INTENDED | `updater.verifyChecksum` | `TestVerifyChecksumRejectsMismatch`, `TestVerifyChecksumRejectsMissingSidecar`, `TestVerifyChecksumRejectsUnreachableSidecar`, `TestVerifyChecksumRejectsUnreadableDownload` | 2 | Fixed in #4. Previously fail-open: the sidecar being absent or unreadable returned nil, and the caller downgraded even a genuine mismatch to a warning and installed anyway. Phase 1 defect **E**. The caller-side gate in `SelfUpdate` (hard return, unverified temp file discarded) is verified **by inspection only** — `SelfUpdate` hardcodes the GitHub base URL, so no test can redirect it at a local server. The npm postinstall path was fixed in the same PR; see #21 for its missing test harness. |
+| UPD-002 | updater | The sidecar must parse as a well-formed 64-char hex SHA-256; empty or malformed bodies error rather than panic | INTENDED | `updater.parseChecksumSidecar` | `TestVerifyChecksumRejectsEmptySidecarWithoutPanicking`, `TestVerifyChecksumRejectsMalformedSidecar`, `TestParseChecksumSidecar` | 2 | Fixed in #4. Previously `strings.Fields(body)[0]` indexed out of range on an empty 200 response. Phase 1 defect **F**. |
 
 ---
 
@@ -102,22 +108,29 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 47 |
+| INTENDED | 49 |
 | LEGACY-CONTRACT | 1 |
 | BUG | 9 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 5 |
-| **Total** | **64** |
+| **Total** | **66** |
 
-These counts are generated from the table above and mirrored into
-`testdata/behavior-inventory.json`, so the two cannot drift.
+These counts are mirrored into `testdata/behavior-inventory.json`.
+`internal/inventory` enforces the agreement: it parses this table and
+fails if the counts, any row's fields, or any named test disagree with
+the JSON or with the suite. Before that test existed this sentence was an
+aspiration rather than something anything checked.
 
 ---
 
 ## Behaviors NOT safely testable without a production seam
 
-Recorded honestly rather than contaminating the baseline. **No production code
-was changed to make any of these testable.**
+Recorded honestly rather than contaminating the baseline at Phase 1. **No
+production code was changed during Phase 1 to make any of these testable.**
+
+> **Phase 2 update:** defects **E** and **F** (updater checksum) were resolved in
+> #4 and are now covered by `UPD-001`/`UPD-002` above. `verifyChecksum` needed no
+> seam — it was already testable via an `httptest` sidecar server.
 
 ### Defect A — `setManualSwitchState` unlocked read-modify-write
 
@@ -149,15 +162,6 @@ was changed to make any of these testable.**
 - **Seam Phase 2 needs:** have `winChild.Wait` return an error that satisfies
   `errors.As(&*exec.ExitError)`, or have `launch` extract the code through a small
   `exitCodeOf(error) (int, bool)` helper both child types satisfy — testable on any OS.
-
-### Defects E and F — updater checksum handling
-
-- **Source:** `internal/updater/selfupdate.go:verifyChecksum` and its caller
-- **Reason:** Out of the Phase 1 package scope, and exercising it means driving a
-  download path. `verifyChecksum` doing `strings.Fields(body)[0]` with no length
-  check (defect F) is reachable, but a test for it belongs with the fix.
-- **Seam Phase 2 needs:** none — `verifyChecksum` is already a small pure-ish
-  function. It can be tested directly in the same PR that fixes it.
 
 ### The `cachedUsage` call site inside `evaluateThresholdSwap`
 
