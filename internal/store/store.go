@@ -18,6 +18,7 @@ import (
 	"github.com/inulute/cux/internal/atomicfile"
 	"github.com/inulute/cux/internal/lockfile"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 )
 
 // MutateTimeout is how long a state mutation waits for the shared lock.
@@ -61,6 +62,39 @@ type Account struct {
 	Alias    string    `json:"alias,omitempty"`
 	AddedAt  time.Time `json:"addedAt"`
 	LastUsed time.Time `json:"lastUsed,omitempty"`
+}
+
+// Ref returns the provider-neutral identity for this account.
+//
+// # Why the provider is Claude
+//
+// store.Account has no provider field and will not gain one in this
+// phase: state.json is rewritten wholesale from a shadow struct, so a
+// provider written by a newer cux would be silently erased the first
+// time an older one saved. Rather than persist a field that cannot
+// survive, the provider is supplied here, at the boundary where stored
+// data becomes a neutral identity.
+//
+// Claude is the correct answer, not a convenient default. Every account
+// in every existing installation was added by a cux that could only
+// manage Claude Code, so an account recorded without a provider is a
+// Claude account as a matter of fact. When a second provider can be
+// added, the account gains a provider at the point it is added and this
+// function stops being the only source of the answer.
+//
+// This is deliberately the ONLY place absence becomes Claude.
+// provider.Parse rejects an empty string precisely so that a provider
+// read out of data or configuration can never quietly become Claude
+// somewhere else — cux asks a provider's own verifier whether a
+// credential swap took effect, and Claude's says "applied" on evidence a
+// runtime that caches auth would produce too.
+func (a Account) Ref() provider.AccountRef {
+	return provider.AccountRef{
+		Provider:    provider.Claude,
+		AccountID:   a.UUID,
+		WorkspaceID: a.OrgUUID,
+		Email:       a.Email,
+	}
 }
 
 // CacheKey returns the usage-cache key for this account. Usage limits are
