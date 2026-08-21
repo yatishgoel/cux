@@ -242,6 +242,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | PROVIDERPATH-007 | paths | The provider tree is a new namespace and nothing moved into it | INTENDED | `paths.ProvidersRoot` | `TestProviderTreeIsANewNamespace` | 4 | Added in #49. |
 | PROVIDERPATH-008 | paths | An account's lock is distinct per provider and per slot, and lives outside `accounts/` | INTENDED | `paths.ProviderAccountLockFile` | `TestAccountLocksAreDistinctPerProviderAndSlot` | 4 | Added in #49; justification corrected after review. It CANNOT enforce "one writer per refresh token" — the other writer is the provider's own process, which knows nothing about a lock under cux's root, and these are advisory flocks. What it does is let two cux processes work on different accounts at once instead of serialising on one provider lock. The file also moved out of `accounts/`: nothing enumerates that directory today, but Phase 5's migration will, and a scanner reading leading digits would take `01.lock` for slot 1. |
 | PROVIDERPATH-009 | paths | No production code acquires a provider lock | INTENDED | `paths.ProviderLockFile` | `TestNoProductionCodeTakesTheNewLocksYet` | 4 | Added in #49; rewritten after review. Splitting a live lock changes a path, and two cux versions taking different lock files no longer exclude each other — an older build would keep taking `.lock` while a newer one took the provider lock, and both would write `state.json` believing they held it. The first version asserted nothing about production code: it re-checked two paths already asserted above, and would have passed the day someone wired `monitor.refreshAll` to a provider lock. It now scans the source tree. |
+| DISPATCH-001 | provider | An execution context cannot be built for a provider cux does not know, and the zero value is not Claude | INTENDED | `provider.NewContext` | `TestContextFailsClosed` | 5 | Added in #59. The zero value is the one that arrives by accident — an omitted struct field, a value read from data that had none — rather than by typo, so it is asserted separately from the garbage cases. |
+| DISPATCH-002 | provider | A known provider round-trips through the context | INTENDED | `provider.Context` | `TestContextCarriesItsProvider` | 5 | Added in #59. |
+| DISPATCH-003 | provider | The execution context carries nothing but the provider | INTENDED | `provider.Context` | `TestContextHasExactlyOneField` | 5 | Added in #59. Not style: a context that accumulates the resolved binary, the working directory and a logger becomes the parameter every function takes and nothing can be reasoned about — and each addition makes it likelier something constructs one ad hoc rather than receiving it from the boundary. |
+| DISPATCH-004 | provider | No provider dispatch in the tree falls back to Claude | INTENDED | `switcher.VerifierFor` | `TestNoProviderDispatchFallsBackToClaude` | 5 | Added in #59. The negative architecture test. Every guard against a future provider executing Claude behavior is a switch that errors on its default arm, and the failure is a one-line edit by someone who wants the build to work — invisible to every other test, because today the fallback and the correct answer are the same value. Its first version matched only capital `Claude` and so missed `claudeVerifierFor()`, the actual edit it guards against. |
+| DISPATCH-005 | provider | The neutral vocabulary package imports nothing internal | INTENDED | `internal/provider` | `TestProviderPackageImportsNothingInternal` | 5 | Added in #59. `provider` is a leaf with dependents below the orchestrators, so one import out of it is an instant cycle — and four specific cycles are each one line away. `go build` catches a true cycle; this catches the step before it. |
+| DISPATCH-006 | registry | A session entry records which provider it belongs to | INTENDED | `registry.Entry` | `TestContextCarriesItsProvider` | 5 | Added in #59. A session id is only meaningful alongside its provider: two providers mint ids independently and nothing stops them colliding. Recorded before a second provider exists, because a registry of bare ids would have to be reinterpreted later with no way to tell which entries were which. Empty on entries an older cux rewrites — each wrapper owns only its own file, so the loss is scoped to that process. |
 
 ---
 
@@ -249,10 +255,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 201 |
+| INTENDED | 207 |
 | LEGACY-CONTRACT | 2 |
 | UNRESOLVED | 3 |
-| **Total** | **206** |
+| **Total** | **212** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

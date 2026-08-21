@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 4,
+  "phase": 5,
   "counts": {
-    "INTENDED": 201,
+    "INTENDED": 207,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1719,6 +1719,54 @@
       "test": "TestNoProductionCodeTakesTheNewLocksYet",
       "source": "paths.ProviderLockFile",
       "future_phase": 4
+    },
+    {
+      "id": "DISPATCH-001",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestContextFailsClosed",
+      "source": "provider.NewContext",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-002",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestContextCarriesItsProvider",
+      "source": "provider.Context",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-003",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestContextHasExactlyOneField",
+      "source": "provider.Context",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-004",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestNoProviderDispatchFallsBackToClaude",
+      "source": "switcher.VerifierFor",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-005",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestProviderPackageImportsNothingInternal",
+      "source": "internal/provider",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-006",
+      "area": "registry",
+      "classification": "INTENDED",
+      "test": "TestContextCarriesItsProvider",
+      "source": "registry.Entry",
+      "future_phase": 5
     }
   ]
 }

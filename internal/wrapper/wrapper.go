@@ -38,6 +38,7 @@ import (
 	"github.com/inulute/cux/internal/history"
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/ptyhost"
 	"github.com/inulute/cux/internal/registry"
 	"github.com/inulute/cux/internal/signals"
@@ -94,7 +95,15 @@ type pending struct {
 // `--resume <session_id>` until a clean exit.
 //
 // claudeBin is the absolute path to the real `claude` binary.
-func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
+func Run(pctx provider.Context, claudeBin string, argv []string, w io.Writer) (int, error) {
+	// The provider arrives from the one boundary that establishes it and
+	// is validated again here rather than trusted. A zero Context is what
+	// a struct literal produces, and a supervisor that ran anyway would
+	// be running for nobody.
+	if err := pctx.Valid(); err != nil {
+		return 1, err
+	}
+
 	cfg, _ := config.Load() // garbage-config doesn't fail the wrapper; we just use defaults
 
 	pid := os.Getpid()
@@ -113,7 +122,13 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 	// Heartbeat: self-report what this wrapper is doing so that
 	// `cux sessions` (and remote surfaces reading the same registry)
 	// can show every concurrent session at a glance.
-	registry.UpdateSelf(func(e *registry.Entry) { e.State = registry.StateRunning })
+	registry.UpdateSelf(func(e *registry.Entry) {
+		e.State = registry.StateRunning
+		// Stamp the provider once, at the first heartbeat. Every later
+		// UpdateSelf is a read-modify-write of this same entry, so it
+		// carries forward without each call site having to know.
+		e.Provider = string(pctx.Provider)
+	})
 	defer registry.RemoveSelf()
 	// Sweep entries left by wrappers that crashed or were killed, so the
 	// sessions directory doesn't accumulate dead PIDs on a long-lived,

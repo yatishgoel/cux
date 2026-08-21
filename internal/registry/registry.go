@@ -35,8 +35,22 @@ const (
 
 // Entry is one running wrapper's self-reported status.
 type Entry struct {
-	PID        int       `json:"pid"`
-	CWD        string    `json:"cwd"`
+	PID int    `json:"pid"`
+	CWD string `json:"cwd"`
+	// Provider names which runtime this session is. Written by the
+	// wrapper from the execution context.
+	//
+	// A session id is only meaningful alongside it: two providers mint
+	// ids independently and nothing stops the strings from colliding, so
+	// "session abc" is not an answer to "which session" until it says
+	// whose. Recorded now, before a second provider exists, because a
+	// registry that accumulated bare ids would have to be reinterpreted
+	// later with no way to tell which entries were which.
+	//
+	// Empty on entries written before this field existed, and on entries
+	// an older cux rewrites — each wrapper owns only its own file, so the
+	// loss is scoped to that process rather than the registry.
+	Provider   string    `json:"provider,omitempty"`
 	SessionID  string    `json:"sessionId,omitempty"`
 	Seat       string    `json:"seat,omitempty"` // email claude was last launched on
 	State      string    `json:"state"`
