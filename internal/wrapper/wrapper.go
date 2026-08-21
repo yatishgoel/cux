@@ -160,13 +160,24 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 			target, err := resolveTarget(p.explicitTarget, p.trigger, &cfg)
 			if err != nil {
 				fmt.Fprintf(w, "cux: %v — staying on current account\n", err)
-			} else if from, to, err := switcher.SwitchTo(target); err != nil {
+			} else if res, err := switcher.SwitchTo(target); err != nil {
 				fmt.Fprintf(w, "cux: prelaunch switch failed: %v\n", err)
+			} else if !res.Applied() && !res.NeedsRestart() {
+				// Not in effect and will not become so on its own. Do not
+				// record or narrate it as a completed transition.
+				fmt.Fprintf(w, "cux: prelaunch switch to %s could not be confirmed: %s\n",
+					res.To.Email, res.Detail)
 			} else {
-				fmt.Fprintf(w, "cux: %s on %s → switched to %s before resume\n", p.reason, from.Email, to.Email)
+				// NeedsRestart is fully satisfied here: nothing is running
+				// yet and the child is about to start, so it will read
+				// these credentials at launch. Treating it as unconfirmed
+				// would leave a transition that definitely happens
+				// unrecorded.
+				fmt.Fprintf(w, "cux: %s on %s → switched to %s before resume\n",
+					p.reason, res.From.Email, res.To.Email)
 				lastManualTarget = ""
 				setManualSwitchState("")
-				appendPrelaunchHistory(from, to, p)
+				appendPrelaunchHistory(res.From, res.To, p)
 			}
 		}
 	} else {
@@ -362,11 +373,27 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 				}
 
 				registry.UpdateSelf(func(e *registry.Entry) { e.State = registry.StateSwapping })
-				var swapErr error
-				from, to, swapErr = switcher.SwitchTo(target)
+				res, swapErr := switcher.SwitchTo(target)
 				if swapErr != nil {
 					fmt.Fprintf(w, "cux: switch failed: %v\n", swapErr)
 					return 1, swapErr
+				}
+				from, to = res.From, res.To
+
+				// SwitchTo returns an error for every non-applied outcome
+				// except SwapNeedsRestart, so reaching here means the
+				// change either is in effect or will be once the child is
+				// relaunched below — which this path does unconditionally.
+				// That relaunch IS the mechanism NeedsRestart asks for, so
+				// the swap stands and is recorded either way.
+				//
+				// swapped deliberately stays true: it means "cux changed
+				// the account", and the narration it drives names `to`.
+				// Setting it false here would print "continuing on <to>",
+				// naming an account the session is not on.
+				if res.NeedsRestart() {
+					fmt.Fprintf(w, "cux: %s adopts credentials at startup — the relaunch below applies the switch\n",
+						to.Email)
 				}
 
 				// Append swap to the history log. Best-effort — a failure

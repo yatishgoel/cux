@@ -78,20 +78,30 @@ func liveToken(t *testing.T) string {
 	return tok
 }
 
-// SWITCH-001: the happy path, and what "success" currently means.
+// SWITCH-001: the happy path, and what "success" now means.
 //
-// Both live surfaces are rewritten and state.ActiveSlot moves. Crucially,
-// SwitchTo returns (from, to, nil) purely because the WRITES succeeded —
-// there is no read-back, no verification, and no signal that the running
-// agent actually adopted the new credentials.
-func TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying(t *testing.T) {
+// Both live surfaces are rewritten, the provider's verifier confirms they
+// name the target seat, and only THEN does state.ActiveSlot move.
+//
+// Evolved from
+// `TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying`, which
+// pinned the old contract: success meant only that the writes returned no
+// error, with no read-back and no evidence the agent adopted anything.
+func TestSwitchToVerifiesApplicationBeforeReportingSuccess(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	from, to, err := SwitchTo("2")
+	res, err := SwitchTo("2")
 	if err != nil {
 		t.Fatalf("SwitchTo(\"2\") returned %v", err)
 	}
+	if !res.Applied() {
+		t.Fatalf("outcome = %v (%s), want applied", res.Outcome, res.Detail)
+	}
+	if res.Verification != VerifyPersisted {
+		t.Errorf("verification = %v, want %v", res.Verification, VerifyPersisted)
+	}
+	from, to := res.From, res.To
 	if from.Email != "alice@example.com" {
 		t.Errorf("from.Email = %q, want alice@example.com", from.Email)
 	}
@@ -119,9 +129,12 @@ func TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying(t *testing.
 		t.Error("LastUsed not stamped on the target account")
 	}
 
-	// The contract Phase 3 changes: nothing here proves the swap was
-	// OBSERVED by anything. The success signal is only "writes landed".
-	// Documented as SWITCH-001 in docs/behavior-inventory.md.
+	// What is still NOT proven, and is recorded rather than implied: no
+	// probe exists for which account a RUNNING claude process is using.
+	// VerifyPersisted is the ceiling, and res.Verification says so.
+	if res.Verification >= VerifyAdopted {
+		t.Error("claimed adoption evidence Claude cannot produce")
+	}
 }
 
 // SWITCH-002: the ordering that makes rollback possible — target backups
@@ -147,7 +160,7 @@ func TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState(t *testing.T) {
 	beforeToken := liveToken(t)
 	beforeEmail := liveEmail(t)
 
-	_, _, err := SwitchTo("2")
+	_, err := SwitchTo("2")
 	if err == nil {
 		t.Fatal("SwitchTo onto a tokenless slot succeeded; the guard is gone")
 	}
@@ -173,7 +186,7 @@ func TestSwitchToRefusesTargetWithMissingBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err := SwitchTo("2")
+	_, err := SwitchTo("2")
 	if err == nil {
 		t.Fatal("SwitchTo with a missing backup succeeded")
 	}
@@ -191,7 +204,7 @@ func TestSwitchToUnknownTargetIsAccountMissing(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	_, _, err := SwitchTo("99")
+	_, err := SwitchTo("99")
 	if !errors.Is(err, store.ErrAccountMissing) {
 		t.Fatalf("SwitchTo(\"99\") error = %v, want ErrAccountMissing", err)
 	}
@@ -211,12 +224,18 @@ func TestSwitchToSameSlotIsANoOpWriteNotARefusal(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	from, to, err := SwitchTo("1")
+	res, err := SwitchTo("1")
 	if err != nil {
 		t.Fatalf("SwitchTo onto the active slot returned %v, want nil", err)
 	}
-	if from.Email != to.Email {
-		t.Errorf("from %q != to %q for a same-slot switch", from.Email, to.Email)
+	if !res.Applied() {
+		t.Fatalf("same-slot switch outcome = %v (%s), want applied", res.Outcome, res.Detail)
+	}
+	if !res.Noop {
+		t.Error("same-slot switch should report Noop")
+	}
+	if res.From.Email != res.To.Email {
+		t.Errorf("from %q != to %q for a same-slot switch", res.From.Email, res.To.Email)
 	}
 	if got := liveEmail(t); got != "alice@example.com" {
 		t.Errorf("live identity = %q, want unchanged", got)
@@ -228,7 +247,7 @@ func TestSwitchToSameSlotIsANoOpWriteNotARefusal(t *testing.T) {
 func TestSwitchToEmptyPoolIsEmptyState(t *testing.T) {
 	isolate(t)
 
-	_, _, err := SwitchTo("1")
+	_, err := SwitchTo("1")
 	if !errors.Is(err, store.ErrEmptyState) {
 		t.Fatalf("SwitchTo on an empty pool error = %v, want ErrEmptyState", err)
 	}
@@ -244,7 +263,7 @@ func TestSwitchToRefreshesTheOutgoingAccountBackup(t *testing.T) {
 	// Simulate Claude Code having rotated alice's token in place.
 	setLive(t, "alice@example.com", "u-alice", "tok-alice-rotated")
 
-	if _, _, err := SwitchTo("2"); err != nil {
+	if _, err := SwitchTo("2"); err != nil {
 		t.Fatalf("SwitchTo: %v", err)
 	}
 
@@ -267,10 +286,10 @@ func TestSwitchToRoundTripIsStable(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	if _, _, err := SwitchTo("2"); err != nil {
+	if _, err := SwitchTo("2"); err != nil {
 		t.Fatalf("switch to 2: %v", err)
 	}
-	if _, _, err := SwitchTo("1"); err != nil {
+	if _, err := SwitchTo("1"); err != nil {
 		t.Fatalf("switch back to 1: %v", err)
 	}
 

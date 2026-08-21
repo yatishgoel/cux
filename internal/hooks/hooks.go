@@ -285,11 +285,39 @@ func handleAutoSwitchPrompt(prompt string, stdout io.Writer) (bool, error) {
 		// Pre-turn prompt: swap credentials in-place. Claude Code reads
 		// credentials on every API request, so this prompt will be processed
 		// by the new account with no restart or manual resend needed.
-		from, to, switchErr := switcher.SwitchTo(pick.Identifier())
+		res, switchErr := switcher.SwitchTo(pick.Identifier())
 		if switchErr != nil {
 			writePromptBlock(stdout, fmt.Sprintf("cux: %s\ncux: failed to switch to %s: %v", why, pick.Email, switchErr))
 			return true, nil
 		}
+		if !res.Applied() {
+			// The writes landed but the target is not in effect. Letting
+			// the prompt through here is the worst thing cux could do:
+			// writing nothing to stdout APPROVES it, so the user's request
+			// would go out on the account we just told them we left.
+			//
+			// Hand it to the wrapper instead, which restarts and resumes —
+			// the same escape hatch the /rate-limit-options branch above
+			// uses, and for the same reason.
+			if pid, pidErr := wrapperPID(); pidErr == nil {
+				if err := signals.Write(pid, signals.SwitchRequested, signals.SwitchRequestedPayload{
+					Target:    pick.Identifier(),
+					Timestamp: time.Now().UTC(),
+				}); err == nil {
+					writePromptBlock(stdout, fmt.Sprintf(
+						"cux: %s\ncux: the in-place switch to %s could not be confirmed (%s)\n"+
+							"cux: → restarting on %s and resuming your session...",
+						why, pick.Email, res.Detail, pick.Email))
+					return true, nil
+				}
+			}
+			writePromptBlock(stdout, fmt.Sprintf(
+				"cux: %s\ncux: could not switch to %s — %s\n"+
+					"cux: your account has NOT changed; this prompt was not sent.",
+				why, pick.Email, res.Detail))
+			return true, nil
+		}
+		from, to := res.From, res.To
 		// Notify on stderr — visible in the terminal even inside the TUI.
 		// Writing nothing to stdout causes Claude Code to approve the prompt,
 		// so it continues on the new account without any manual resend.

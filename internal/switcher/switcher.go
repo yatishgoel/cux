@@ -206,33 +206,39 @@ func slotSharingToken(state *store.State, skipSlot int, blob string) (int, strin
 // The operation is staged: target backups are read and validated before
 // any live state is touched, so a missing or corrupt backup aborts
 // without disturbing the running login.
-func SwitchTo(identifier string) (from, to store.Account, err error) {
+func SwitchTo(identifier string) (SwapResult, error) {
+	return switchToWith(identifier, ClaudeVerifier())
+}
+
+// switchToWith is SwitchTo with an injectable verifier, so a test can
+// stand up a runtime that accepts writes without adopting them.
+func switchToWith(identifier string, verifier ApplicationVerifier) (SwapResult, error) {
 	if err := ensureBackupRoot(); err != nil {
-		return store.Account{}, store.Account{}, err
+		return SwapResult{Outcome: SwapFailed}, err
 	}
 	lk, err := lockfile.Acquire(paths.LockFile(), lockTimeout)
 	if err != nil {
-		return store.Account{}, store.Account{}, err
+		return SwapResult{Outcome: SwapFailed}, err
 	}
 	defer lk.Unlock()
 
 	state, err := store.Load()
 	if err != nil {
-		return store.Account{}, store.Account{}, err
+		return SwapResult{Outcome: SwapFailed}, err
 	}
 	if len(state.Accounts) == 0 {
-		return store.Account{}, store.Account{}, store.ErrEmptyState
+		return SwapResult{Outcome: SwapFailed}, store.ErrEmptyState
 	}
 
 	target, err := state.Resolve(identifier)
 	if err != nil {
-		return store.Account{}, store.Account{}, err
+		return SwapResult{Outcome: SwapFailed}, err
 	}
 
 	// Stage: read target backups before touching anything live.
 	targetCreds, err := creds.ReadBackup(target.Slot, target.Email)
 	if err != nil {
-		return store.Account{}, store.Account{}, fmt.Errorf("target credentials missing: %w", err)
+		return SwapResult{Outcome: SwapFailed}, fmt.Errorf("target credentials missing: %w", err)
 	}
 	// A slot captured while cux was reading the wrong keychain item holds a
 	// blob with no account token (issue #42). Writing it live would sign the
@@ -241,14 +247,14 @@ func SwitchTo(identifier string) (from, to store.Account, err error) {
 	// wrong with the slot and how to repair it while we still know which one
 	// it is.
 	if _, tokErr := creds.ExtractAccessToken(targetCreds); tokErr != nil {
-		return store.Account{}, store.Account{}, fmt.Errorf(
+		return SwapResult{Outcome: SwapFailed}, fmt.Errorf(
 			"slot %d (%s) has no usable stored login: its saved credentials carry no account token, "+
 				"so switching to it would sign you out — run `claude login` as %s, then `cux add` to recapture the slot",
 			target.Slot, target.Email, target.Email)
 	}
 	targetOAuth, err := store.ReadOAuthBlockBackup(target.Slot, target.Email)
 	if err != nil {
-		return store.Account{}, store.Account{}, fmt.Errorf("target oauthAccount missing: %w", err)
+		return SwapResult{Outcome: SwapFailed}, fmt.Errorf("target oauthAccount missing: %w", err)
 	}
 
 	// Refresh-backup of current live state. We always do this — the
@@ -268,10 +274,10 @@ func SwitchTo(identifier string) (from, to store.Account, err error) {
 			// the switch proceed.
 			if bad, _ := slotSharingToken(state, slot, currentLive); bad == 0 {
 				if err := creds.WriteBackup(slot, current.Email, currentLive); err != nil {
-					return store.Account{}, store.Account{}, fmt.Errorf("backing up current creds: %w", err)
+					return SwapResult{Outcome: SwapFailed}, fmt.Errorf("backing up current creds: %w", err)
 				}
 				if err := store.WriteOAuthBlockBackup(slot, current.Email, currentRaw); err != nil {
-					return store.Account{}, store.Account{}, fmt.Errorf("backing up current oauth: %w", err)
+					return SwapResult{Outcome: SwapFailed}, fmt.Errorf("backing up current oauth: %w", err)
 				}
 			}
 		}
@@ -284,7 +290,8 @@ func SwitchTo(identifier string) (from, to store.Account, err error) {
 	rollbackOAuth := currentRaw
 
 	if err := creds.WriteLive(targetCreds); err != nil {
-		return store.Account{}, store.Account{}, fmt.Errorf("writing live credentials: %w", err)
+		return SwapResult{Outcome: SwapFailed, From: current, To: target},
+			fmt.Errorf("writing live credentials: %w", err)
 	}
 	if err := claudecfg.WriteOAuthBlock(targetOAuth); err != nil {
 		// Best-effort rollback of the credential write.
@@ -294,18 +301,101 @@ func SwitchTo(identifier string) (from, to store.Account, err error) {
 		if len(rollbackOAuth) > 0 {
 			_ = claudecfg.WriteOAuthBlock(rollbackOAuth)
 		}
-		return store.Account{}, store.Account{}, fmt.Errorf("writing oauthAccount: %w", err)
+		return SwapResult{Outcome: SwapFailed, From: current, To: target},
+			fmt.Errorf("writing oauthAccount: %w", err)
 	}
 
+	// Written. Whether that means APPLIED is the provider's call, not the
+	// transaction's — see ApplicationVerifier. This is the line that makes
+	// a silent no-op impossible for a runtime that caches auth.
+	//
+	// NOTE FOR FUTURE PROVIDERS: this hardcodes Claude's verifier because
+	// Claude is the only provider. When provider dispatch is added here it
+	// MUST fail closed — an unregistered provider is an error, never a
+	// fallback to this one. A default that lands a caching runtime on the
+	// Claude verifier would reintroduce exactly the bug this file exists
+	// to prevent, one commit later.
+	result, verifyErr := verifier.VerifyApplied(target, targetCreds)
+
+	// Stamp before publishing the account on the result, so a caller does
+	// not see a LastUsed the state file disagrees with.
 	target.LastUsed = time.Now().UTC()
+	result.From, result.To = current, target
+	result.Noop = current.Slot != 0 && current.Slot == target.Slot
+
+	// Contract floor. A verifier chooses WHICH evidence justifies applying;
+	// it may not claim application on NO evidence, and it may not vouch
+	// while reporting that its own mechanism failed. Neither is a provider
+	// decision — both are contract violations, so the transaction refuses
+	// rather than trusting them.
+	if result.Outcome == SwapApplied || result.Outcome == SwapNeedsRestart {
+		switch {
+		case result.Verification == VerifyUnverified:
+			result.Outcome = SwapWritten
+			result.Detail = "verifier reported application with no evidence level"
+		case verifyErr != nil:
+			result.Outcome = SwapWritten
+			result.Detail = "verifier reported application but its mechanism failed: " + verifyErr.Error()
+		}
+	}
+
+	switch result.Outcome {
+	case SwapApplied, SwapNeedsRestart:
+		// The write is meant to stand. Applied means it is already in
+		// effect; NeedsRestart means the supervisor will restart and the
+		// persisted state is exactly what the new process must read.
+		// Rolling back a NeedsRestart would delete the change the restart
+		// exists to pick up.
+
+	default:
+		// Written, but the target is not in effect and will not become so
+		// on its own. Put the live surfaces back so the machine is not
+		// left in a state neither the user nor cux asked for, and do NOT
+		// move ActiveSlot — it would then name an account that is not
+		// serving requests.
+		//
+		// Both surfaces were written, so both must be restored. A surface
+		// we have no snapshot for cannot be restored at all, and skipping
+		// it silently would leave the identity file naming one account
+		// while the credential store holds another — manufacturing the
+		// very divergence check 3 exists to detect.
+		credsRestored := rollbackCreds != "" && creds.WriteLive(rollbackCreds) == nil
+		oauthRestored := len(rollbackOAuth) > 0 && claudecfg.WriteOAuthBlock(rollbackOAuth) == nil
+
+		if !credsRestored || !oauthRestored {
+			result.Detail += "; live state could not be fully restored and may be inconsistent" +
+				" — run `cux status` and re-add the affected slot"
+			// Outcome stays non-SwapFailed so LiveStateChanged() keeps
+			// telling the truth: something on disk did change.
+			result.Outcome = SwapWritten
+			return result, fmt.Errorf("switch not applied and rollback incomplete: %s", result.Detail)
+		}
+
+		result.Outcome = SwapFailed // live state restored
+		if verifyErr != nil {
+			return result, fmt.Errorf("could not verify the switch applied: %w", verifyErr)
+		}
+		return result, fmt.Errorf("switch did not apply: %s", result.Detail)
+	}
+
 	state.Accounts[target.Slot] = target
+	// ActiveSlot moves only now, after verification. It means "the account
+	// cux has evidence will serve requests" — already for Applied, after
+	// the pending restart for NeedsRestart — never "the account cux last
+	// tried to write". See docs/adr/verified-swap-contract.md.
 	state.ActiveSlot = target.Slot
 	if err := state.Save(); err != nil {
-		// State save failed but the live swap succeeded — surface this
-		// loudly. The next cux run will re-derive active from .claude.json.
-		return current, target, fmt.Errorf("swap complete but state save failed: %w", err)
+		// The live change stands but our own bookkeeping did not persist.
+		// Surface it loudly; the next cux run re-derives active from
+		// .claude.json. The outcome is unchanged because the account state
+		// really did change — only cux's record of it is missing.
+		return result, fmt.Errorf("swap %s but state save failed: %w", result.Outcome, err)
 	}
-	return current, target, nil
+	// A NeedsRestart result is not an error: the write is correct and the
+	// caller's job is to restart, which res.NeedsRestart() tells it.
+	// Applied() stays the only predicate that means "tell the user their
+	// account changed".
+	return result, nil
 }
 
 // Remove unregisters an account and deletes its credential + oauth backups.
