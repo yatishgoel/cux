@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/inulute/cux/internal/atomicfile"
@@ -195,6 +196,25 @@ func getHooksMap(settings map[string]json.RawMessage) map[string][]json.RawMessa
 	return result
 }
 
+// sameJSON reports whether two JSON documents are semantically equal,
+// ignoring key order and whitespace.
+//
+// Byte comparison is not usable here: entries are stored as
+// json.RawMessage and the whole settings file is written with
+// json.MarshalIndent, which re-indents nested raw JSON. A stored entry
+// therefore never matches a freshly compact-marshalled one, which made
+// every reinstall report every event as changed.
+func sameJSON(a, b json.RawMessage) bool {
+	var av, bv interface{}
+	if err := json.Unmarshal(a, &av); err != nil {
+		return false
+	}
+	if err := json.Unmarshal(b, &bv); err != nil {
+		return false
+	}
+	return reflect.DeepEqual(av, bv)
+}
+
 // upsertHook adds (or replaces) a cux entry under the given event key.
 // Returns true if it changed anything.
 func upsertHook(hooks map[string][]json.RawMessage, s hookSpec) bool {
@@ -203,10 +223,14 @@ func upsertHook(hooks map[string][]json.RawMessage, s hookSpec) bool {
 
 	existing := hooks[s.Event]
 	out := existing[:0:0]
-	hadCux := false
+	hadDesired := false
+	cuxCount := 0
 	for _, e := range existing {
 		if isCuxEntry(e) {
-			hadCux = true
+			cuxCount++
+			if sameJSON(e, desiredJSON) {
+				hadDesired = true
+			}
 			// Replace stale cux entry with the current desired form;
 			// drop the old one (don't append it back).
 			continue
@@ -216,20 +240,10 @@ func upsertHook(hooks map[string][]json.RawMessage, s hookSpec) bool {
 	out = append(out, json.RawMessage(desiredJSON))
 	hooks[s.Event] = out
 
-	// "changed" if the cux entry was missing OR if its bytes differ
-	// from the desired form. Recompute by checking against original.
-	if !hadCux {
-		return true
-	}
-	for _, e := range existing {
-		if isCuxEntry(e) && string(e) == string(desiredJSON) {
-			// We had the exact desired entry already; replacing was a
-			// no-op — but the array order may have shifted because we
-			// dropped + re-appended. Treat as no change.
-			return false
-		}
-	}
-	return true
+	// Nothing changed only when there was exactly one cux entry and it
+	// already said what we want. More than one is a duplicate we just
+	// collapsed, which is a change worth reporting.
+	return !(hadDesired && cuxCount == 1)
 }
 
 // removeHook strips every cux entry from one event, deleting the event
