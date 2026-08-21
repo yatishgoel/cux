@@ -188,6 +188,14 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | ACCOUNTREF-021 | provider | A ref naming no usable provider is neither Identified nor Degraded | INTENDED | `provider.AccountRef.Identified` | `TestPredicatesRefuseRefsWithNoUsableProvider` | 4 | Added in #45 after review. `AccountRef` has four exported fields and no constructor, so a literal omitting Provider compiles and vets clean; these are the predicates a caller branches on. |
 | ACCOUNTREF-022 | provider | A degraded ref keeps its workspace in both its key and its rendering | INTENDED | `provider.AccountRef.Key` | `TestDegradedRefKeepsItsWorkspace` | 4 | Fixed in #45 after review. Dropping it merged two organization seats that `CacheKey` keeps apart, making the neutral key strictly worse for that one shape. Found independently by both reviewers. |
 | ACCOUNTREF-023 | provider | Distinct accounts never share a key, under fuzzing | INTENDED | `provider.AccountRef.Key` | `FuzzKeyInjectivity` | 4 | Added in #45 after review. The injectivity claim lived in a comment and five hand-picked pairs, and a real defect passed both. The fuzzer fails on its seed corpus with the defect reinstated. ~7M executions clean. |
+| USAGENEUTRAL-001 | usage | A neutral round trip preserves every threshold decision and its reason string | INTENDED | `usage.AccountUsage.Snapshot` | `TestRoundTripPreservesEveryThresholdDecision` | 4 | Added in #46. The parity requirement: Phase 5 moves these decisions onto the neutral shape, and a conversion that lost anything would change swap behavior silently because the decision still returns a plausible answer. ~9,500 (reading, threshold) pairs. The reason is asserted too — it is written into swap history. |
+| USAGENEUTRAL-002 | usage | A neutral round trip preserves staleness, age, and settling | INTENDED | `usage.FromSnapshot` | `TestRoundTripPreservesStalenessAndSettling` | 4 | Added in #46. Both gate decisions independently of the threshold comparison: a stale reading refuses a swap outright, and `Settled` clears elapsed windows including the model ones. |
+| USAGENEUTRAL-003 | usage | An absent window stays absent across the conversion | INTENDED | `usage.AccountUsage.Snapshot` | `TestAbsentWindowsStayAbsent` | 4 | Added in #46. A nil window means the plan does not report it, which every decision treats as no information. Emitting a zero-valued window would turn unknown into empty, and zero utilisation is the most permissive value there is. |
+| USAGENEUTRAL-004 | usage | Model windows are deprioritising, never decisive | INTENDED | `usage.windowSpecs` | `TestModelWindowsAreDeprioritisingNotDecisive` | 4 | Added in #46. The load-bearing line of the slice, carrying USAGE-004 into the neutral shape. Promoting either model window to decisive does not fail loudly: it makes an account at 10% real usage report a hard limit, which then skips both manual-switch guards, can render a healthy pool exhausted, and removes the drain pass that keeps an all-model-capped pool usable. |
+| USAGENEUTRAL-005 | usage | A naive max over all windows would change behavior, and is asserted to differ | INTENDED | `provider.UsageSnapshot.WithRole` | `TestNaiveMaxOverAllWindowsWouldChangeBehavior` | 4 | Added in #46. The counterfactual asserted rather than described: if the naive rule ever agrees with the real one, the roles have stopped mattering and a reader should find out from a test. |
+| USAGENEUTRAL-006 | usage | A window cux has no rule for is carried but never acted on | INTENDED | `provider.WindowRole` | `TestUnknownWindowIsCarriedButIgnored` | 4 | Added in #46. The endpoint has added windows over time. The zero value of `WindowRole` is ignored, so a window nobody classified cannot be promoted into a decision by omission. |
+| USAGENEUTRAL-007 | usage | A snapshot carries a provider-qualified account reference | INTENDED | `usage.AccountUsage.Snapshot` | `TestSnapshotCarriesItsAccount` | 4 | Added in #46. |
+| USAGENEUTRAL-008 | usage | With both account-wide windows at the hard limit the reason names the 5-hour window | INTENDED | `usage.IsOverThreshold` | `TestHardLimitTieReportsTheFiveHourWindow` | 4 | Added in #46. Not a new rule — existing behavior that nothing pinned. The hard-limit branch checks 5h before 7d while the soft branch checks 7d before 5h, and USAGE-002 describes the ordering as 7d-first without qualification. Visible only through the reason string, so a Phase 5 reorder would change swap history and pass the whole suite. |
 
 ---
 
@@ -195,10 +203,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 147 |
+| INTENDED | 155 |
 | LEGACY-CONTRACT | 2 |
 | UNRESOLVED | 3 |
-| **Total** | **152** |
+| **Total** | **160** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
