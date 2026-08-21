@@ -1032,9 +1032,22 @@ func RateLimit(stdin io.Reader) error {
 	}
 
 	var in rateLimitHookInput
-	if err := decode(stdin, &in); err != nil || len(in.Error) == 0 {
+	if err := decode(stdin, &in); err != nil {
 		return nil
 	}
+	// Deliberately no "is the error field populated?" pre-filter. Claude
+	// Code does not guarantee which field carries the useful text: a cap
+	// can arrive with the wording only in error_details or in
+	// last_assistant_message. Dropping those events here meant a real
+	// usage limit produced no signal at all and the wrapper never swapped,
+	// even though classifyFailure handles exactly that input.
+	//
+	// classifyFailure is the single place that decides, and it already
+	// returns "" when every field is empty. Its guards — the
+	// foreign-content check, the denylist, and the event scoping that
+	// keeps a tool's stderr from rotating the seat (issue #39) — are
+	// unchanged and still the only thing standing between a noisy tool
+	// and a swap.
 
 	kind, message := classifyFailure(in)
 	switch kind {
