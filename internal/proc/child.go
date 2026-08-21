@@ -5,10 +5,10 @@ import (
 	"os/exec"
 )
 
-// Child is the running claude process as launch() needs to drive it. It
-// exists so the Windows ConPTY path — which can't go through os/exec —
-// can plug in beside the Unix os/exec path without the swap/poll/wait
-// logic knowing which one it's talking to.
+// Child is the running agent process as the supervisor needs to drive
+// it. It exists so the Windows ConPTY path — which can't go through
+// os/exec — can plug in beside the Unix os/exec path without the
+// swap/poll/wait logic knowing which one it's talking to.
 type Child interface {
 	// Pid is the OS process id (0 before start / after reap).
 	Pid() int
@@ -23,7 +23,7 @@ type Child interface {
 	Wait() error
 }
 
-// execChild is the Unix (and non-attach) Child: a plain os/exec process.
+// execChild is the Unix (and non-attach) child: a plain os/exec process.
 type execChild struct{ cmd *exec.Cmd }
 
 func (c *execChild) Pid() int {

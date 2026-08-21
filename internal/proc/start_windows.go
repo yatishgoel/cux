@@ -9,9 +9,9 @@ import (
 	"github.com/inulute/cux/internal/ptyhost"
 )
 
-// Start launches claude on Windows. With an attach host it runs on
-// the host's ConPTY (os/exec can't attach one, so the host owns the
-// spawn); otherwise it inherits the wrapper's stdio.
+// Start launches bin on Windows. With an attach host it runs on the
+// host's ConPTY (os/exec can't attach one, so the host owns the spawn);
+// otherwise it inherits the supervisor's stdio.
 func Start(bin string, argv, env []string, host *ptyhost.Host) (Child, error) {
 	if host != nil {
 		return host.StartAttached(bin, argv, env)

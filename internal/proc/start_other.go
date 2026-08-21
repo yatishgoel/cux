@@ -10,9 +10,14 @@ import (
 	"github.com/inulute/cux/internal/ptyhost"
 )
 
-// Start launches claude. With an attach host it runs on a fresh PTY
-// slave (dup per launch — see ptyhost.TTYDup) as its controlling
-// terminal; otherwise it inherits the wrapper's stdio.
+// Start launches bin. With an attach host it runs on a fresh PTY slave
+// (dup per launch — see ptyhost.TTYDup); otherwise it inherits the
+// supervisor's stdio.
+//
+// The slave is the child's stdio, not its controlling terminal:
+// ptyhost.SysProcAttr sets Setsid and deliberately not Setctty, because
+// a session leader revokes its controlling terminal on exit and that
+// EOF would kill the shared master the next relaunch needs.
 func Start(bin string, argv, env []string, host *ptyhost.Host) (Child, error) {
 	cmd := exec.Command(bin, argv...)
 	if host != nil {

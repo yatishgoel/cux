@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -156,6 +157,57 @@ func TestProviderPackageImportsNothingInternal(t *testing.T) {
 			}
 		}
 	}
+}
+
+// ARCH-004: the launch primitives stay below the supervisor.
+//
+// proc holds the only code that starts an agent process and reaps what
+// it leaves behind, so the adapter that owns the launch semantics has
+// to import it. If proc ever imports upward — most plausibly wrapper,
+// for a constant or a helper that "obviously belongs together" — that
+// adapter can no longer exist without a cycle, and the fix at that
+// point is either duplicating the reaping logic or hoisting the
+// supervisor. ptyhost is the one permitted dependency: Start needs a
+// slave to hand the child.
+//
+// Pinned as an import property rather than by the functional tests in
+// proc, which would keep passing the day the layering breaks.
+func TestProcPackageImportsOnlyPTYHost(t *testing.T) {
+	root := repoRoot(t)
+	dir := filepath.Join(root, "internal", "proc")
+	allowed := map[string]bool{"internal/ptyhost": true}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("%s: %v", e.Name(), err)
+		}
+		for _, imp := range f.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			short := strings.TrimPrefix(path, "github.com/inulute/cux/")
+			if short == path || allowed[short] {
+				continue
+			}
+			t.Errorf("%s imports %s; proc may import only %v", e.Name(), short, keysOf(allowed))
+		}
+	}
+}
+
+func keysOf(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ARCH-003: the layering rule holds.

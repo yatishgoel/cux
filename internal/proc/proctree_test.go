@@ -3,6 +3,7 @@
 package proc
 
 import (
+	"bytes"
 	"io"
 	"os/exec"
 	"reflect"
@@ -36,7 +37,7 @@ func TestCollectDescendants(t *testing.T) {
 }
 
 // TestReapStraysKillsOrphanedGrandchildren reproduces issue #3's shape:
-// a wrapper script whose children outlive it. The direct Child dies
+// a wrapper script whose children outlive it. The direct child dies
 // without forwarding anything; ReapStrays must clean up the orphans.
 func TestReapStraysKillsOrphanedGrandchildren(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -66,7 +67,7 @@ func TestReapStraysKillsOrphanedGrandchildren(t *testing.T) {
 		t.Fatalf("expected at least 2 descendants, got %v", strays)
 	}
 
-	// Kill the direct Child the hard way — nothing is forwarded, the
+	// Kill the direct child the hard way — nothing is forwarded, the
 	// sleeps become orphans still holding their file descriptors.
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -80,5 +81,44 @@ func TestReapStraysKillsOrphanedGrandchildren(t *testing.T) {
 			_ = syscall.Kill(pid, syscall.SIGKILL) // don't leak on failure
 			t.Errorf("pid %d survived ReapStrays", pid)
 		}
+	}
+}
+
+// TestReapStraysAnnouncesWhatItReaped pins the notice ReapStrays prints.
+//
+// It is the only user-facing string this package has, it appears exactly
+// once in the repo, and nothing else asserts on it — so a global rename
+// or a well-meant reword lands in a user's terminal on the swap path
+// with no test objecting. The literal is checked in full, deliberately.
+func TestReapStraysAnnouncesWhatItReaped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ps-based reaping is a no-op on windows")
+	}
+
+	// Nothing alive to reap: silent. The notice is only ever printed
+	// about processes that actually outlived their parent.
+	var quiet bytes.Buffer
+	ReapStrays(nil, &quiet)
+	if quiet.Len() != 0 {
+		t.Errorf("ReapStrays(nil) wrote %q, want nothing", quiet.String())
+	}
+
+	cmd := exec.Command("sleep", "300")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	defer func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+	}()
+
+	var buf bytes.Buffer
+	ReapStrays([]int{pid}, &buf)
+	_, _ = cmd.Process.Wait()
+
+	want := "cux: reaping 1 stray child process(es) left behind by the previous claude\n"
+	if buf.String() != want {
+		t.Errorf("notice = %q, want %q", buf.String(), want)
 	}
 }

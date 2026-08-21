@@ -15,14 +15,14 @@ import (
 
 // Reaping orphaned descendants.
 //
-// claudeBin is not always the claude binary itself: users wrap it in
-// scripts that chain other tools (cux → headroom → claude, issue #3).
-// gracefulExit signals only the direct Child, and a dying shell does
-// not forward signals to its children — so the grandchildren survive
-// the swap, stay attached to the terminal, and fight the relaunched
-// claude for stdin: keystrokes split between the two, characters
-// appear and vanish. The fix is to snapshot the Child's descendants
-// before signalling and reap whatever is still alive after it exits.
+// bin is not always the agent binary itself: users wrap it in scripts
+// that chain other tools (cux → headroom → claude, issue #3). The
+// supervisor signals only the direct child, and a dying shell does not
+// forward signals to its children — so the grandchildren survive the
+// swap, stay attached to the terminal, and fight the relaunched agent
+// for stdin: keystrokes split between the two, characters appear and
+// vanish. The fix is to snapshot the child's descendants before
+// signalling and reap whatever is still alive after it exits.
 
 const (
 	strayTermGrace = 2 * time.Second
@@ -32,7 +32,7 @@ const (
 // Descendants returns every live descendant of pid by walking the
 // ps table. Best-effort: returns nil on any error (including
 // platforms without ps, like Windows) — the caller then simply keeps
-// today's direct-Child-only behavior.
+// today's direct-child-only behavior.
 func Descendants(pid int) []int {
 	out, err := exec.Command("ps", "-axo", "pid=,ppid=").Output()
 	if err != nil {
@@ -86,9 +86,15 @@ func processAlive(pid int) bool {
 }
 
 // ReapStrays terminates any of the snapshotted descendants that
-// outlived the direct Child: SIGTERM first, a short grace period,
+// outlived the direct child: SIGTERM first, a short grace period,
 // then SIGKILL for whatever remains. Processes that already exited
-// (the common case — claude cleans up after itself) are untouched.
+// (the common case — the agent cleans up after itself) are untouched.
+//
+// The message below names claude. It is user-facing text that predates
+// this package, so it is reproduced verbatim rather than reworded; it
+// becomes the adapter's to phrase when the graceful-stop ladder moves
+// there (#61), which is the point at which a second provider could
+// disagree with it.
 func ReapStrays(pids []int, w io.Writer) {
 	if len(pids) == 0 {
 		return
@@ -105,7 +111,7 @@ func ReapStrays(pids []int, w io.Writer) {
 	if len(strays) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "cux: reaping %d stray Child process(es) left behind by the previous claude\n", len(strays))
+	fmt.Fprintf(w, "cux: reaping %d stray child process(es) left behind by the previous claude\n", len(strays))
 	for _, pid := range strays {
 		if p, err := os.FindProcess(pid); err == nil {
 			_ = p.Signal(syscall.SIGTERM)

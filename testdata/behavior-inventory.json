@@ -3,8 +3,8 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 213,
-    "UNRESOLVED": 3,
+    "INTENDED": 212,
+    "UNRESOLVED": 4,
     "LEGACY-CONTRACT": 2
   },
   "behaviors": [
@@ -1804,16 +1804,16 @@
       "id": "PROC-001",
       "area": "proc",
       "classification": "INTENDED",
-      "test": "TestReapStraysKillsOrphanedGrandchildren",
+      "test": "TestProcPackageImportsOnlyPTYHost",
       "source": "proc.Start",
       "future_phase": 5
     },
     {
       "id": "PROC-002",
       "area": "proc",
-      "classification": "INTENDED",
-      "test": "TestProcessAliveDead",
-      "source": "proc.Start",
+      "classification": "UNRESOLVED",
+      "test": "TestReapStraysAnnouncesWhatItReaped",
+      "source": "proc.ReapStrays",
       "future_phase": 5
     }
   ]
