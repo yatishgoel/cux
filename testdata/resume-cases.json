@@ -1,0 +1,80 @@
+{
+  "_comment": "Shared fixture for the two halves of the resume split (#62). internal/wrapper drives resumableSession from `seam` and asserts `policy`; internal/providers/claude asserts that Claude's real grammar produces `seam` for the same argv. Neither half is meaningful alone: the policy table would assert a grammar fact nobody verified, and the grammar table would assert an answer nobody consumes. Adding a case here obliges both.",
+  "cases": [
+    {
+      "name": "no session selection",
+      "argv": ["--verbose"],
+      "seam": {"names": false, "named": "", "usable": false}
+    },
+    {
+      "name": "long separated",
+      "argv": ["--resume", "abc123"],
+      "seam": {"names": true, "named": "abc123", "usable": true}
+    },
+    {
+      "name": "long inline",
+      "argv": ["--resume=abc123"],
+      "seam": {"names": true, "named": "abc123", "usable": true}
+    },
+    {
+      "name": "short separated",
+      "argv": ["-r", "abc123"],
+      "seam": {"names": true, "named": "abc123", "usable": true}
+    },
+    {
+      "name": "short inline",
+      "argv": ["-r=abc123"],
+      "seam": {"names": true, "named": "abc123", "usable": true}
+    },
+    {
+      "name": "resume with a trailing prompt",
+      "argv": ["--resume", "sid-1", "Go continue."],
+      "seam": {"names": true, "named": "sid-1", "usable": true}
+    },
+    {
+      "name": "bare resume names nothing",
+      "argv": ["--dangerously-skip-permissions", "--resume"],
+      "seam": {"names": true, "named": "", "usable": false}
+    },
+    {
+      "name": "flag after bare resume is not an id",
+      "argv": ["--resume", "--verbose"],
+      "seam": {"names": true, "named": "--verbose", "usable": false}
+    },
+    {
+      "name": "inline value may begin with a dash",
+      "argv": ["--resume=-x"],
+      "seam": {"names": true, "named": "-x", "usable": true}
+    },
+    {
+      "name": "separated value beginning with a dash is the next flag",
+      "argv": ["--resume", "-x"],
+      "seam": {"names": true, "named": "-x", "usable": false}
+    },
+    {
+      "name": "prefix of the flag is not the flag",
+      "argv": ["--resumed"],
+      "seam": {"names": false, "named": "", "usable": false}
+    },
+    {
+      "name": "resume-session is not resume",
+      "argv": ["--resume-session"],
+      "seam": {"names": false, "named": "", "usable": false}
+    },
+    {
+      "name": "-rf is not -r",
+      "argv": ["-rf"],
+      "seam": {"names": false, "named": "", "usable": false}
+    },
+    {
+      "name": "ordinary launch",
+      "argv": ["--verbose", "hello"],
+      "seam": {"names": false, "named": "", "usable": false}
+    },
+    {
+      "name": "no arguments at all",
+      "argv": [],
+      "seam": {"names": false, "named": "", "usable": false}
+    }
+  ]
+}

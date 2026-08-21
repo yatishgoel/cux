@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,11 +51,13 @@ const (
 	envWrapped    = "CUX_WRAPPED"
 	envWrapperPID = "CUX_WRAPPER_PID"
 
-	pollInterval           = 100 * time.Millisecond
-	transcriptWaitTimeout  = 2 * time.Second
-	transcriptStableWindow = 200 * time.Millisecond
-	transcriptPollInterval = 50 * time.Millisecond
-	resumeRetryExtraWait   = 500 * time.Millisecond
+	pollInterval = 100 * time.Millisecond
+	// How long the supervisor is willing to wait for a conversation
+	// record to settle before relaunching. How the provider decides it
+	// HAS settled — the stability window and poll interval — went with
+	// the transcript layout in #62.
+	transcriptWaitTimeout = 2 * time.Second
+	resumeRetryExtraWait  = 500 * time.Millisecond
 )
 
 // crlfWriter translates \n to \r\n so wrapper narration renders
@@ -96,7 +97,7 @@ type pending struct {
 // and that dispatch belongs at the one boundary allowed to know both the
 // supervisor and the adapters. The supervisor is handed one and never
 // asks which it is.
-func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, error) {
+func Run(pctx provider.Context, rt Runtime, ss Sessions, argv []string, w io.Writer) (int, error) {
 	// The provider arrives from the one boundary that establishes it and
 	// is validated again here rather than trusted. A zero Context is what
 	// a struct literal produces, and a supervisor that ran anyway would
@@ -109,6 +110,9 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 	// is a message rather than a panic partway into a launch.
 	if rt == nil {
 		return 1, fmt.Errorf("wrapper: no runtime for provider %q", pctx.Provider)
+	}
+	if ss == nil {
+		return 1, fmt.Errorf("wrapper: no session support for provider %q", pctx.Provider)
 	}
 
 	cfg, _ := config.Load() // garbage-config doesn't fail the wrapper; we just use defaults
@@ -174,7 +178,7 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 	var lastManualTarget string
 
 	currentArgv := argv
-	if shouldPreflightHardLimit(argv) {
+	if shouldPreflightHardLimit(ss, argv) {
 		_, _ = monitor.RefreshAll()
 		if p, _ := evaluatePrelaunchHardLimitSwap(&cfg); p != nil {
 			target, err := resolveTarget(p.explicitTarget, p.trigger, &cfg)
@@ -237,7 +241,7 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 				e.Detail = ""
 			})
 		}
-		exitCode, sessionID, hadTurns, p, err := launch(pctx, rt, currentArgv, pid, &cfg, lastManualTarget, host, w)
+		exitCode, sessionID, hadTurns, p, err := launch(ss, rt, currentArgv, pid, &cfg, lastManualTarget, host, w)
 		if err != nil {
 			return exitCode, err
 		}
@@ -280,16 +284,26 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 			// A StopFailure implies a session existed and a turn was
 			// attempted, so treat a hook-reported session as resumable
 			// even without a completed turn.
-			if resumeSID, ok := resumableSession(sessionID, currentArgv, cfg.AutoResume, sessionID != ""); ok {
+			resumeRef, canResume := resumableSession(ss, sessionID, currentArgv, cfg.AutoResume, sessionID != "")
+			// Preserve the user's original flags (e.g.
+			// --dangerously-skip-permissions, --model) on the retry
+			// relaunch, same as the swap path below (#11).
+			var next []string
+			if canResume {
 				cwd, _ := os.Getwd()
-				waitForTranscript(cwd, resumeSID, transcriptWaitTimeout)
-				// Preserve the user's original flags (e.g.
-				// --dangerously-skip-permissions, --model) on the retry
-				// relaunch, same as the swap path below (#11).
-				currentArgv = append(relaunchFlags(argv), "--resume", resumeSID)
-				if cfg.AutoMessage != "" {
-					currentArgv = append(currentArgv, cfg.AutoMessage)
+				ss.AwaitTranscript(cwd, resumeRef, transcriptWaitTimeout)
+				var err error
+				if next, err = ss.ResumeArgv(argv, resumeRef, cfg.AutoMessage); err != nil {
+					// Only reachable if the seam produced a session it
+					// then refused to continue, which would be a bug in
+					// the adapter rather than a user's problem. Start
+					// fresh rather than relaunch into something wrong.
+					fmt.Fprintf(w, "cux: cannot resume: %v\n", err)
+					next, canResume = nil, false
 				}
+			}
+			if canResume {
+				currentArgv = next
 				resumeRetryPending = true
 			} else {
 				currentArgv = argv
@@ -298,22 +312,26 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 		}
 		apiRetries = 0
 
-		if p == nil && resumeRetryPending && isResumeArgv(currentArgv) && exitCode != 0 {
+		if p == nil && resumeRetryPending && ss.NamesSession(currentArgv) && exitCode != 0 {
 			resumeRetryPending = false
 			cwd, _ := os.Getwd()
-			sid := resumeSessionID(currentArgv)
-			if sid == "" {
-				sid = sessionID
+			// Deliberately the raw named session, not the usable one:
+			// this argv is cux's own, so the value is always a real id,
+			// and validating here would differ from what the settle wait
+			// has always been given (RESUME-004).
+			ref, _ := ss.NamedSession(currentArgv)
+			if ref.ID == "" {
+				ref = ss.Ref(sessionID)
 			}
 			time.Sleep(resumeRetryExtraWait)
-			waitForTranscript(cwd, sid, transcriptWaitTimeout)
+			ss.AwaitTranscript(cwd, ref, transcriptWaitTimeout)
 			continue
 		}
 		resumeRetryPending = false
 
 		if p == nil {
 			// No swap pending ⇒ user quit normally.
-			if shouldPreflightHardLimit(currentArgv) && isActiveHardLimited() {
+			if shouldPreflightHardLimit(ss, currentArgv) && isActiveHardLimited() {
 				if msg := renderAllAccountsExhaustedMessage(&cfg); msg != "" {
 					fmt.Fprintln(w, msg)
 					fmt.Fprintln(w)
@@ -452,7 +470,7 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 			setManualSwitchState("")
 		}
 
-		resumeSID, canResume := resumableSession(sessionID, currentArgv, cfg.AutoResume, hadTurns)
+		resumeRef, canResume := resumableSession(ss, sessionID, currentArgv, cfg.AutoResume, hadTurns)
 		if canResume {
 			// Only resume if at least one turn completed — an empty/just-started
 			// session has no transcript content and claude rejects --resume for it.
@@ -467,19 +485,26 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 			default:
 				fmt.Fprintf(w, "cux: %s → %s (%s), resuming…\n", from.Email, to.Email, p.reason)
 			}
-			waitForTranscript(cwd, resumeSID, transcriptWaitTimeout)
-			currentArgv = append(relaunchFlags(argv), "--resume", resumeSID)
+			ss.AwaitTranscript(cwd, resumeRef, transcriptWaitTimeout)
+			// p.resumeMessage outranks cfg.AutoMessage, and is the only
+			// branch that writes the replay flag.
+			message := cfg.AutoMessage
 			if p.resumeMessage != "" {
+				message = p.resumeMessage
 				// Write a one-shot flag so the UserPromptSubmit hook skips the
 				// threshold check for this replayed prompt. Without this, if the
 				// new account is also at/above the threshold the hook would block
 				// the replayed prompt and trigger another switch — an infinite loop.
 				_ = os.WriteFile(paths.ReplayFlagFile(pid), []byte("1"), 0o600)
-				currentArgv = append(currentArgv, p.resumeMessage)
-			} else if cfg.AutoMessage != "" {
-				currentArgv = append(currentArgv, cfg.AutoMessage)
 			}
-			resumeRetryPending = true
+			next, err := ss.ResumeArgv(argv, resumeRef, message)
+			if err != nil {
+				fmt.Fprintf(w, "cux: cannot resume: %v\n", err)
+				currentArgv = argv
+			} else {
+				currentArgv = next
+				resumeRetryPending = true
+			}
 		} else {
 			// No session to resume — Claude will start fresh (welcome screen).
 			// Print the switch result so the user knows which account is now active.
@@ -575,10 +600,9 @@ func setManualSwitchState(email string) {
 // CUX_WRAPPED / CUX_WRAPPER_PID contract that cux's hooks and /switch
 // read, and every decision the poll loop makes.
 //
-// pctx is still needed for one thing, and only one: the session-id
-// fallback below reads Claude's transcript layout, and has to be refused
-// for anyone else until #62 moves discovery behind a seam.
-func launch(pctx provider.Context, rt Runtime, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
+// ss answers everything about the conversation: what argv means, how to
+// continue a session, and what the provider left on disk.
+func launch(ss Sessions, rt Runtime, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
 	env := append(os.Environ(),
 		envWrapped+"=1",
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),
@@ -637,25 +661,22 @@ func launch(pctx provider.Context, rt Runtime, argv []string, wrapperPID int, cf
 	finalSwap := swap
 	mu.Unlock()
 
-	if finalSessionID == "" && pctx.Provider == provider.Claude {
-		// Fall back to a filesystem scan for older Claude Code versions
-		// where the SessionStart hook may not have fired before exit.
+	if finalSessionID == "" {
+		// Fall back to asking the provider what it most recently left
+		// behind here, for older Claude Code versions where the
+		// SessionStart hook may not have fired before exit.
 		//
-		// Gated on the provider, and gated fail-closed. The scan reads
-		// ~/.claude/projects/<cwd> and returns the newest transcript
-		// stem — a Claude session id, whoever ran. A provider with no
-		// hooks never populates sessionID at all, so for it this branch
-		// would fire on every attempt and adopt whatever Claude session
-		// the user last had in this directory: the registry would
-		// publish it, and the next relaunch would resume into it.
-		//
-		// A gate naming one provider inside the supervisor is not where
-		// this ends up. #62 moves session discovery behind its own seam
-		// and this goes with it; until then a provider-blind scan is a
-		// cross-provider leak, and refusing to run it for anyone else is
-		// the smaller wrong.
+		// This used to be a direct scan of ~/.claude/projects/<cwd>,
+		// which returned a Claude session id whoever had just run — a
+		// provider with no hooks never populates sessionID at all, so
+		// the branch would fire every attempt and adopt whatever Claude
+		// session the user last had in this directory. #61 gated it on
+		// the provider as a stopgap; the seam is the real answer, and
+		// the gate is gone with it.
 		if cwd, err := os.Getwd(); err == nil {
-			finalSessionID = bestEffortSessionID(cwd)
+			if ref, ok := ss.Discover(cwd); ok {
+				finalSessionID = ref.ID
+			}
 		}
 	}
 	return exitCode, finalSessionID, hadTurns.Load(), finalSwap, nil
@@ -1119,8 +1140,19 @@ func evaluateThresholdSwap(cfg *config.Config, manualTarget string) *pending {
 	}
 }
 
-func shouldPreflightHardLimit(argv []string) bool {
-	return isResumeArgv(argv)
+// shouldPreflightHardLimit reports whether this launch should check for
+// a hard usage limit before starting.
+//
+// Only when the user is continuing a conversation. A fresh launch that
+// lands on an exhausted account shows Claude's own limit message and the
+// user picks up from there; a resume that lands on one has a transcript
+// waiting behind a wall, which is what the preflight swap exists to
+// avoid.
+//
+// It asks the seam rather than reading argv, so "the user is continuing
+// something" stays one question with one answer per provider.
+func shouldPreflightHardLimit(ss Sessions, argv []string) bool {
+	return ss.NamesSession(argv)
 }
 
 func evaluatePrelaunchHardLimitSwap(cfg *config.Config) (*pending, string) {
@@ -1725,76 +1757,6 @@ func accountHasSwitchCapacity(cache usage.Cache, cacheKey string, cfg *config.Co
 	return u.FiveHour == nil || u.FiveHour.Utilization < float64(cap5)
 }
 
-// sessionFlags are claude's session-selection arguments. The wrapper
-// substitutes its own `--resume <id>` on relaunch, so whatever the user
-// passed to pick a session must not survive alongside it.
-var sessionFlags = map[string]bool{
-	"--resume": true, "-r": true,
-	"--continue": true, "-c": true,
-	"--session-id":   true,
-	"--fork-session": true,
-}
-
-// sessionValueFlags are the session flags that may consume the next
-// token as their value (`--resume <id>`, `--session-id <uuid>`).
-var sessionValueFlags = map[string]bool{
-	"--resume": true, "-r": true,
-	"--session-id": true,
-}
-
-// claudeBoolFlags are claude flags known to never take a value, so a bare
-// token right after one of them is a positional prompt rather than the
-// flag's value. The list doesn't need to be exhaustive: an unknown
-// boolean flag just means a trailing prompt is kept as its "value" and
-// replayed into the resumed session — mildly redundant, never fatal.
-var claudeBoolFlags = map[string]bool{
-	"--dangerously-skip-permissions": true,
-	"--print":                        true,
-	"-p":                             true,
-	"--verbose":                      true,
-	"--ide":                          true,
-	"--strict-mcp-config":            true,
-}
-
-// relaunchFlags returns the user's original claude arguments minus
-// session selection and minus positional prompts, so a post-swap
-// relaunch keeps flags like --dangerously-skip-permissions or --model
-// while the wrapper controls which session is resumed. Positional
-// prompts are dropped because a resumable session (hadTurns) already
-// has them in its transcript; replaying one would duplicate the turn.
-func relaunchFlags(argv []string) []string {
-	out := []string{}
-	expectValue := false
-	for i := 0; i < len(argv); i++ {
-		tok := argv[i]
-		if tok == "--" {
-			break // everything after the separator is positional
-		}
-		isFlag := len(tok) > 1 && tok[0] == '-'
-		if !isFlag {
-			if expectValue {
-				out = append(out, tok)
-				expectValue = false
-			}
-			continue
-		}
-		expectValue = false
-		name, _, hasEq := strings.Cut(tok, "=")
-		if sessionFlags[name] {
-			if !hasEq && sessionValueFlags[name] &&
-				i+1 < len(argv) && !strings.HasPrefix(argv[i+1], "-") {
-				i++ // skip the flag's session-id value too
-			}
-			continue
-		}
-		out = append(out, tok)
-		if !hasEq && !claudeBoolFlags[name] {
-			expectValue = true
-		}
-	}
-	return out
-}
-
 const (
 	retryBaseDelay = 10 * time.Second
 	retryMaxDelay  = 2 * time.Minute
@@ -1839,160 +1801,25 @@ func snippet(s string) string {
 // the original argv in that case is what stranded unattended runs: a
 // bare `--resume` in it opens the interactive session picker, which
 // nobody is around to answer at 3am.
-func resumableSession(sessionID string, argv []string, autoResume, hadTurns bool) (string, bool) {
+func resumableSession(ss Sessions, sessionID string, argv []string, autoResume, hadTurns bool) (provider.SessionRef, bool) {
 	if !autoResume {
-		return "", false
+		return provider.SessionRef{}, false
 	}
-	sid := sessionID
-	if sid == "" {
+	ref := ss.Ref(sessionID)
+	if ref.ID == "" {
 		// A separated value that looks like a flag is the bare-`--resume`
-		// case and must not be mistaken for an id. An inline value is
-		// unambiguous, so it is accepted as written.
-		if v, inline := resumeSessionIDForm(argv); v != "" && (inline || !strings.HasPrefix(v, "-")) {
-			sid = v
+		// case and must not be mistaken for an id. The seam reports that
+		// as unusable; an inline value is unambiguous and is accepted as
+		// written.
+		if named, usable := ss.NamedSession(argv); usable {
+			ref = named
 		}
 	}
-	if sid == "" {
-		return "", false
+	if ref.ID == "" {
+		return provider.SessionRef{}, false
 	}
-	if hadTurns || isResumeArgv(argv) {
-		return sid, true
+	if hadTurns || ss.NamesSession(argv) {
+		return ref, true
 	}
-	return "", false
-}
-
-// resumeFlag classifies a single argv token as a resume flag, returning
-// any inline value.
-//
-// Claude Code accepts both the separated and inline forms of every flag,
-// so cux must too. relaunchFlags already handled `--resume=<id>`; the
-// other helpers matched the exact tokens only, which meant
-// `cux --resume=abc` silently skipped the hard-limit preflight and lost
-// the resumable-session fallback. No cux behavior may depend on which
-// syntactic form the user chose.
-func resumeFlag(arg string) (value string, inline, isResume bool) {
-	for _, name := range []string{"--resume", "-r"} {
-		if arg == name {
-			return "", false, true
-		}
-		if v, ok := strings.CutPrefix(arg, name+"="); ok {
-			return v, true, true
-		}
-	}
-	return "", false, false
-}
-
-func isResumeArgv(argv []string) bool {
-	for _, arg := range argv {
-		if _, _, ok := resumeFlag(arg); ok {
-			return true
-		}
-	}
-	return false
-}
-
-// resumeSessionID returns the session id named by a resume flag, in
-// either form.
-//
-// Deliberately unguarded: `--resume --verbose` yields "--verbose". The
-// caller decides whether a token that looks like a flag is acceptable —
-// see resumableSession, which rejects a leading "-". Kept that way so the
-// two forms behave identically; a guard here would silently differ from
-// the inline form, where `--resume=-x` is unambiguously a value.
-func resumeSessionID(argv []string) string {
-	v, _ := resumeSessionIDForm(argv)
-	return v
-}
-
-// resumeSessionIDForm is resumeSessionID plus whether the value came from
-// the inline (`--resume=<id>`) form.
-func resumeSessionIDForm(argv []string) (value string, inline bool) {
-	for i, arg := range argv {
-		v, inline, ok := resumeFlag(arg)
-		if !ok {
-			continue
-		}
-		if inline {
-			return v, true
-		}
-		if i+1 < len(argv) {
-			return argv[i+1], false
-		}
-	}
-	return "", false
-}
-
-func transcriptPath(cwd, sessionID string) string {
-	return filepath.Join(paths.ProjectTranscriptDir(cwd), sessionID+".jsonl")
-}
-
-// waitForTranscript blocks until the session transcript exists, is
-// non-empty, and its size has been stable for transcriptStableWindow,
-// or until timeout. Returns false when the file never becomes ready.
-func waitForTranscript(cwd, sessionID string, timeout time.Duration) bool {
-	if cwd == "" || sessionID == "" {
-		return false
-	}
-	path := transcriptPath(cwd, sessionID)
-	deadline := time.Now().Add(timeout)
-	var (
-		lastSize    int64 = -1
-		stableSince time.Time
-	)
-	for time.Now().Before(deadline) {
-		fi, err := os.Stat(path)
-		if err != nil || fi.IsDir() || fi.Size() == 0 {
-			lastSize = -1
-			stableSince = time.Time{}
-			time.Sleep(transcriptPollInterval)
-			continue
-		}
-		size := fi.Size()
-		if size != lastSize {
-			lastSize = size
-			stableSince = time.Now()
-		} else if !stableSince.IsZero() && time.Since(stableSince) >= transcriptStableWindow {
-			return true
-		}
-		time.Sleep(transcriptPollInterval)
-	}
-	fi, err := os.Stat(path)
-	return err == nil && !fi.IsDir() && fi.Size() > 0
-}
-
-// bestEffortSessionID is the v0.1 fallback for capturing session id —
-// scan the project's transcript dir for the newest .jsonl. Used only
-// when the SessionStart hook didn't fire (unwrapped session, or
-// Claude Code version that omits the hook).
-func bestEffortSessionID(cwd string) string {
-	dir := paths.ProjectTranscriptDir(cwd)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	var (
-		newest    string
-		newestMod int64
-	)
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if len(name) < 7 || name[len(name)-6:] != ".jsonl" {
-			continue
-		}
-		fi, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if mod := fi.ModTime().UnixNano(); mod > newestMod {
-			newestMod = mod
-			newest = name
-		}
-	}
-	if newest == "" {
-		return ""
-	}
-	return newest[:len(newest)-6]
+	return provider.SessionRef{}, false
 }

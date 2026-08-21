@@ -1594,7 +1594,11 @@ func runWrapper(argv []string) {
 	if err != nil {
 		fail(err)
 	}
-	exitCode, err := wrapper.Run(pctx, rt, argv, os.Stderr)
+	ss, err := sessionsFor(pctx)
+	if err != nil {
+		fail(err)
+	}
+	exitCode, err := wrapper.Run(pctx, rt, ss, argv, os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cux:", err)
 	}

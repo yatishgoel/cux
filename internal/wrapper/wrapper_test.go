@@ -6,11 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/inulute/cux/internal/config"
 	"github.com/inulute/cux/internal/history"
-	"github.com/inulute/cux/internal/paths"
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/store"
 	"github.com/inulute/cux/internal/usage"
@@ -69,15 +67,22 @@ func TestRotateFallbackAllowsMissingUsage(t *testing.T) {
 	}
 }
 
+// The preflight fires exactly when the provider says argv continues a
+// session, and never on the supervisor's own reading of the tokens.
+//
+// Which argvs those are is Claude's grammar and is pinned with it —
+// internal/providers/claude.TestNamesSession covers --resume, -r, the
+// inline forms, and --model. What is pinned here is that the supervisor
+// asks, and does nothing else.
 func TestShouldPreflightHardLimitOnlyForResume(t *testing.T) {
-	if !shouldPreflightHardLimit([]string{"--resume", "session-id"}) {
-		t.Fatal("expected --resume to enable hard-limit preflight")
+	resumeArgv := []string{"--resume", "session-id"}
+	plainArgv := []string{"--model", "sonnet"}
+
+	if !shouldPreflightHardLimit(&scriptedSessions{names: true}, plainArgv) {
+		t.Fatal("the seam said this argv continues a session; the preflight must run")
 	}
-	if !shouldPreflightHardLimit([]string{"-r", "session-id"}) {
-		t.Fatal("expected -r to enable hard-limit preflight")
-	}
-	if shouldPreflightHardLimit([]string{"--model", "sonnet"}) {
-		t.Fatal("non-resume launch should not preflight hard-limit switching")
+	if shouldPreflightHardLimit(&scriptedSessions{names: false}, resumeArgv) {
+		t.Fatal("the seam said this argv does not continue a session; the supervisor must not overrule it by reading --resume itself")
 	}
 }
 
@@ -193,90 +198,6 @@ func accountUsage(five, seven float64) usage.AccountUsage {
 	return usage.AccountUsage{FiveHour: &w5, SevenDay: &w7}
 }
 
-func TestIsResumeArgv(t *testing.T) {
-	if !isResumeArgv([]string{"--resume", "abc"}) {
-		t.Fatal("expected --resume argv")
-	}
-	if !isResumeArgv([]string{"-r", "abc"}) {
-		t.Fatal("expected -r argv")
-	}
-	if isResumeArgv([]string{"--model", "sonnet"}) {
-		t.Fatal("non-resume argv should return false")
-	}
-}
-
-func TestResumeSessionID(t *testing.T) {
-	if got := resumeSessionID([]string{"--resume", "sess-1", "hello"}); got != "sess-1" {
-		t.Fatalf("resumeSessionID = %q, want sess-1", got)
-	}
-	if got := resumeSessionID([]string{"-r", "sess-2"}); got != "sess-2" {
-		t.Fatalf("resumeSessionID = %q, want sess-2", got)
-	}
-}
-
-func TestWaitForTranscriptStableFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	cwd := filepath.Join(home, "proj")
-	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	sessionID := "test-session"
-	path := filepath.Join(paths.ProjectTranscriptDir(cwd), sessionID+".jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(`{"type":"user"}`+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !waitForTranscript(cwd, sessionID, time.Second) {
-		t.Fatal("waitForTranscript should succeed for a stable non-empty file")
-	}
-}
-
-func TestWaitForTranscriptEventuallyStable(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	cwd := filepath.Join(home, "proj")
-	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	sessionID := "growing-session"
-	path := filepath.Join(paths.ProjectTranscriptDir(cwd), sessionID+".jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for i := 0; i < 3; i++ {
-			_ = os.WriteFile(path, []byte(strings.Repeat("x", (i+1)*20)), 0o600)
-			time.Sleep(80 * time.Millisecond)
-		}
-	}()
-
-	if !waitForTranscript(cwd, sessionID, 2*time.Second) {
-		t.Fatal("waitForTranscript should succeed once writes stop")
-	}
-	<-done
-}
-
-func TestWaitForTranscriptMissing(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	cwd := filepath.Join(home, "proj")
-	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if waitForTranscript(cwd, "missing-session", 150*time.Millisecond) {
-		t.Fatal("waitForTranscript should return false when file never appears")
-	}
-}
-
 // DISPATCH-009: the supervisor refuses to run for nobody.
 //
 // The entire justification for Run taking a provider.Context is that a
@@ -284,7 +205,7 @@ func TestWaitForTranscriptMissing(t *testing.T) {
 // exercised the branch that catches it, so the one assertion that
 // mattered was missing. Both reviewers found it.
 func TestRunRefusesAZeroProviderContext(t *testing.T) {
-	code, err := Run(provider.Context{}, stubRuntime{t}, nil, io.Discard)
+	code, err := Run(provider.Context{}, stubRuntime{t}, &scriptedSessions{}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("the supervisor ran with no provider")
 	}
@@ -296,7 +217,7 @@ func TestRunRefusesAZeroProviderContext(t *testing.T) {
 	}
 
 	// An unrecognised provider is refused too, and says which.
-	_, err = Run(provider.Context{Provider: provider.ID("gemini")}, stubRuntime{t}, nil, io.Discard)
+	_, err = Run(provider.Context{Provider: provider.ID("gemini")}, stubRuntime{t}, &scriptedSessions{}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("the supervisor ran for an unknown provider")
 	}
