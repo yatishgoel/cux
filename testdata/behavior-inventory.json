@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 4,
   "counts": {
-    "INTENDED": 192,
+    "INTENDED": 201,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1646,6 +1646,78 @@
       "classification": "INTENDED",
       "test": "TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent",
       "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-001",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestExistingPathsAreUnchanged",
+      "source": "paths constructors",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-002",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestAccountDirSanitisingIsUnchanged",
+      "source": "paths.sanitizeEmail",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-003",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestEachProviderHasItsOwnLock",
+      "source": "paths.ProviderLockFile",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-004",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestSameAccountOnTwoProvidersGetsTwoDirectories",
+      "source": "paths.ProviderAccountDir",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-005",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestUnknownProviderGetsNoPath",
+      "source": "paths.ProviderRoot",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-006",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestProviderIdentifiersCannotEscapeTheTree",
+      "source": "paths.checkProviderSegment",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-007",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestProviderTreeIsANewNamespace",
+      "source": "paths.ProvidersRoot",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-008",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestAccountLocksAreDistinctPerProviderAndSlot",
+      "source": "paths.ProviderAccountLockFile",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDERPATH-009",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "TestNoProductionCodeTakesTheNewLocksYet",
+      "source": "paths.LockFile",
       "future_phase": 4
     }
   ]

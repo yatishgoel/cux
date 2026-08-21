@@ -233,6 +233,15 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | EVENTCONV-006 | signals | An unrecognised signal does not become a zero-valued event | INTENDED | `signals.ToEvent` | `TestUnknownSignalDoesNotConvert` | 4 | Added in #48. |
 | EVENTCONV-007 | signals | The payload fields a consumer needs are carried, not dropped | INTENDED | `signals.ToEvent` | `TestLoadBearingPayloadFieldsAreCarried` | 4 | Fixed in #48 after review. The conversion kept only the timestamp, and four dropped fields are read by `wrapper.step` today — the switch target (the entire content of that signal), the classifier prose behind an inferred event (without which "this is a judgement" cannot be weighed), and the flag that is the sole input to idle migration. Phase 5 could not have consumed events without re-reading the file it had just converted. |
 | EVENTCONV-008 | signals | An undecodable payload does not become an event dated year one | INTENDED | `signals.ToEvent` | `TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent` | 4 | Fixed in #48 after review. The decode helper's failure return was discarded, so a malformed or truncated signal produced `At = 0001-01-01`; any consumer computing an age from that gets two millennia and fires every staleness and idle threshold at once — the opposite of the rule applied everywhere else, that an unverifiable reading means do nothing. |
+| PROVIDERPATH-001 | paths | Every existing path is byte-identical | INTENDED | `paths` constructors | `TestExistingPathsAreUnchanged` | 4 | Added in #49. The assertion the slice rests on: these files exist on every installation, and a changed constructor does not fail loudly — it orphans data, and cux then reports a managed account as having no stored login while its credentials sit in a directory nothing looks at. Asserted against literal suffixes rather than by re-deriving, which would pass for any consistent change. |
+| PROVIDERPATH-002 | paths | The email sanitiser produces exactly what it did before extraction | INTENDED | `paths.sanitizeEmail` | `TestAccountDirSanitisingIsUnchanged` | 4 | Added in #49. Extracted from `AccountDir` so the provider-scoped constructor shares it rather than a copy that could drift; its output names directories that already exist, so identical output is a compatibility requirement. |
+| PROVIDERPATH-003 | paths | Each provider gets its own lock, distinct from the global and history locks | INTENDED | `paths.ProviderLockFile` | `TestEachProviderHasItsOwnLock` | 4 | Added in #49. `monitor.refreshAll` holds the single global lock across its whole HTTP fan-out while every other acquirer waits with a ten-second timeout — the margin is zero, so one degraded account makes a concurrent swap fail rather than wait. A second provider's sweep on that lock would time out Claude swaps. |
+| PROVIDERPATH-004 | paths | One account on two providers gets two directories | INTENDED | `paths.ProviderAccountDir` | `TestSameAccountOnTwoProvidersGetsTwoDirectories` | 4 | Added in #49. |
+| PROVIDERPATH-005 | paths | An unknown or absent provider yields an error and no path at all | INTENDED | `paths.ProviderRoot` | `TestUnknownProviderGetsNoPath` | 4 | Added in #49. Same rule the verifier dispatch follows one layer up: a provider cux cannot name is one whose isolation requirements nobody has decided, and giving it a directory implies otherwise. |
+| PROVIDERPATH-006 | paths | No provider identifier can escape the tree | INTENDED | `paths.checkProviderSegment` | `TestProviderIdentifiersCannotEscapeTheTree` | 4 | Added in #49. The closed provider set already makes this unreachable — its members are compile-time constants — so the explicit checks are what keep the function correct if the set ever becomes configurable. |
+| PROVIDERPATH-007 | paths | The provider tree is a new namespace and nothing moved into it | INTENDED | `paths.ProvidersRoot` | `TestProviderTreeIsANewNamespace` | 4 | Added in #49. |
+| PROVIDERPATH-008 | paths | An account's lock is distinct per provider and per slot | INTENDED | `paths.ProviderAccountLockFile` | `TestAccountLocksAreDistinctPerProviderAndSlot` | 4 | Added in #49. Finer than a per-provider lock because one provider needs it: Codex's refresh tokens rotate and are single-use, so a stored copy dies the moment the live process refreshes and two writers race — the loser is permanently logged out. That is a per-account invariant, and a provider-wide lock would serialise unrelated accounts to enforce it. |
+| PROVIDERPATH-009 | paths | Current synchronisation is not weakened; nothing takes the new locks | INTENDED | `paths.LockFile` | `TestNoProductionCodeTakesTheNewLocksYet` | 4 | Added in #49. Splitting a live lock changes a path, and two cux versions taking different lock files no longer exclude each other — an older build would keep taking `.lock` while a newer one took the provider lock, and both would write `state.json` believing they held it. A live split is a migration, not a primitive. |
 
 ---
 
@@ -240,10 +249,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 192 |
+| INTENDED | 201 |
 | LEGACY-CONTRACT | 2 |
 | UNRESOLVED | 3 |
-| **Total** | **197** |
+| **Total** | **206** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

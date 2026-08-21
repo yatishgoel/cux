@@ -137,10 +137,21 @@ func ReplayFlagFile(pid int) string {
 // AccountDir is the per-account backup directory. The slot number is the
 // stable identifier; the email is included only as a human-readable hint.
 func AccountDir(slot int, email string) string {
-	// Sanitise the email so it cannot escape the directory or contain
-	// platform-illegal characters. Slot is the source of truth — email is
-	// purely cosmetic.
-	safe := strings.Map(func(r rune) rune {
+	return filepath.Join(AccountsDir(), formatSlot(slot)+"-"+sanitizeEmail(email))
+}
+
+// sanitizeEmail makes an email safe as a single path component.
+//
+// An allowlist, so anything unexpected becomes an underscore rather than
+// being reasoned about: separators, NULs, drive letters, and every
+// platform-illegal character are all excluded by not being listed.
+//
+// Extracted from AccountDir so the provider-scoped constructor uses the
+// same one rather than a copy that could drift. Its output is unchanged
+// — TestAccountDirIsUnchanged pins that, because the directory names it
+// produces already exist on every installation.
+func sanitizeEmail(email string) string {
+	return strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z',
 			r >= 'A' && r <= 'Z',
@@ -151,7 +162,6 @@ func AccountDir(slot int, email string) string {
 			return '_'
 		}
 	}, email)
-	return filepath.Join(AccountsDir(), formatSlot(slot)+"-"+safe)
 }
 
 func formatSlot(n int) string {
