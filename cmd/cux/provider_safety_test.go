@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/provider"
 )
 
@@ -100,5 +101,48 @@ func TestANonClaudeProviderGetsNoSessionSupport(t *testing.T) {
 	// can mistake one for another provider's.
 	if got := ss.Ref("abc"); got.Provider != provider.Claude {
 		t.Errorf("Ref(\"abc\").Provider = %q, want claude", got.Provider)
+	}
+}
+
+// SAFETY-003: a non-Claude provider gets no usage source.
+//
+// The worst version of this failure leaves the machine: a default arm
+// would poll Claude's endpoint, with a real HTTP request, carrying a
+// credential that is not Claude's.
+func TestANonClaudeProviderGetsNoUsageSource(t *testing.T) {
+	for _, id := range []provider.ID{provider.Codex, "gemini", "", "Claude"} {
+		src, err := usageSourceFor(provider.Context{Provider: id})
+		if err == nil {
+			t.Errorf("provider %q obtained a usage source", id)
+		}
+		if src != nil {
+			t.Errorf("provider %q was refused but still got a usage source", id)
+		}
+	}
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src, err := usageSourceFor(pctx); err != nil || src == nil {
+		t.Fatalf("claude did not get a usage source: %v", err)
+	}
+}
+
+// installProviderServices is what makes the seams reachable from every
+// entry point — a hook invocation, a slash command, `cux list` and the
+// wrapper are all this binary. A refresh before it runs would find no
+// source and refuse, so the wiring is asserted rather than assumed.
+func TestInstallProviderServicesInstallsTheUsageSource(t *testing.T) {
+	monitor.SetUsageSource(nil)
+	t.Cleanup(func() { monitor.SetUsageSource(nil) })
+
+	installProviderServices()
+
+	// RefreshActive is the narrowest entry point that reaches a poll.
+	// With no accounts configured it fails before polling, so what is
+	// asserted is only that it did not fail for want of a source.
+	err := monitor.RefreshActive("nobody@example.test")
+	if err != nil && strings.Contains(err.Error(), "no usage source") {
+		t.Fatalf("installProviderServices left the usage source unset: %v", err)
 	}
 }

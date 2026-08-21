@@ -1,15 +1,19 @@
-// Package usage talks to the Anthropic usage API
-// (https://api.anthropic.com/api/oauth/usage) so cux can show users
-// how much of their 5-hour and 7-day budgets each managed account has
-// consumed, and so the wrapper can swap accounts before a hard cap is
-// hit.
+// Package usage holds what cux knows about how much of each account's
+// budget is gone: the reading, the cache it is kept in, and the
+// threshold rules the wrapper swaps on.
 //
-// The API requires an OAuth bearer token from a Pro/Max subscription
-// account and the beta header `anthropic-beta: oauth-2025-04-20`
-// (verified live on 2026-05-01). Responses include a small set of
-// always-present windows (five_hour, seven_day) plus model- and
-// program-specific windows that may appear or disappear over time;
-// we tolerate unknown fields silently rather than fail on them.
+// It no longer fetches anything. The HTTP call, the endpoint, the
+// `anthropic-beta` header and the four window names moved to
+// internal/providers/claude in #63 — they are one provider's API, and
+// the shape of a usage cache is not.
+//
+// What stays is cux's own and is a user-facing contract:
+// usage-cache.json's format (`cux usage show` prints it), the seat-key
+// lookup with its legacy email fallback, staleness, window settling, and
+// IsOverThreshold. AccountUsage still models a small set of
+// always-present windows plus model-specific ones that may appear or
+// disappear over time, and Snapshot/FromSnapshot convert it to and from
+// the neutral shape — the conversion the monitor does at the boundary.
 //
 // All on-disk state goes through `atomicfile` at mode 0600.
 package usage
@@ -17,8 +21,6 @@ package usage
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,17 +29,12 @@ import (
 	"github.com/inulute/cux/internal/paths"
 )
 
-// API endpoint and beta header. Both can be overridden via env vars
-// for testing or migration to a future header value, so we don't have
-// to ship a new binary if Anthropic rolls the beta tag.
-const (
-	defaultEndpoint = "https://api.anthropic.com/api/oauth/usage"
-	defaultBetaHdr  = "oauth-2025-04-20"
-	envEndpoint     = "CUX_USAGE_ENDPOINT"
-	envBetaHeader   = "CUX_USAGE_BETA"
-	cacheFileName   = "usage-cache.json"
-	httpTimeout     = 10 * time.Second
-)
+// The endpoint, the beta header and their env overrides moved to
+// internal/providers/claude in #63 — they are one provider's API, not
+// the shape of a usage cache. What stays here is the cache: its file
+// name, its on-disk format, and the seat-key lookup, all of which are
+// cux's own and a user-facing contract (`cux usage show` prints them).
+const cacheFileName = "usage-cache.json"
 
 // Window is one usage interval reported by the API.
 type Window struct {
@@ -195,71 +192,6 @@ func DefaultThresholds() Thresholds {
 	return Thresholds{FiveHour: 100, SevenDay: 100}
 }
 
-// Fetch hits the usage API with the given OAuth access token and
-// returns the parsed response as an AccountUsage. Network failures,
-// non-200 statuses and parse errors all surface as errors; the caller
-// decides whether to mark the cached entry stale.
-//
-// 401 responses are detected and surfaced as ErrTokenExpired so the
-// caller can mark the account for re-login.
-func Fetch(token string) (AccountUsage, error) {
-	if token == "" {
-		return AccountUsage{}, fmt.Errorf("usage: empty access token")
-	}
-	endpoint := os.Getenv(envEndpoint)
-	if endpoint == "" {
-		endpoint = defaultEndpoint
-	}
-	beta := os.Getenv(envBetaHeader)
-	if beta == "" {
-		beta = defaultBetaHdr
-	}
-
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
-	if err != nil {
-		return AccountUsage{}, fmt.Errorf("usage: build request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("anthropic-beta", beta)
-	req.Header.Set("Accept", "application/json")
-
-	client := &http.Client{Timeout: httpTimeout}
-	resp, err := client.Do(req)
-	if err != nil {
-		return AccountUsage{}, fmt.Errorf("usage: HTTP error: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	if err != nil {
-		return AccountUsage{}, fmt.Errorf("usage: read body: %w", err)
-	}
-
-	if resp.StatusCode == http.StatusUnauthorized {
-		return AccountUsage{TokenExpired: true, PolledAt: time.Now().UTC()}, ErrTokenExpired
-	}
-	if resp.StatusCode != http.StatusOK {
-		return AccountUsage{}, fmt.Errorf("usage: HTTP %d: %s", resp.StatusCode, snippet(body))
-	}
-
-	var raw apiResponse
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return AccountUsage{}, fmt.Errorf("usage: parse: %w (body: %s)", err, snippet(body))
-	}
-	return AccountUsage{
-		FiveHour:       raw.FiveHour,
-		SevenDay:       raw.SevenDay,
-		SevenDaySonnet: raw.SevenDaySonnet,
-		SevenDayOpus:   raw.SevenDayOpus,
-		PolledAt:       time.Now().UTC(),
-	}, nil
-}
-
-// ErrTokenExpired is returned by Fetch when the API rejects the token
-// with 401. The returned AccountUsage has TokenExpired = true so the
-// caller can write it through to the cache without losing the signal.
-var ErrTokenExpired = fmt.Errorf("usage: token expired (re-login and `cux add`)")
-
 // LoadCache reads the on-disk usage cache. A missing file yields an
 // empty cache, not an error — fresh installs are normal.
 func LoadCache() (Cache, error) {
@@ -374,24 +306,6 @@ func IsOverThresholdAt(u AccountUsage, t Thresholds, now time.Time) (over bool, 
 
 // --- internals -------------------------------------------------------------
 
-// apiResponse mirrors the documented (and observed) shape of the
-// usage endpoint. Extra fields not modelled here are silently dropped
-// by the JSON decoder, which is the right behavior — the API has
-// added several non-standard windows over time and may add more.
-type apiResponse struct {
-	FiveHour       *Window `json:"five_hour"`
-	SevenDay       *Window `json:"seven_day"`
-	SevenDaySonnet *Window `json:"seven_day_sonnet"`
-	SevenDayOpus   *Window `json:"seven_day_opus"`
-}
-
 func cachePath() string {
 	return filepath.Join(paths.RuntimeDir(), cacheFileName)
-}
-
-func snippet(b []byte) string {
-	if len(b) > 200 {
-		return string(b[:200]) + "…"
-	}
-	return string(b)
 }

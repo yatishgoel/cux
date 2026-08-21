@@ -1,14 +1,17 @@
 package monitor
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inulute/cux/internal/creds"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 )
 
 func TestSyncLiveIfActiveWritesOnlyMatchingLiveAccount(t *testing.T) {
@@ -106,3 +109,46 @@ func TestRefreshAllReportsUnreadableUsageCache(t *testing.T) {
 		t.Fatalf("RefreshAll error = %v, want usage cache parse error", errs[0])
 	}
 }
+
+// USAGENEUTRAL: a poll with no source installed refuses; it does not
+// fall back to Claude.
+//
+// This is the omission the fail-closed dispatch cannot catch. A monitor
+// that defaulted when nobody installed a source would poll Claude's
+// endpoint with whatever credential it was handed — the same failure a
+// `default:` arm produces, arriving through a missing call instead.
+func TestPollWithNoSourceInstalledRefuses(t *testing.T) {
+	SetUsageSource(nil)
+	t.Cleanup(func() { SetUsageSource(nil) })
+
+	if _, err := usageSource(); err == nil {
+		t.Fatal("an uninstalled monitor produced a usage source")
+	} else if !errors.Is(err, errNoUsageSource) {
+		t.Errorf("err = %v, want errNoUsageSource", err)
+	}
+}
+
+// And the conversion back into the cache's shape keeps both halves of
+// the 401 contract, which is what the cache is written from.
+func TestPollConvertsTheSnapshotWithoutLosingTheExpiryMarker(t *testing.T) {
+	stamped := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	src := stubSource{snap: provider.UsageSnapshot{TokenExpired: true, PolledAt: stamped}, err: errors.New("expired")}
+
+	got, err := poll(src, "tok")
+	if err == nil {
+		t.Fatal("the source's error was swallowed")
+	}
+	if !got.TokenExpired {
+		t.Error("the expiry marker was lost in conversion")
+	}
+	if !got.PolledAt.Equal(stamped) {
+		t.Errorf("PolledAt = %v, want %v", got.PolledAt, stamped)
+	}
+}
+
+type stubSource struct {
+	snap provider.UsageSnapshot
+	err  error
+}
+
+func (s stubSource) Poll(string) (provider.UsageSnapshot, error) { return s.snap, s.err }

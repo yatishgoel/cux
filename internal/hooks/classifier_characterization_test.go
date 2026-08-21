@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -585,13 +583,9 @@ func TestThresholdSwapIsRecordedInHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Keep the in-hook RefreshAll hermetic: a failing endpoint leaves the
+	// Keep the in-hook RefreshAll hermetic: a refusing source leaves the
 	// seeded cache in place.
-	apiDown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "usage endpoint unavailable in test", http.StatusInternalServerError)
-	}))
-	defer apiDown.Close()
-	t.Setenv("CUX_USAGE_ENDPOINT", apiDown.URL)
+	usageRefreshFails(t)
 
 	acct2 := paths.AccountDir(2, "free@x.test")
 	if err := os.MkdirAll(acct2, 0o700); err != nil {

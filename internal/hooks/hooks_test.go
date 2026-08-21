@@ -3,15 +3,16 @@ package hooks
 import (
 	"bytes"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"errors"
+	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/signals"
 	"github.com/inulute/cux/internal/store"
 	"github.com/inulute/cux/internal/usage"
@@ -151,11 +152,7 @@ func TestHandleAutoSwitchPrompt_HardBlock_Threshold100(t *testing.T) {
 	// longer writable: creds.WriteLive refuses credentials with no account
 	// token, because writing them over a live login silently signs the user
 	// out (issue #42).
-	apiDown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "usage endpoint unavailable in test", http.StatusInternalServerError)
-	}))
-	defer apiDown.Close()
-	t.Setenv("CUX_USAGE_ENDPOINT", apiDown.URL)
+	usageRefreshFails(t)
 
 	// Backup credentials for slot 2 (target account). The hook calls
 	// switcher.SwitchTo directly, which reads these files to swap creds.
@@ -436,4 +433,25 @@ func TestPromptSwitchHasTargetStillBlocksOnAFreshExhaustedPool(t *testing.T) {
 	if ok, _ := promptSwitchHasTarget(); ok {
 		t.Fatal("a genuinely exhausted pool should still block the prompt")
 	}
+}
+
+// usageRefreshFails installs a usage source that always errors, so a
+// test that only needs "the refresh did not succeed" says so directly.
+//
+// These call sites used to point CUX_USAGE_ENDPOINT at a dead httptest
+// server. That worked because internal/usage owned the HTTP client;
+// since #63 the endpoint belongs to internal/providers/claude, which an
+// orchestrator's tests have no business importing. A source that refuses
+// is what those tests actually wanted — it cannot accidentally succeed,
+// and it does not depend on an env var this package no longer owns.
+func usageRefreshFails(t *testing.T) {
+	t.Helper()
+	monitor.SetUsageSource(refusingUsageSource{})
+	t.Cleanup(func() { monitor.SetUsageSource(nil) })
+}
+
+type refusingUsageSource struct{}
+
+func (refusingUsageSource) Poll(string) (provider.UsageSnapshot, error) {
+	return provider.UsageSnapshot{}, errors.New("usage endpoint unavailable in test")
 }
