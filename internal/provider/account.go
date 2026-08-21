@@ -40,20 +40,37 @@ type AccountRef struct {
 // Identified reports whether the ref carries the provider's own account
 // identifier — that is, whether it is a real identity rather than a
 // best-effort one.
-func (r AccountRef) Identified() bool { return r.AccountID != "" }
+//
+// Gated on Valid because this is the predicate a caller is most likely
+// to branch on, and answering "yes, a real identity" for a ref that
+// names no provider is the failure this package exists to prevent. A ref
+// that cannot be used is neither Identified nor Degraded.
+func (r AccountRef) Identified() bool {
+	return r.Valid() == nil && r.AccountID != ""
+}
 
-// Degraded reports whether the ref has no account id and must fall back
-// to email.
+// Degraded reports whether the ref lacks the provider's own account
+// identifier and is identified by email instead.
 //
 // This is a first-class state, not an error: cux has accounts on disk
 // recorded before store.Account carried uuids, and refusing to represent
-// them would mean refusing to manage them. But it must be *visible* —
-// a degraded ref cannot distinguish two organization seats sharing an
-// email, so a caller that treats it as a full identity is making a claim
-// the data does not support. The swap verifier already reports this
-// degradation rather than passing it off as a full seat match; the same
-// rule applies here.
-func (r AccountRef) Degraded() bool { return r.AccountID == "" && r.Email != "" }
+// them would mean refusing to manage them.
+//
+// What is actually lost is narrower than it first appears. A degraded
+// ref still keys on its workspace when it has one, so two organization
+// seats sharing an email stay distinct. What it cannot do is survive the
+// email changing, or distinguish two accounts that share both an email
+// and a workspace. It is weaker evidence of identity, not a merged one.
+//
+// The swap verifier reaches the same shape from the other side: when a
+// stored account has no account uuid it still compares the organization,
+// and records that the seat was matched on weaker evidence rather than
+// passing it off as a full match. Degraded is that record here.
+//
+// A ref that is not usable at all is neither Identified nor Degraded.
+func (r AccountRef) Degraded() bool {
+	return r.Valid() == nil && r.AccountID == ""
+}
 
 // Valid reports why the ref cannot be used, or nil.
 //
@@ -93,7 +110,12 @@ func (r AccountRef) Key() (AccountKey, error) {
 	if r.Identified() {
 		return AccountKey(encodeKey(r.Provider, kindSeat, r.AccountID, r.WorkspaceID)), nil
 	}
-	return AccountKey(encodeKey(r.Provider, kindEmail, r.Email)), nil
+	// The degraded key carries the workspace too. Dropping it merged two
+	// organization seats of a pre-uuid account into one key — while
+	// CacheKey() keeps them apart, because it has a branch for exactly
+	// this shape. That made the "neutral key does better" claim false in
+	// the one direction nobody had tested.
+	return AccountKey(encodeKey(r.Provider, kindEmail, r.Email, r.WorkspaceID)), nil
 }
 
 // AccountKey is a provider-qualified account identity.
@@ -118,12 +140,15 @@ func (r AccountRef) String() string {
 	if who == "" {
 		who = "<no identity>"
 	}
-	switch {
-	case r.Degraded():
-		return fmt.Sprintf("%s:%s (email only)", r.Provider, who)
-	case r.WorkspaceID != "":
-		return fmt.Sprintf("%s:%s (workspace %s)", r.Provider, who, r.WorkspaceID)
-	default:
-		return fmt.Sprintf("%s:%s", r.Provider, who)
+	// Workspace is reported whenever it is present, degraded or not: two
+	// degraded refs differing only by workspace are distinct accounts,
+	// and an operator reading a log needs to see which.
+	suffix := ""
+	if r.WorkspaceID != "" {
+		suffix = fmt.Sprintf(" (workspace %s)", r.WorkspaceID)
 	}
+	if r.AccountID == "" && r.Email != "" {
+		suffix += " (email only)"
+	}
+	return fmt.Sprintf("%s:%s%s", r.Provider, who, suffix)
 }

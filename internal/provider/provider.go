@@ -54,18 +54,23 @@ const (
 	Codex ID = "codex"
 )
 
-// known is the closed set. A map rather than a switch so Known() can
-// enumerate, and deliberately not an open registry: a registry invites
-// registration at init time, and a provider that registers itself is a
-// provider whose absence cannot be tested.
-var known = map[ID]bool{
-	Claude: true,
-	Codex:  true,
-}
-
 // Known reports whether id names a provider cux has a definition for.
 // The zero value is not known.
-func (id ID) Known() bool { return known[id] }
+//
+// A switch rather than a package-level map: a map literal cannot be
+// built statically, so it would add an init task to every binary that
+// links this package. That cost is trivial, but the point stands on its
+// own — the closed set is deliberately not a registry. A registry
+// invites registration at init time, and a provider that registers
+// itself is a provider whose absence cannot be tested.
+func (id ID) Known() bool {
+	switch id {
+	case Claude, Codex:
+		return true
+	default:
+		return false
+	}
+}
 
 // String makes ID printable without leaking the underlying type into
 // format verbs. Unknown renders as a marker rather than an empty string,
@@ -95,5 +100,8 @@ func Parse(s string) (ID, error) {
 }
 
 // All returns every known provider, for tests and for iteration in
-// diagnostics. Order is fixed rather than map order so output is stable.
+// diagnostics. Order is fixed so output is stable.
+//
+// TestAllMatchesKnown pins that this list and Known agree, so the two
+// cannot drift.
 func All() []ID { return []ID{Claude, Codex} }

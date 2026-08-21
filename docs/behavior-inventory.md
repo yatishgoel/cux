@@ -164,7 +164,7 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | ACCOUNTREF-002 | provider | One email in two workspaces is two accounts | INTENDED | `provider.AccountRef.Key` | `TestSameEmailInTwoWorkspacesIsDistinct` | 4 | Added in #45. Their rate limits are independent; collapsing them produced one usage entry every refresh overwrote. |
 | ACCOUNTREF-003 | provider | Two accounts inside one workspace are distinct | INTENDED | `provider.AccountRef.Key` | `TestTwoAccountsInOneWorkspaceAreDistinct` | 4 | Added in #45. Keying on the organization alone was a real historical bug. |
 | ACCOUNTREF-004 | provider | A personal login with no workspace keys on its account id, not its email | INTENDED | `provider.AccountRef.Key` | `TestPersonalAccountKeysOnAccountIDNotEmail` | 4 | Added in #45. `store.Account.CacheKey()` returns the bare email here because it predates account ids being stored; the neutral key does better and must not inherit the weaker behavior. |
-| ACCOUNTREF-005 | provider | An email-only account is usable, distinct, and explicitly marked degraded | INTENDED | `provider.AccountRef.Degraded` | `TestEmailOnlyAccountIsDegradedButUsable` | 4 | Added in #45. Refusing to represent pre-uuid accounts would mean refusing to manage them; representing them as fully identified would claim a precision the data does not support. |
+| ACCOUNTREF-005 | provider | An email-only account is usable, distinct, and explicitly marked degraded | INTENDED | `provider.AccountRef.Degraded` | `TestEmailOnlyAccountIsDegradedButUsable` | 4 | Added in #45. Refusing to represent pre-uuid accounts would mean refusing to manage them; representing them as fully identified would claim a precision the data does not support. Degraded means weaker evidence of identity, not a merged one — the workspace is still used when present. |
 | ACCOUNTREF-006 | provider | An unknown or absent provider makes a ref unusable even when its account fields are good | INTENDED | `provider.AccountRef.Valid` | `TestAccountRefRejectsUnknownProvider` | 4 | Added in #45. Which verifier, which lock, and which storage root are all provider decisions. |
 | ACCOUNTREF-007 | provider | A ref with neither an account id nor an email is rejected | INTENDED | `provider.AccountRef.Valid` | `TestAccountRefRejectsNoIdentity` | 4 | Added in #45. |
 | ACCOUNTREF-008 | provider | Keys are stable across calls, and email does not affect an identified key | INTENDED | `provider.AccountRef.Key` | `TestKeysAreStable` | 4 | Added in #45. |
@@ -181,6 +181,13 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | SESSIONREF-002 | provider | A session ref with no provider or no id is rejected | INTENDED | `provider.SessionRef.Valid` | `TestSessionRefRejectsIncompleteRefs` | 4 | Added in #45. |
 | SESSIONREF-003 | provider | A session key can never collide with an account key | INTENDED | `provider.SessionRef.Key` | `TestSessionKeysNeverCollideWithAccountKeys` | 4 | Added in #45. A session id is an opaque provider string that could look like anything. |
 | SESSIONREF-004 | provider | A session id is carried verbatim; cux does not reinterpret another vendor's identifier | INTENDED | `provider.SessionRef` | `TestSessionIDIsCarriedVerbatim` | 4 | Added in #45. |
+| PROVIDER-006 | provider | `All()` and `Known()` agree on the provider set | INTENDED | `provider.All` | `TestAllMatchesKnown` | 4 | Added in #45 after review. Separate declarations, so a provider added to one and not the other would be invisible to diagnostics or accepted without being listed. |
+| ACCOUNTREF-018 | store | Nothing `CacheKey()` separates does the neutral key merge | INTENDED | `provider.AccountRef.Key` | `TestNeutralKeyNeverMergesWhatTheLegacyKeySeparates` | 4 | Added in #45 after review. The test whose absence let a real regression through: the slice tested only the direction where the neutral key improves, and shipped a degraded key that discarded the workspace. Written as a sweep over every combination of the three identity fields, because hand-picking pairs is exactly what missed it. |
+| ACCOUNTREF-019 | store | Two organization seats of a pre-uuid account stay distinct under both keys | INTENDED | `provider.AccountRef.Key` | `TestOrgOnlyAccountsStayDistinctUnderBothKeys` | 4 | Added in #45 after review. The defect itself, named so a failure says what broke rather than surfacing as one anonymous pair among ~250. |
+| ACCOUNTREF-020 | store | Two records of one account under different emails are one account | INTENDED | `provider.AccountRef.Key` | `TestOneAccountUnderTwoEmailsIsOneAccount` | 4 | Added in #45 after review. The one carve-out in the sweep, pinned as an assertion rather than left as a hole. `State.Add` dedupes on (email, org) not uuid, so cux can hold two records for one account; `CacheKey` gives them different keys only because its email fallback never consults the uuid. |
+| ACCOUNTREF-021 | provider | A ref naming no usable provider is neither Identified nor Degraded | INTENDED | `provider.AccountRef.Identified` | `TestPredicatesRefuseRefsWithNoUsableProvider` | 4 | Added in #45 after review. `AccountRef` has four exported fields and no constructor, so a literal omitting Provider compiles and vets clean; these are the predicates a caller branches on. |
+| ACCOUNTREF-022 | provider | A degraded ref keeps its workspace in both its key and its rendering | INTENDED | `provider.AccountRef.Key` | `TestDegradedRefKeepsItsWorkspace` | 4 | Fixed in #45 after review. Dropping it merged two organization seats that `CacheKey` keeps apart, making the neutral key strictly worse for that one shape. Found independently by both reviewers. |
+| ACCOUNTREF-023 | provider | Distinct accounts never share a key, under fuzzing | INTENDED | `provider.AccountRef.Key` | `FuzzKeyInjectivity` | 4 | Added in #45 after review. The injectivity claim lived in a comment and five hand-picked pairs, and a real defect passed both. The fuzzer fails on its seed corpus with the defect reinstated. ~7M executions clean. |
 
 ---
 
@@ -188,10 +195,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 140 |
+| INTENDED | 147 |
 | LEGACY-CONTRACT | 2 |
 | UNRESOLVED | 3 |
-| **Total** | **145** |
+| **Total** | **152** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

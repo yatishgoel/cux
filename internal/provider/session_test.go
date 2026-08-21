@@ -67,6 +67,23 @@ func TestSessionKeysNeverCollideWithAccountKeys(t *testing.T) {
 	if string(s) == string(acct) || string(s) == string(email) {
 		t.Fatalf("a session key collided with an account key: %q", s)
 	}
+
+	// The row claims these can NEVER collide, and one example does not
+	// show that. The guarantee is structural: the kind marker sits at a
+	// fixed index and differs, whatever the fields contain.
+	kindOf := func(k string) string {
+		parts := strings.Split(k, "|")
+		if len(parts) < 3 {
+			t.Fatalf("key %q has no kind marker", k)
+		}
+		return parts[2]
+	}
+	if kindOf(string(s)) == kindOf(string(acct)) {
+		t.Errorf("session and seat keys share the kind marker %q", kindOf(string(s)))
+	}
+	if kindOf(string(s)) == kindOf(string(email)) {
+		t.Errorf("session and degraded-account keys share the kind marker %q", kindOf(string(s)))
+	}
 }
 
 // SESSIONREF-004: the id is carried verbatim; cux does not reinterpret

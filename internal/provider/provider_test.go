@@ -105,3 +105,28 @@ func TestProviderStringValuesAreStable(t *testing.T) {
 		t.Errorf("Unknown = %q, want the empty string", string(Unknown))
 	}
 }
+
+// PROVIDER-006: All() and Known() agree.
+//
+// They are separate declarations, so a provider added to one and not the
+// other would be either invisible to diagnostics or accepted by parsing
+// without being listed.
+func TestAllMatchesKnown(t *testing.T) {
+	for _, id := range All() {
+		if !id.Known() {
+			t.Errorf("All() lists %q but Known() rejects it", id)
+		}
+	}
+	// The reverse direction, by exhaustion over the values that exist.
+	for _, id := range []ID{Unknown, Claude, Codex, ID("gemini"), ID("CLAUDE")} {
+		listed := false
+		for _, a := range All() {
+			if a == id {
+				listed = true
+			}
+		}
+		if id.Known() != listed {
+			t.Errorf("%q: Known()=%v but listed in All()=%v", id, id.Known(), listed)
+		}
+	}
+}

@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 4,
   "counts": {
-    "INTENDED": 140,
+    "INTENDED": 147,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1230,6 +1230,62 @@
       "classification": "INTENDED",
       "test": "TestSessionIDIsCarriedVerbatim",
       "source": "provider.SessionRef",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDER-006",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestAllMatchesKnown",
+      "source": "provider.All",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-018",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestNeutralKeyNeverMergesWhatTheLegacyKeySeparates",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-019",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestOrgOnlyAccountsStayDistinctUnderBothKeys",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-020",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestOneAccountUnderTwoEmailsIsOneAccount",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-021",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestPredicatesRefuseRefsWithNoUsableProvider",
+      "source": "provider.AccountRef.Identified",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-022",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestDegradedRefKeepsItsWorkspace",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-023",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "FuzzKeyInjectivity",
+      "source": "provider.AccountRef.Key",
       "future_phase": 4
     }
   ]

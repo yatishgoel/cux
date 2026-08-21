@@ -178,3 +178,132 @@ func TestNeutralKeyIsNotTheLegacyCacheKey(t *testing.T) {
 		t.Fatal("the neutral key and the legacy cache key are the same string; they must not be interchangeable")
 	}
 }
+
+// ACCOUNTREF-018: nothing CacheKey() separates does the neutral key merge.
+//
+// This is the test whose absence let a real regression through. The
+// original slice tested only the improvement direction — cases where the
+// neutral key separates accounts CacheKey merges — and shipped a
+// degraded key that discarded the workspace, so two organization seats of
+// a pre-uuid account merged into one key while CacheKey kept them apart.
+// Both independent reviewers found it; neither existing test could.
+//
+// Written as a sweep over every combination of the three identity fields
+// rather than as hand-picked pairs, because hand-picking is what missed
+// it: the one broken row was the one nobody thought to write down.
+func TestNeutralKeyNeverMergesWhatTheLegacyKeySeparates(t *testing.T) {
+	uuids := []string{"", "u1", "u2"}
+	orgs := []string{"", "o1", "o2"}
+	emails := []string{"a@x.test", "b@x.test"}
+
+	var accounts []Account
+	for _, u := range uuids {
+		for _, o := range orgs {
+			for _, e := range emails {
+				accounts = append(accounts, Account{Email: e, UUID: u, OrgUUID: o})
+			}
+		}
+	}
+
+	for i := range accounts {
+		for j := i + 1; j < len(accounts); j++ {
+			a, b := accounts[i], accounts[j]
+			if a.CacheKey() == b.CacheKey() {
+				continue // legacy merges them; the neutral key may too
+			}
+			// Two records carrying the same account uuid in the same
+			// workspace are the SAME account recorded twice — one of
+			// them has a stale email. CacheKey appears to separate them
+			// only because its email fallback ignores the uuid
+			// altogether, not because it knows something. Merging them
+			// is correct, and is pinned deliberately below.
+			if a.UUID != "" && a.UUID == b.UUID && a.OrgUUID == b.OrgUUID {
+				continue
+			}
+			ka, err := a.Ref().Key()
+			if err != nil {
+				t.Fatal(err)
+			}
+			kb, err := b.Ref().Key()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ka == kb {
+				t.Errorf("regression: CacheKey separates %+v and %+v as %q/%q, but the neutral key merges both into %q",
+					a, b, a.CacheKey(), b.CacheKey(), ka)
+			}
+		}
+	}
+}
+
+// ACCOUNTREF-019: the org-only shape, pinned by name.
+//
+// The sweep above would catch a regression here, but as one anonymous
+// pair among ~250. This names the shape so a failure says what broke:
+// an account recorded with an organization but no account uuid, which
+// swap.go models explicitly and CacheKey has a dedicated branch for.
+func TestOrgOnlyAccountsStayDistinctUnderBothKeys(t *testing.T) {
+	a := Account{Email: "a@x.test", OrgUUID: "o1"}
+	b := Account{Email: "a@x.test", OrgUUID: "o2"}
+
+	if a.CacheKey() == b.CacheKey() {
+		t.Fatalf("premise broken: CacheKey merges the two org seats as %q", a.CacheKey())
+	}
+	ka, err := a.Ref().Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kb, err := b.Ref().Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ka == kb {
+		t.Fatalf("two organization seats of a pre-uuid account share the neutral key %q", ka)
+	}
+	if !a.Ref().Degraded() {
+		t.Error("an account with no uuid did not report itself degraded")
+	}
+}
+
+// ACCOUNTREF-020: two records of one account under different emails are
+// one account.
+//
+// The carve-out in the sweep above, pinned so it is an assertion rather
+// than a hole. cux can hold both records — State.Add dedupes on
+// (email, org), not on uuid — so a user who re-adds an account after
+// changing their email gets two slots for one real account.
+//
+// CacheKey gives them different keys, which is not a distinction it
+// makes on purpose: with no organization it falls back to email and
+// never consults the uuid. The neutral key uses the provider's own
+// identifier and says what is true.
+func TestOneAccountUnderTwoEmailsIsOneAccount(t *testing.T) {
+	a := Account{Email: "old@x.test", UUID: "u1"}
+	b := Account{Email: "new@x.test", UUID: "u1"}
+
+	ka, err := a.Ref().Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kb, err := b.Ref().Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ka != kb {
+		t.Fatalf("one account recorded under two emails produced two keys: %q and %q", ka, kb)
+	}
+	if a.CacheKey() == b.CacheKey() {
+		t.Fatal("premise broken: CacheKey no longer distinguishes them by email")
+	}
+
+	// A different account must still be different, so the merge above is
+	// not the key ignoring the account id.
+	other := Account{Email: "old@x.test", UUID: "u2"}
+	ko, err := other.Ref().Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ka == ko {
+		t.Fatal("two different account ids produced the same key")
+	}
+}

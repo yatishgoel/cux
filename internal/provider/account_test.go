@@ -237,3 +237,65 @@ func TestOrdinaryIdentifiersAreNotMangled(t *testing.T) {
 		t.Errorf("key %q escaped something it did not need to", k)
 	}
 }
+
+// ACCOUNTREF-021: a ref that names no usable provider is neither
+// Identified nor Degraded.
+//
+// These are the predicates a caller is most likely to branch on, and
+// AccountRef has four exported fields and no constructor — a literal
+// omitting Provider compiles and vets clean. Answering "yes, a real
+// identity" for such a ref is the failure this package exists to
+// prevent, so both predicates consult the provider.
+func TestPredicatesRefuseRefsWithNoUsableProvider(t *testing.T) {
+	for name, r := range map[string]AccountRef{
+		"provider omitted":      {AccountID: "u1", Email: "a@x.test"},
+		"provider unknown":      {Provider: ID("gemini"), AccountID: "u1", Email: "a@x.test"},
+		"degraded, no provider": {Email: "a@x.test"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if r.Identified() {
+				t.Error("Identified() answered yes for a ref with no usable provider")
+			}
+			if r.Degraded() {
+				t.Error("Degraded() answered yes for a ref with no usable provider")
+			}
+			if !strings.Contains(r.String(), "unknown-provider") && r.Provider == Unknown {
+				t.Errorf("String() = %q, want the missing provider to be visible", r.String())
+			}
+		})
+	}
+}
+
+// ACCOUNTREF-022: a degraded ref keeps its workspace, in the key and in
+// the rendering.
+//
+// Two organization seats of a pre-uuid account are two accounts. The
+// first version of this package dropped the workspace from the degraded
+// key and merged them — while store.Account.CacheKey(), which has a
+// branch for exactly this shape, kept them apart. Both independent
+// reviewers found it.
+func TestDegradedRefKeepsItsWorkspace(t *testing.T) {
+	a := AccountRef{Provider: Claude, WorkspaceID: "org-a", Email: "a@x.test"}
+	b := AccountRef{Provider: Claude, WorkspaceID: "org-b", Email: "a@x.test"}
+
+	if !a.Degraded() || !b.Degraded() {
+		t.Fatal("refs with no account id did not report themselves degraded")
+	}
+	if mustKey(t, a) == mustKey(t, b) {
+		t.Fatalf("two organization seats share the degraded key %q", mustKey(t, a))
+	}
+	if a.String() == b.String() {
+		t.Errorf("two distinct accounts render identically as %q", a.String())
+	}
+	for _, r := range []AccountRef{a, b} {
+		if !strings.Contains(r.String(), r.WorkspaceID) {
+			t.Errorf("String() = %q, want it to disclose the workspace", r.String())
+		}
+	}
+
+	// A degraded ref with no workspace stays distinct from one with.
+	none := AccountRef{Provider: Claude, Email: "a@x.test"}
+	if mustKey(t, none) == mustKey(t, a) {
+		t.Error("a workspace-less degraded ref collided with a workspaced one")
+	}
+}

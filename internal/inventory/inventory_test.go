@@ -38,9 +38,12 @@ type inventoryFile struct {
 }
 
 var (
-	idRE       = regexp.MustCompile(`^[A-Z]+-\d+$`)
-	allowed    = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
-	testFnRE   = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)`)
+	idRE    = regexp.MustCompile(`^[A-Z]+-\d+$`)
+	allowed = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
+	// Fuzz targets count: a fuzz target is a named guarantee like any
+	// other, and ACCOUNTREF-023 is one. Without this the row would be
+	// reported as naming a test that does not exist.
+	testFnRE   = regexp.MustCompile(`(?m)^func ((?:Test|Fuzz)[A-Za-z0-9_]+)`)
 	nearMissRE = regexp.MustCompile(`^[A-Z]{2,}-[0-9A-Za-z]+$`)
 )
 
