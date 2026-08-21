@@ -30,6 +30,12 @@ names into one flat set, and a row could cite any test anywhere in the tree and
 count as satisfied — #60 shipped a row whose source was `proc.Start` and whose
 test was a `registry` test of an unrelated helper, and nothing objected.
 
+Only a **Test** or **Fuzz** function the go tool would actually run may be cited:
+an Example or a Benchmark cannot fail when a behavior changes, and neither can
+`func Testfoo`, which compiles and is never run. Tests excluded on your platform
+by a build constraint *are* citable — the inventory describes cux everywhere it
+ships, so a row about ConPTY behavior has to be nameable from a Mac.
+
 **A test proving a behavior exists is NOT a promise that users depend on it.**
 Only rows marked `INTENDED` or `LEGACY-CONTRACT` are compatibility promises.
 `BUG` rows are pinned precisely so they can be changed.

@@ -10,6 +10,10 @@ package inventory
 
 import (
 	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 )
 
 type row struct {
@@ -38,15 +44,9 @@ type inventoryFile struct {
 }
 
 var (
-	idRE    = regexp.MustCompile(`^[A-Z]+-\d+$`)
-	allowed = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
-	// Fuzz targets count: a fuzz target is a named guarantee like any
-	// other, and ACCOUNTREF-023 is one. Without this the row would be
-	// reported as naming a test that does not exist.
-	testFnRE   = regexp.MustCompile(`(?m)^func ((?:Test|Fuzz)[A-Za-z0-9_]+)`)
+	idRE       = regexp.MustCompile(`^[A-Z]+-\d+$`)
+	allowed    = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
 	nearMissRE = regexp.MustCompile(`^[A-Z]{2,}-[0-9A-Za-z]+$`)
-	// The function-name half of a package-qualified citation.
-	testNameRE = regexp.MustCompile(`^(?:Test|Fuzz)[A-Za-z0-9_]+$`)
 )
 
 // looksLikeBehaviorID spots a near-miss ID: uppercase letters, a hyphen,
@@ -286,6 +286,14 @@ func TestEveryNamedTestExists(t *testing.T) {
 	if len(index) < 10 {
 		t.Fatalf("indexed test functions in only %d packages; the walk has lost its subject", len(index))
 	}
+	// A test in the repo root indexes under "." and no citation can
+	// name it — splitCitation needs a non-empty directory. Nothing sits
+	// there today; if something ever does, this says so rather than
+	// leaving a package quietly uncitable.
+	if names, ok := index["."]; ok {
+		t.Errorf("the repo root declares %d test(s) (%v); no citation can name them — "+
+			"move them into a package, or teach splitCitation a root form", len(names), sortedNames(names))
+	}
 
 	var problems []string
 	for _, r := range rows {
@@ -299,20 +307,43 @@ func TestEveryNamedTestExists(t *testing.T) {
 }
 
 // testIndex maps a package directory (slash-separated, relative to the
-// repo root) to the set of test, fuzz, example and benchmark functions
-// declared in it.
+// repo root) to the set of test and fuzz functions declared in it.
+//
+// Only Test and Fuzz. An Example or a Benchmark cannot fail when a
+// behavior changes, so it cannot pin one, so it is neither indexed nor
+// citable.
+//
+// Files excluded on this platform by a build constraint ARE indexed,
+// deliberately: the inventory describes cux on every platform it ships
+// to, and a row about ConPTY behavior has to be citable from a Mac. The
+// cost is that this check cannot tell "runs elsewhere" from "runs
+// nowhere"; `go test ./...` in CI on each platform is what covers that,
+// and this check is not a substitute for compiling the tree.
 type testIndex map[string]map[string]bool
 
 // indexTestFuncs walks the tree once and records where every test
 // function is declared.
+//
+// Parsed, not grepped. A regex over the file text matches `^func TestX`
+// inside a raw string literal or a block comment — gofmt puts embedded
+// Go at column zero — and would mint an index entry for a test that does
+// not exist, which is a way to satisfy a row with nothing. Parsing also
+// makes the signature checkable, so a function that `go test` would
+// silently never run cannot back a row.
 func indexTestFuncs(root string) (testIndex, error) {
 	index := testIndex{}
+	fset := token.NewFileSet()
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 		if info.IsDir() {
-			if n := info.Name(); n == ".git" || n == "node_modules" {
+			switch info.Name() {
+			// testdata is invisible to the go tool, so a _test.go under
+			// one is never compiled and never run — indexing it would
+			// let a row be satisfied by a test that cannot exist.
+			// vendor likewise, and it is not ours to describe.
+			case ".git", "node_modules", "testdata", "vendor":
 				return filepath.SkipDir
 			}
 			return nil
@@ -320,24 +351,84 @@ func indexTestFuncs(root string) (testIndex, error) {
 		if !strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		b, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return readErr
+		f, perr := parser.ParseFile(fset, path, nil, 0)
+		if perr != nil {
+			return fmt.Errorf("%s: %w", path, perr)
 		}
 		dir, derr := filepath.Rel(root, filepath.Dir(path))
 		if derr != nil {
 			return derr
 		}
 		dir = filepath.ToSlash(dir)
-		for _, m := range testFnRE.FindAllStringSubmatch(string(b), -1) {
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil {
+				continue
+			}
+			if !runnableTestFunc(fn) {
+				continue
+			}
 			if index[dir] == nil {
 				index[dir] = map[string]bool{}
 			}
-			index[dir][m[1]] = true
+			index[dir][fn.Name.Name] = true
 		}
 		return nil
 	})
 	return index, err
+}
+
+// runnableTestFunc reports whether the go tool would actually run fn.
+//
+// Both halves matter. `func Testfoo(t *testing.T)` compiles, looks like
+// a test, and is never run — a row citing it would be permanently and
+// invisibly unbacked. `func TestFoo(x int)` does not even have the
+// shape.
+func runnableTestFunc(fn *ast.FuncDecl) bool {
+	var param string
+	switch {
+	case isTestName(fn.Name.Name, "Test"):
+		param = "T"
+	case isTestName(fn.Name.Name, "Fuzz"):
+		param = "F"
+	default:
+		return false
+	}
+	if fn.Type.Params == nil || len(fn.Type.Params.List) != 1 {
+		return false
+	}
+	star, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := star.X.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Name == "testing" && sel.Sel.Name == param
+}
+
+// isTestName applies the go tool's own rule: the name starts with the
+// prefix, and what follows is not a lowercase letter. Used for both
+// indexing and citation parsing, so the two cannot drift apart — a name
+// the index would accept but a citation could not write (or the
+// reverse) is not expressible.
+func isTestName(name, prefix string) bool {
+	if !strings.HasPrefix(name, prefix) {
+		return false
+	}
+	rest := name[len(prefix):]
+	if rest == "" {
+		return true // `func Test(t *testing.T)` is a test
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return !unicode.IsLower(r)
+}
+
+// citableName reports whether a citation may name this function.
+func citableName(name string) bool {
+	return isTestName(name, "Test") || isTestName(name, "Fuzz")
 }
 
 // resolveCitations checks one row's Test cell against the index and
@@ -352,15 +443,23 @@ func resolveCitations(index testIndex, id, cell string) []string {
 			continue
 		}
 		dir, name, ok := splitCitation(c)
-		if !ok {
+		switch {
+		case !ok:
 			problems = append(problems, id+" → "+c+
 				": not package-qualified; write it as <package dir>.<TestName>, e.g. internal/proc.TestFoo")
+			continue
+		// Separated from the unqualified case on purpose: telling an
+		// author to add a qualifier they already wrote sends them
+		// looking in the wrong place.
+		case !citableName(name):
+			problems = append(problems, id+" → "+c+
+				": "+name+" is not a name the go tool would run as a test; a row must cite a Test or Fuzz function")
 			continue
 		}
 		pkg, known := index[dir]
 		if !known {
 			problems = append(problems, id+" → "+c+
-				": no package directory "+dir+" declares any test")
+				": no package directory "+dir+" declares any test"+elsewhere(index, dir, name))
 			continue
 		}
 		if !pkg[name] {
@@ -373,6 +472,10 @@ func resolveCitations(index testIndex, id, cell string) []string {
 
 // elsewhere makes the failure legible in the case the qualification
 // exists to catch: the name is real, but it lives somewhere else.
+//
+// Consulted on both failing branches. The likelier typo is a wrong
+// directory — a package renamed or moved — and that lands on the
+// unknown-directory branch, where the hint is most useful.
 func elsewhere(index testIndex, dir, name string) string {
 	var found []string
 	for d, names := range index {
@@ -393,14 +496,22 @@ func elsewhere(index testIndex, dir, name string) string {
 // contains no dot, so everything after the final one is the name and
 // everything before it is the path — `internal/v1.2/pkg.TestFoo`
 // included.
+//
+// It does not judge whether the name is a test; that is a separate
+// failure with a separate message.
 func splitCitation(c string) (dir, name string, ok bool) {
 	i := strings.LastIndex(c, ".")
 	if i <= 0 || i == len(c)-1 {
 		return "", "", false
 	}
-	dir, name = c[:i], c[i+1:]
-	if !testNameRE.MatchString(name) {
-		return "", "", false
+	return c[:i], c[i+1:], true
+}
+
+func sortedNames(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
 	}
-	return dir, name, true
+	sort.Strings(out)
+	return out
 }
