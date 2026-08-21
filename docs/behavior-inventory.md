@@ -47,7 +47,9 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | SIG-010 | signals | All six payload shapes round-trip through Write/Read/Decode | INTENDED | `signals.Decode*` | `TestAllPayloadShapesRoundTrip` | 9 | The wire shapes a neutral event model must carry |
 | SIG-011 | signals | Six signal names, with exactly these on-disk literals | LEGACY-CONTRACT | `signals.Name` consts | `TestSignalNameSetIsStable` | 9 | Filenames are observable on disk |
 | HOOK-001 | hookinstall | Install registers all six events into `~/.claude/settings.json` | INTENDED | `hookinstall.Install` | `TestInstallIntoEmptyConfigRegistersAllSixEvents` | 5 | README says "four hooks" — stale doc |
-| HOOK-002 | hookinstall | Reinstall is idempotent in **effect** (identical bytes) but reports **all six events changed every time** | BUG | `hookinstall.upsertHook` | `TestReinstallIsEffectIdempotentButReportsChangedEveryTime_BUG` | 2 | **Newly found in Phase 1, not in the Phase 0 list.** `MarshalIndent` re-indents nested `RawMessage`, so the byte comparison never matches. `cux setup` always claims it installed hooks. |
+| HOOK-002 | hookinstall | Reinstalling an unchanged configuration reports **no changes** and leaves the file byte-identical | INTENDED | `hookinstall.upsertHook` / `sameJSON` | `TestReinstallReportsNoChangesWhenConfigAlreadyMatches` | 2 | Fixed in #7. Was a BUG found during Phase 1 characterization, not in the Phase 0 list: `MarshalIndent` re-indents nested `RawMessage`, so byte comparison never matched and every reinstall claimed all six events changed. Now compared semantically. |
+| HOOK-012 | hookinstall | A genuine difference in a cux entry (timeout, subcommand) is still reported as changed and the stale entry is replaced | INTENDED | `hookinstall.upsertHook` | `TestReinstallReportsRealChanges` | 2 | Added in #7. Guards against achieving idempotence by never reporting anything. |
+| HOOK-013 | hookinstall | Duplicate cux entries under one event are collapsed to one, and the collapse is reported as a change | INTENDED | `hookinstall.upsertHook` | `TestReinstallCollapsesDuplicateCuxEntries` | 2 | Added in #7. |
 | HOOK-003 | hookinstall | A foreign hook under a cux-owned event is preserved; cux appends after it | INTENDED | `hookinstall.upsertHook` | `TestInstallPreservesForeignHooksUnderTheSameEvent` | 5 | |
 | HOOK-004 | hookinstall | Unrelated top-level keys survive **semantically**, but the file is reformatted | UNRESOLVED | `hookinstall.writeSettings` | `TestInstallPreservesUnrelatedKeysSemanticallyButReformatsThem` | 2 | Keys re-sorted, values re-indented. Noisy in VCS; cux holds no lock while Claude Code may write the same file. |
 | HOOK-005 | hookinstall | Uninstall removes only cux entries; deletes the event key only when empty | INTENDED | `hookinstall.removeHook` | `TestUninstallRemovesOnlyCuxEntries` | 5 | |
@@ -110,12 +112,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 52 |
+| INTENDED | 55 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 8 |
+| BUG | 7 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 5 |
-| **Total** | **68** |
+| **Total** | **70** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

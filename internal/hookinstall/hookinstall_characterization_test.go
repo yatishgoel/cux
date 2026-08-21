@@ -93,59 +93,135 @@ func TestInstallIntoEmptyConfigRegistersAllSixEvents(t *testing.T) {
 	}
 }
 
-// HOOK-002 (BUG, newly found in Phase 1 — not in the Phase 0 list):
-// reinstalling is idempotent in EFFECT but not in REPORTING.
+// HOOK-002: reinstalling an unchanged configuration is idempotent in
+// BOTH effect and reporting.
 //
-// The settings.json bytes are identical across repeated installs, and
-// exactly one cux entry per event survives. But Install() reports all
-// six events as "changed" every single time.
+// This was a BUG until #7. Entries are stored as json.RawMessage and the
+// file is written with json.MarshalIndent, which re-indents nested raw
+// JSON; change detection compared those re-indented stored bytes against
+// a freshly compact-marshalled desired entry, so they never matched and
+// every reinstall claimed all six events had changed. `cux setup` always
+// said it installed hooks, even on a no-op run.
 //
-// Cause: entries are stored as json.RawMessage and the whole file is
-// written with json.MarshalIndent, which re-indents the nested raw JSON.
-// upsertHook's change detection compares those re-indented stored bytes
-// against a freshly compact-marshalled desired entry, so they never
-// match. User-visible effect: `cux setup` / `cux install-hooks` always
-// claims it installed hooks, even on a no-op run.
-//
-// Pins CURRENT behavior. Phase 2 owns the fix.
-func TestReinstallIsEffectIdempotentButReportsChangedEveryTime_BUG(t *testing.T) {
+// Evolved from
+// `TestReinstallIsEffectIdempotentButReportsChangedEveryTime_BUG`.
+func TestReinstallReportsNoChangesWhenConfigAlreadyMatches(t *testing.T) {
 	home := isolateHooks(t)
 	settings := filepath.Join(home, ".claude", "settings.json")
 
-	if _, err := Install(); err != nil {
+	first, err := Install()
+	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := os.ReadFile(settings)
+	if len(first) != 6 {
+		t.Fatalf("first Install reported %d changed events (%v), want 6", len(first), first)
+	}
+	before, err := os.ReadFile(settings)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	changed, err := Install()
+	second, err := Install()
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := os.ReadFile(settings)
-	if err != nil {
-		t.Fatal(err)
+	if len(second) != 0 {
+		t.Fatalf("second Install reported %v, want no changes", second)
 	}
 
-	// Effect IS idempotent: identical bytes, one entry per event.
-	if string(first) != string(second) {
-		t.Fatalf("settings.json changed across reinstall:\n--- first ---\n%s\n--- second ---\n%s", first, second)
+	third, err := Install()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(third) != 0 {
+		t.Fatalf("third Install reported %v, want no changes", third)
+	}
+
+	after, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("settings.json changed across a no-op reinstall:\n--- before ---\n%s\n--- after ---\n%s", before, after)
 	}
 	for ev, entries := range hooksMap(t, home) {
 		if len(entries) != 1 {
 			t.Errorf("event %s has %d entries after reinstall, want 1", ev, len(entries))
 		}
 	}
+}
 
-	// Reporting is NOT idempotent: all six events claimed as changed.
-	if len(changed) == 0 {
-		t.Fatal("defect appears fixed: second Install reported no changes. " +
-			"Update docs/behavior-inventory.md (HOOK-002) and this test together.")
+// HOOK-012: a genuine difference is still reported. The idempotence fix
+// must not be achieved by never reporting anything.
+func TestReinstallReportsRealChanges(t *testing.T) {
+	cases := []struct {
+		name    string
+		command string
+		want    bool
+	}{
+		{"different timeout is a change", "cux hook stop", true},
+		{"different subcommand is a change", "cux hook session-start", true},
 	}
-	if len(changed) != 6 {
-		t.Fatalf("second Install reported %d changed events (%v), want 6 (all of them)", len(changed), changed)
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := isolateHooks(t)
+			// A cux-owned entry for Stop that differs from the desired form.
+			entry := `{"matcher": ".*", "hooks": [{"type": "command", "command": "` +
+				c.command + `", "timeout": 999}]}`
+			writeSettingsFile(t, home, `{"hooks": {"Stop": [`+entry+`]}}`)
+
+			changed, err := Install()
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported := false
+			for _, ev := range changed {
+				if ev == "Stop" {
+					reported = true
+				}
+			}
+			if reported != c.want {
+				t.Fatalf("Install reported Stop changed = %v, want %v (changed: %v)", reported, c.want, changed)
+			}
+
+			// And the entry really was replaced with the desired form.
+			entries := hooksMap(t, home)["Stop"]
+			if len(entries) != 1 {
+				t.Fatalf("Stop has %d entries, want 1", len(entries))
+			}
+			if contains2(string(entries[0]), "999") {
+				t.Errorf("stale cux entry was not replaced: %s", entries[0])
+			}
+		})
+	}
+}
+
+// HOOK-013: duplicate cux entries under one event are collapsed to one,
+// and that collapse is reported as a change.
+func TestReinstallCollapsesDuplicateCuxEntries(t *testing.T) {
+	home := isolateHooks(t)
+	dup := `{"matcher": ".*", "hooks": [{"type": "command", "command": "cux hook stop", "timeout": 10}]}`
+	writeSettingsFile(t, home, `{"hooks": {"Stop": [`+dup+`,`+dup+`]}}`)
+
+	changed, err := Install()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reported := false
+	for _, ev := range changed {
+		if ev == "Stop" {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Errorf("collapsing a duplicate was not reported as a change (changed: %v)", changed)
+	}
+
+	entries := hooksMap(t, home)["Stop"]
+	if len(entries) != 1 {
+		t.Fatalf("Stop has %d entries after collapse, want 1", len(entries))
 	}
 }
 

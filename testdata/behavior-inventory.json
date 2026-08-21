@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "BUG": 8,
+    "BUG": 7,
     "DEAD-CODE": 2,
-    "INTENDED": 52,
+    "INTENDED": 55,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 5
   },
@@ -109,10 +109,29 @@
     {
       "id": "HOOK-002",
       "area": "hookinstall",
-      "classification": "BUG",
-      "test": "TestReinstallIsEffectIdempotentButReportsChangedEveryTime_BUG",
+      "classification": "INTENDED",
+      "test": "TestReinstallReportsNoChangesWhenConfigAlreadyMatches",
+      "source": "hookinstall.upsertHook / sameJSON",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "HOOK-012",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestReinstallReportsRealChanges",
       "source": "hookinstall.upsertHook",
-      "future_phase": 2
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "HOOK-013",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestReinstallCollapsesDuplicateCuxEntries",
+      "source": "hookinstall.upsertHook",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "HOOK-003",
