@@ -115,6 +115,31 @@ func (s Staleness) Any() bool { return s.Stale > 0 }
 // All reports whether every reading the pool has is too old to act on.
 func (s Staleness) All() bool { return s.Total > 0 && s.Stale == s.Total }
 
+// Lookup returns the reading for one seat, trying the canonical cache key
+// first and falling back to the email for legacy entries written before
+// the key carried UUIDs.
+//
+// Every consumer must go through this rather than indexing the map
+// directly. A raw cache[email] lookup silently misses any seat whose
+// CacheKey() is "uuid|org" — i.e. every organization seat — and yields a
+// zero reading that looks like real data.
+func (c Cache) Lookup(cacheKey, email string) (AccountUsage, bool) {
+	if c == nil {
+		return AccountUsage{}, false
+	}
+	if cacheKey != "" {
+		if u, ok := c[cacheKey]; ok {
+			return u, true
+		}
+	}
+	if email != "" {
+		if u, ok := c[email]; ok {
+			return u, true
+		}
+	}
+	return AccountUsage{}, false
+}
+
 // Staleness measures the entries stored under cacheKeys. Only entries that
 // carry a poll time are counted, so Total is the number of readings whose
 // age is knowable and Oldest is always a real measured age.

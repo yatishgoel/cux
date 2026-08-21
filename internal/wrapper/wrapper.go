@@ -372,20 +372,7 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 				// Append swap to the history log. Best-effort — a failure
 				// here doesn't unwind the swap.
 				toUsageCache, _ := usage.LoadCache()
-				toUsage := toUsageCache[to.Email]
-				entry := history.Entry{
-					From:        from.Email,
-					To:          to.Email,
-					Trigger:     p.trigger,
-					Reason:      p.reason,
-					SessionID:   sessionID,
-					CWD:         cwd,
-					FromUsage5h: utilizationOrZero(p.fromUsage.FiveHour),
-					FromUsage7d: utilizationOrZero(p.fromUsage.SevenDay),
-					ToUsage5h:   utilizationOrZero(toUsage.FiveHour),
-					ToUsage7d:   utilizationOrZero(toUsage.SevenDay),
-				}
-				_ = history.Append(entry)
+				_ = history.Append(swapHistoryEntry(from, to, p, sessionID, cwd, toUsageCache))
 
 				// Refresh both accounts' caches. The "from" entry now
 				// represents the freshest reading we have; the "to" entry
@@ -447,6 +434,28 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 			}
 			currentArgv = argv
 		}
+	}
+}
+
+// swapHistoryEntry builds the history record for a completed swap.
+//
+// Extracted so the destination-usage lookup is testable: it used to be
+// written inline as cache[to.Email], the only raw map index in the tree,
+// and it silently missed every organization seat — whose CacheKey() is
+// "uuid|org" — recording zero usage for the account just swapped to.
+func swapHistoryEntry(from, to store.Account, p *pending, sessionID, cwd string, cache usage.Cache) history.Entry {
+	toUsage, _ := cache.Lookup(to.CacheKey(), to.Email)
+	return history.Entry{
+		From:        from.Email,
+		To:          to.Email,
+		Trigger:     p.trigger,
+		Reason:      p.reason,
+		SessionID:   sessionID,
+		CWD:         cwd,
+		FromUsage5h: utilizationOrZero(p.fromUsage.FiveHour),
+		FromUsage7d: utilizationOrZero(p.fromUsage.SevenDay),
+		ToUsage5h:   utilizationOrZero(toUsage.FiveHour),
+		ToUsage7d:   utilizationOrZero(toUsage.SevenDay),
 	}
 }
 
@@ -1316,20 +1325,7 @@ func nextAvailability(
 }
 
 func cachedUsage(cache usage.Cache, cacheKey, email string) (usage.AccountUsage, bool) {
-	if cache == nil {
-		return usage.AccountUsage{}, false
-	}
-	if cacheKey != "" {
-		if u, ok := cache[cacheKey]; ok {
-			return u, true
-		}
-	}
-	if email != "" {
-		if u, ok := cache[email]; ok {
-			return u, true
-		}
-	}
-	return usage.AccountUsage{}, false
+	return cache.Lookup(cacheKey, email)
 }
 
 func renderAllAccountsExhaustedMessage(cfg *config.Config) string {

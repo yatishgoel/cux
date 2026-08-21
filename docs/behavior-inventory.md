@@ -96,8 +96,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | RESUME-003 | wrapper | `auto_resume=false` short-circuits every resume path | INTENDED | `wrapper.resumableSession` | `TestResumableSessionRespectsAutoResumeDisabled` | 5 | |
 | RESUME-004 | wrapper | A bare `--resume` is never re-emitted; `resumeSessionID` stays **deliberately unguarded** and the `-` check lives in its caller | INTENDED | `wrapper.resumeSessionID` | `TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller` | 5 | Was UNRESOLVED; resolved in #9 as deliberate. A guard in the helper would make the two forms differ, since an inline `--resume=-x` is unambiguously a value. Composed behavior is safe. |
 | RESUME-005 | wrapper | The leading-dash guard applies only to a **separated** value; an inline `--resume=-x` is accepted as an id | INTENDED | `wrapper.resumableSession` | `TestInlineValueIsNotSubjectToTheLeadingDashGuard` | 2 | Added in #9. A separated value is ambiguous between "an id" and "the next flag"; an inline one is not. |
-| HIST-001 | wrapper | Swap history reads the usage cache by **email**, so an org seat records zero usage | BUG | `wrapper.Run` (history append) | `TestSwapHistoryEmailLookupMissesOrgSeats_BUG` | 2 | Phase 0 defect **B**. Mechanism pinned at the helper level; the call site itself is untestable without a seam (see below). |
-| HIST-002 | wrapper | For a legacy seat whose `CacheKey()` falls back to email, both lookups agree | INTENDED | `store.Account.CacheKey` | `TestSwapHistoryEmailLookupIsCorrectForLegacySeats` | 2 | Why HIST-001 went unnoticed in single-org pools |
+| HIST-001 | wrapper | Swap history records destination usage via the **canonical seat key**, so an organization seat records its real figures | INTENDED | `wrapper.swapHistoryEntry` | `TestSwapHistoryEntryUsesTheCanonicalSeatKey` | 2 | Fixed in #12. Was a BUG (Phase 0 defect **B**): built inline as `cache[to.Email]`, the only raw map index in the tree, silently missing every `uuid|org` seat. Extracting the helper also made the call site testable, which it was not at Phase 1. |
+| HIST-003 | wrapper | A missing cache entry yields zero usage rather than failing — the history log is best-effort and never blocks a swap | INTENDED | `wrapper.swapHistoryEntry` | `TestSwapHistoryEntryToleratesAMissingCacheEntry` | 2 | Added in #12. |
+| HIST-004 | usage | `Cache.Lookup` is the single seat-key lookup: canonical key first, email only as a legacy fallback | INTENDED | `usage.Cache.Lookup` | `TestCacheLookupFallsBackToEmailOnlyForLegacyEntries` | 2 | Added in #12. The logic was duplicated verbatim in `wrapper` and `hooks`; a raw `cache[email]` index is what caused HIST-001. |
+| HIST-002 | wrapper | For a legacy seat whose `CacheKey()` falls back to email, the canonical lookup and a raw email index agree | INTENDED | `store.Account.CacheKey` | `TestSwapHistoryEmailLookupIsCorrectForLegacySeats` | 2 | Why HIST-001 went unnoticed in single-org pools. |
 | USAGE-001 | usage | Threshold comparison is `>=`; a reading exactly on the threshold fires | INTENDED | `usage.IsOverThreshold` | `TestThresholdComparisonIsInclusive` | 4 | |
 | USAGE-002 | usage | 7-day is evaluated before 5-hour, so 7d names the reason when both are over | INTENDED | `usage.IsOverThreshold` | `TestSevenDayReasonWinsWhenBothWindowsAreOver` | 4 | Surfaced in swap narration and history |
 | USAGE-003 | usage | A window at 100% fires even under reactive-only (100) thresholds | INTENDED | `usage.IsOverThreshold` | `TestHardLimitOutranksReactiveOnlyThresholds` | 4 | Hard limit outranks configuration |
@@ -116,12 +118,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 65 |
+| INTENDED | 67 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 2 |
+| BUG | 1 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 4 |
-| **Total** | **74** |
+| **Total** | **75** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

@@ -3,6 +3,7 @@ package wrapper
 import (
 	"testing"
 
+	"github.com/inulute/cux/internal/history"
 	"github.com/inulute/cux/internal/store"
 	"github.com/inulute/cux/internal/usage"
 )
@@ -148,65 +149,143 @@ func TestInlineValueIsNotSubjectToTheLeadingDashGuard(t *testing.T) {
 // ---------------------------------------------------------------------
 // HIST-001 — swap history reads the usage cache by EMAIL (defect B)
 // ---------------------------------------------------------------------
+// HIST-001 — swap history uses the canonical seat key
+// ---------------------------------------------------------------------
 
-// wrapper.go:375 does `toUsageCache[to.Email]` where every other cache
-// read in the tree goes through cachedUsage(cache, cacheKey, email).
-// For an org seat, whose CacheKey() is "uuid|org", the email lookup
-// misses and the swap-history entry silently records zero usage.
+// swapHistoryEntry uses the canonical seat key, so an organization seat
+// records its real usage.
 //
-// The write itself is inside Run's loop and is not reachable without
-// launching a child process, so this test pins the MECHANISM at the
-// helper level rather than the call site: it shows that the two lookups
-// disagree for exactly the account shape the call site uses.
+// This was a BUG until #12. The entry was built inline with
+// cache[to.Email] — the only raw map index in the tree — which silently
+// missed every seat whose CacheKey() is "uuid|org" and recorded zero
+// usage for the account just swapped to.
 //
-// Classification: PINNED_BY_TEST (mechanism) — the call site itself is
-// UNTESTABLE WITHOUT SEAM. See docs/behavior-inventory.md.
-func TestSwapHistoryEmailLookupMissesOrgSeats_BUG(t *testing.T) {
-	orgSeat := store.Account{
-		Slot:    2,
-		Email:   "alice@example.com",
-		UUID:    "u-alice",
-		OrgUUID: "org-corp",
-	}
-
+// Evolved from `TestSwapHistoryEmailLookupMissesOrgSeats_BUG`, which
+// could only pin the mechanism because the call site was unreachable
+// without launching a child process. Extracting the helper made the call
+// site itself testable.
+func TestSwapHistoryEntryUsesTheCanonicalSeatKey(t *testing.T) {
 	five := usage.Window{Utilization: 42}
 	seven := usage.Window{Utilization: 63}
-	cache := usage.Cache{
-		orgSeat.CacheKey(): usage.AccountUsage{FiveHour: &five, SevenDay: &seven},
+
+	cases := []struct {
+		name string
+		to   store.Account
+	}{
+		{
+			name: "organization seat",
+			to:   store.Account{Slot: 2, Email: "alice@example.com", UUID: "u-alice", OrgUUID: "org-corp"},
+		},
+		{
+			name: "legacy seat keyed by email",
+			to:   store.Account{Slot: 3, Email: "bob@example.com"},
+		},
+		{
+			name: "org-only seat",
+			to:   store.Account{Slot: 4, Email: "carol@example.com", OrgUUID: "org-solo"},
+		},
 	}
 
-	// What the call site does today.
-	byEmail := cache[orgSeat.Email]
-	// What every other reader in the tree does.
-	byKey, found := cachedUsage(cache, orgSeat.CacheKey(), orgSeat.Email)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cache := usage.Cache{
+				c.to.CacheKey(): usage.AccountUsage{FiveHour: &five, SevenDay: &seven},
+			}
+			from := store.Account{Slot: 1, Email: "from@example.com"}
+			p := &pending{
+				trigger:   history.TriggerThreshold,
+				reason:    "5h utilization 95% >= threshold 90%",
+				fromUsage: usage.AccountUsage{FiveHour: &usage.Window{Utilization: 95}},
+			}
 
-	if !found {
-		t.Fatal("cachedUsage could not find the seat by its cache key; premise moved")
-	}
-	if utilizationOrZero(byKey.FiveHour) != 42 {
-		t.Fatalf("cachedUsage 5h = %v, want 42", utilizationOrZero(byKey.FiveHour))
-	}
+			got := swapHistoryEntry(from, c.to, p, "sess-1", "/tmp/proj", cache)
 
-	if byEmail.FiveHour != nil || byEmail.SevenDay != nil {
-		t.Fatal("defect B appears fixed: the email lookup now resolves an org seat. " +
-			"Update docs/behavior-inventory.md (HIST-001) and this test together.")
-	}
-	if utilizationOrZero(byEmail.FiveHour) != 0 || utilizationOrZero(byEmail.SevenDay) != 0 {
-		t.Fatal("expected the email lookup to yield zeroes for an org seat")
+			if got.ToUsage5h != 42 {
+				t.Errorf("ToUsage5h = %v, want 42 (seat key %q)", got.ToUsage5h, c.to.CacheKey())
+			}
+			if got.ToUsage7d != 63 {
+				t.Errorf("ToUsage7d = %v, want 63", got.ToUsage7d)
+			}
+			if got.FromUsage5h != 95 {
+				t.Errorf("FromUsage5h = %v, want 95", got.FromUsage5h)
+			}
+			if got.From != from.Email || got.To != c.to.Email {
+				t.Errorf("From/To = %q/%q, want %q/%q", got.From, got.To, from.Email, c.to.Email)
+			}
+			if got.Trigger != history.TriggerThreshold || got.SessionID != "sess-1" || got.CWD != "/tmp/proj" {
+				t.Errorf("metadata not carried through: %+v", got)
+			}
+		})
 	}
 }
 
-// HIST-002: the control case. For a legacy seat whose CacheKey() FALLS
-// BACK to the email, both lookups agree — which is why the defect went
-// unnoticed for single-org pools.
+// HIST-003: a missing cache entry yields zeroes rather than failing. The
+// history log is best-effort and must never block a swap.
+func TestSwapHistoryEntryToleratesAMissingCacheEntry(t *testing.T) {
+	to := store.Account{Slot: 2, Email: "alice@example.com", UUID: "u-a", OrgUUID: "org-a"}
+	from := store.Account{Slot: 1, Email: "from@example.com"}
+	p := &pending{trigger: history.TriggerRateLimit}
+
+	for _, cache := range []usage.Cache{nil, {}, {"someone-else": usage.AccountUsage{}}} {
+		got := swapHistoryEntry(from, to, p, "", "", cache)
+		if got.ToUsage5h != 0 || got.ToUsage7d != 0 {
+			t.Errorf("missing entry produced %v/%v, want zeroes", got.ToUsage5h, got.ToUsage7d)
+		}
+		if got.Trigger != history.TriggerRateLimit {
+			t.Errorf("trigger lost: %+v", got)
+		}
+	}
+}
+
+// HIST-004: usage.Cache.Lookup is the single seat-key lookup. A raw
+// cache[email] index is what caused HIST-001, so pin the difference.
+func TestCacheLookupFallsBackToEmailOnlyForLegacyEntries(t *testing.T) {
+	orgSeat := store.Account{Email: "alice@example.com", UUID: "u-a", OrgUUID: "org-a"}
+	five := usage.Window{Utilization: 42}
+	cache := usage.Cache{orgSeat.CacheKey(): usage.AccountUsage{FiveHour: &five}}
+
+	if _, ok := cache.Lookup(orgSeat.CacheKey(), orgSeat.Email); !ok {
+		t.Error("Lookup missed the seat by its canonical key")
+	}
+	// The raw index that used to be used finds nothing.
+	if _, present := cache[orgSeat.Email]; present {
+		t.Error("premise moved: the email index now resolves an org seat")
+	}
+
+	legacy := usage.Cache{"bob@example.com": usage.AccountUsage{FiveHour: &five}}
+	if _, ok := legacy.Lookup("bob@example.com", "bob@example.com"); !ok {
+		t.Error("Lookup missed a legacy email-keyed entry")
+	}
+
+	var nilCache usage.Cache
+	if _, ok := nilCache.Lookup("k", "e"); ok {
+		t.Error("Lookup on a nil cache reported a hit")
+	}
+}
+
+// HIST-002: the control case that explains why HIST-001 went unnoticed.
+// For a legacy seat whose CacheKey() falls back to the email, the
+// canonical lookup and a raw email index agree — so a single-org pool
+// never saw the defect.
 func TestSwapHistoryEmailLookupIsCorrectForLegacySeats(t *testing.T) {
 	legacy := store.Account{Slot: 1, Email: "bob@example.com"}
-
 	five := usage.Window{Utilization: 12}
 	cache := usage.Cache{legacy.CacheKey(): usage.AccountUsage{FiveHour: &five}}
 
-	byEmail := cache[legacy.Email]
-	if utilizationOrZero(byEmail.FiveHour) != 12 {
-		t.Fatalf("legacy seat email lookup = %v, want 12", utilizationOrZero(byEmail.FiveHour))
+	// Canonical lookup.
+	got, ok := cache.Lookup(legacy.CacheKey(), legacy.Email)
+	if !ok || utilizationOrZero(got.FiveHour) != 12 {
+		t.Fatalf("canonical lookup = %v (ok=%v), want 12", utilizationOrZero(got.FiveHour), ok)
+	}
+	// The raw email index the old code used agrees here, and only here.
+	if utilizationOrZero(cache[legacy.Email].FiveHour) != 12 {
+		t.Fatal("legacy seat should also resolve by a raw email index")
+	}
+
+	// And end to end through the helper.
+	entry := swapHistoryEntry(store.Account{Email: "from@example.com"}, legacy,
+		&pending{trigger: history.TriggerManual}, "", "", cache)
+	if entry.ToUsage5h != 12 {
+		t.Fatalf("swapHistoryEntry ToUsage5h = %v, want 12", entry.ToUsage5h)
 	}
 }

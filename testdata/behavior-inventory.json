@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "BUG": 2,
+    "BUG": 1,
     "DEAD-CODE": 2,
-    "INTENDED": 65,
+    "INTENDED": 67,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 4
   },
@@ -515,12 +515,22 @@
       "resolved_in": 2
     },
     {
-      "id": "HIST-001",
+      "id": "HIST-003",
       "area": "wrapper",
-      "classification": "BUG",
-      "test": "TestSwapHistoryEmailLookupMissesOrgSeats_BUG",
-      "source": "wrapper.Run (history append)",
-      "future_phase": 2
+      "classification": "INTENDED",
+      "test": "TestSwapHistoryEntryToleratesAMissingCacheEntry",
+      "source": "wrapper.swapHistoryEntry",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "HIST-004",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestCacheLookupFallsBackToEmailOnlyForLegacyEntries",
+      "source": "usage.Cache.Lookup",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "HIST-002",
