@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 213,
-    "UNRESOLVED": 4,
-    "LEGACY-CONTRACT": 2
+    "INTENDED": 224,
+    "UNRESOLVED": 5,
+    "LEGACY-CONTRACT": 5
   },
   "behaviors": [
     {
@@ -1798,6 +1798,126 @@
       "classification": "INTENDED",
       "test": "internal/inventory.TestAdapterPackagesNeverImportOrchestrators",
       "source": "internal/providers",
+      "future_phase": 5
+    },
+    {
+      "id": "RUNTIME-001",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestLaunchDrivesAnyRuntime",
+      "source": "wrapper.Runtime",
+      "future_phase": 5
+    },
+    {
+      "id": "RUNTIME-002",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestRunRefusesANilRuntime",
+      "source": "wrapper.Run",
+      "future_phase": 5
+    },
+    {
+      "id": "RUNTIME-003",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestSupervisorSuppliesItsOwnEnvContractToAnyRuntime",
+      "source": "wrapper.launch",
+      "future_phase": 5
+    },
+    {
+      "id": "RUNTIME-004",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestWaitReportsExitCodeWithoutError",
+      "source": "claude.Session.Wait",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDERT-001",
+      "area": "providers/claude",
+      "classification": "LEGACY-CONTRACT",
+      "test": "internal/providers/claude.TestBinResolution",
+      "source": "claude.NewRuntime",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDERT-002",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestLoopGuardCatchesBothShapes",
+      "source": "claude.NewRuntime",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDERT-003",
+      "area": "providers/claude",
+      "classification": "LEGACY-CONTRACT",
+      "test": "internal/providers/claude.TestRefusalMessagesAreUnchanged",
+      "source": "claude.NewRuntime",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDERT-004",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestStopEscalationNoticeIsUnchanged",
+      "source": "claude.Session.Stop",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-010",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestRuntimeForFailsClosed",
+      "source": "runtimeFor",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-011",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestAKnownProviderWithNoRuntimeIsStillRefused",
+      "source": "runtimeFor",
+      "future_phase": 5
+    },
+    {
+      "id": "SAFETY-001",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestANonClaudeProviderCannotLaunchClaude",
+      "source": "runtimeFor",
+      "future_phase": 5
+    },
+    {
+      "id": "PROC-003",
+      "area": "proc",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestStopEscalationNoticeIsUnchanged",
+      "source": "proc.Child",
+      "future_phase": 5
+    },
+    {
+      "id": "RUNTIME-005",
+      "area": "wrapper",
+      "classification": "UNRESOLVED",
+      "test": "internal/wrapper.TestLaunchDrivesAnyRuntime",
+      "source": "wrapper.Session",
+      "future_phase": 5
+    },
+    {
+      "id": "RUNTIME-006",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestANonClaudeProviderDoesNotAdoptAClaudeSessionID",
+      "source": "wrapper.launch",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDERT-005",
+      "area": "providers/claude",
+      "classification": "LEGACY-CONTRACT",
+      "test": "cmd/cux.TestTheStartFailureMessageIsUnchangedAcrossTheSeam",
+      "source": "claude.Runtime.Start",
       "future_phase": 5
     },
     {

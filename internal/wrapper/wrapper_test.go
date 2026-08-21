@@ -284,7 +284,7 @@ func TestWaitForTranscriptMissing(t *testing.T) {
 // exercised the branch that catches it, so the one assertion that
 // mattered was missing. Both reviewers found it.
 func TestRunRefusesAZeroProviderContext(t *testing.T) {
-	code, err := Run(provider.Context{}, "/nonexistent/claude", nil, io.Discard)
+	code, err := Run(provider.Context{}, stubRuntime{t}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("the supervisor ran with no provider")
 	}
@@ -296,7 +296,7 @@ func TestRunRefusesAZeroProviderContext(t *testing.T) {
 	}
 
 	// An unrecognised provider is refused too, and says which.
-	_, err = Run(provider.Context{Provider: provider.ID("gemini")}, "/nonexistent/claude", nil, io.Discard)
+	_, err = Run(provider.Context{Provider: provider.ID("gemini")}, stubRuntime{t}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("the supervisor ran for an unknown provider")
 	}

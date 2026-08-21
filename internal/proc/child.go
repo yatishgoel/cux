@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"os/exec"
+	"sync/atomic"
 )
 
 // Child is the running agent process as the supervisor needs to drive
@@ -24,7 +25,16 @@ type Child interface {
 }
 
 // execChild is the Unix (and non-attach) child: a plain os/exec process.
-type execChild struct{ cmd *exec.Cmd }
+//
+// exited is recorded separately rather than read off cmd.ProcessState.
+// Exited and Wait are called from different goroutines by design — the
+// supervisor waits while the stop ladder polls — and ProcessState is
+// written by Wait, so reading it from the poller is a data race. The
+// ConPTY child has always kept its own flag for this; this one had not.
+type execChild struct {
+	cmd    *exec.Cmd
+	exited atomic.Bool
+}
 
 func (c *execChild) Pid() int {
 	if c.cmd.Process == nil {
@@ -47,6 +57,10 @@ func (c *execChild) Kill() error {
 	return c.cmd.Process.Kill()
 }
 
-func (c *execChild) Exited() bool { return c.cmd.ProcessState != nil }
+func (c *execChild) Exited() bool { return c.exited.Load() }
 
-func (c *execChild) Wait() error { return c.cmd.Wait() }
+func (c *execChild) Wait() error {
+	err := c.cmd.Wait()
+	c.exited.Store(true)
+	return err
+}
