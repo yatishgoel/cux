@@ -88,14 +88,13 @@ func TestClassifyFailureTierBoundaries(t *testing.T) {
 			why:  "tier C: 'quota exceeded' + 'api'",
 		},
 		{
-			name: "denylist blocks the rate-limit path but NOT the turn-failed path",
+			name: "a permanent condition wearing API wording classifies as nothing",
 			in: rateLimitHookInput{
 				HookEventName: "StopFailure",
 				Error:         rawStr("api error: context window exceeded, rate limit not the issue"),
 			},
-			want: signals.TurnFailed,
-			why: "the denylist lives inside classifyRateLimit only; once it declines, " +
-				"the text still reaches isAPIFailure, which matches 'api error'",
+			want: "",
+			why:  "the permanent-condition guard gates the transient path too",
 		},
 		{
 			name: "denylisted text with no api-failure wording classifies as nothing",
@@ -436,37 +435,98 @@ func TestRateLimitIsInertWhenUnwrapped(t *testing.T) {
 	}
 }
 
-// CLASS-009 (BUG-ADJACENT, newly observed in Phase 1): the denylist that
-// protects the rate-limit path does NOT protect the turn-failed path.
+// CLASS-009: a permanent condition is never routed into retry, whatever
+// wording it happens to carry.
 //
-// classifyRateLimit owns the denylist (`context window`, `token limit`,
-// `concurrent subagent`, …). When it declines, classifyFailure still
-// hands the same text to isAPIFailure. So a permanent, non-retryable
-// condition whose text happens to contain API-failure wording is
-// classified as a TRANSIENT failure and drives the wrapper's fibonacci
-// backoff — retrying something that cannot succeed.
+// This was a BUG until #11. The denylist lived inside classifyRateLimit,
+// so it stopped a permanent condition being read as a usage cap but not
+// as a transient API failure. "api error: prompt exceeds the maximum
+// context window" contains isAPIFailure wording, so it produced
+// turn-failed and drove the wrapper's fibonacci backoff — retrying
+// something that cannot succeed. Neither swapping nor waiting helps.
 //
-// Pins CURRENT behavior; Phase 2 candidate.
-func TestDenylistDoesNotGuardTheTurnFailedPath_BUG(t *testing.T) {
-	permanent := rateLimitHookInput{
-		HookEventName: "StopFailure",
-		Error:         rawStr("api error: prompt exceeds the maximum context window"),
+// Evolved from `TestDenylistDoesNotGuardTheTurnFailedPath_BUG`.
+func TestPermanentConditionsAreNeverRetriedOrSwapped(t *testing.T) {
+	// Each permanent term, paired with wording that would otherwise make
+	// isAPIFailure fire.
+	permanent := []string{
+		"context window", "context length", "maximum context",
+		"token limit", "output limit", "output token", "max tokens",
+		"character limit", "file size", "recursion limit",
+		"do not retry", "concurrent subagent",
 	}
 
-	got, _ := classifyFailure(permanent)
-	if got != signals.TurnFailed {
-		t.Fatalf("defect appears fixed: classifyFailure() = %q, want turn-failed. "+
-			"Update docs/behavior-inventory.md (CLASS-009) and this test together.", got)
+	for _, term := range permanent {
+		t.Run(term, func(t *testing.T) {
+			withAPIWording := rateLimitHookInput{
+				HookEventName: "StopFailure",
+				Error:         rawStr("api error: request failed, " + term + " exceeded"),
+			}
+			if got, _ := classifyFailure(withAPIWording); got != "" {
+				t.Errorf("%q with API wording classified as %q, want no signal", term, got)
+			}
+
+			// And paired with cap wording, so neither path claims it.
+			withCapWording := rateLimitHookInput{
+				HookEventName: "StopFailure",
+				Error:         rawStr("you have hit your usage limit: " + term + " exceeded"),
+			}
+			if got, _ := classifyFailure(withCapWording); got != "" {
+				t.Errorf("%q with cap wording classified as %q, want no signal", term, got)
+			}
+		})
+	}
+}
+
+// CLASS-015: the guards must not swallow genuine failures. A real
+// transient error still retries and a real cap still swaps — the
+// permanent guard is narrow, not a blanket veto.
+func TestGenuineFailuresStillClassifyAfterTheGuardHoist(t *testing.T) {
+	cases := []struct {
+		name string
+		in   rateLimitHookInput
+		want signals.Name
+	}{
+		{
+			name: "real 5xx still retries",
+			in: rateLimitHookInput{
+				HookEventName: "StopFailure",
+				Error:         rawStr("api_error: 503 service unavailable"),
+			},
+			want: signals.TurnFailed,
+		},
+		{
+			name: "real connection failure still retries",
+			in: rateLimitHookInput{
+				HookEventName: "StopFailure",
+				Error:         rawStr("api_error: connection reset by peer"),
+			},
+			want: signals.TurnFailed,
+		},
+		{
+			name: "real cap still swaps",
+			in: rateLimitHookInput{
+				HookEventName: "StopFailure",
+				Error:         rawStr("You've hit your usage limit · resets 5pm"),
+			},
+			want: signals.RateLimited,
+		},
+		{
+			name: "cap via a tool call still swaps",
+			in: rateLimitHookInput{
+				HookEventName: "PostToolUseFailure",
+				Error:         rawStr("Claude usage limit reached. Your limit will reset at 3pm."),
+			},
+			want: signals.RateLimited,
+		},
 	}
 
-	// And prove it is specifically the isAPIFailure wording doing it:
-	// strip that wording and the same condition classifies as nothing.
-	withoutAPIWording := rateLimitHookInput{
-		HookEventName: "StopFailure",
-		Error:         rawStr("prompt exceeds the maximum context window"),
-	}
-	if got, _ := classifyFailure(withoutAPIWording); got != "" {
-		t.Fatalf("control case classified as %q, want no signal", got)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got, _ := classifyFailure(c.in); got != c.want {
+				t.Errorf("classifyFailure() = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

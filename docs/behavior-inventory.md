@@ -80,7 +80,8 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | CLASS-006 | hooks | An unclassified failure writes no signal at all | INTENDED | `hooks.RateLimit` | `TestRateLimitWritesNoSignalForUnclassifiedFailure` | 9 | |
 | CLASS-007 | hooks | A transient API error writes `turn-failed`, not `rate-limited` | INTENDED | `hooks.RateLimit` | `TestRateLimitWritesTurnFailedForTransientAPIError` | 9 | The backoff-vs-swap decision |
 | CLASS-008 | hooks | Every hook is inert when `CUX_WRAPPED` is unset | INTENDED | `hooks.isWrapped` | `TestRateLimitIsInertWhenUnwrapped` | 5 | Why installed hooks are harmless under bare `claude` |
-| CLASS-009 | hooks | The denylist guards the rate-limit path but **not** the turn-failed path — a permanent condition with API-ish wording is retried | BUG | `hooks.classifyFailure` | `TestDenylistDoesNotGuardTheTurnFailedPath_BUG` | 2 | **Newly found in Phase 1.** e.g. a context-window error containing "api error" drives fibonacci backoff on something that cannot succeed. |
+| CLASS-009 | hooks | A **permanent condition is never routed into retry or swap**, whatever wording it carries | INTENDED | `hooks.isPermanentCondition` | `TestPermanentConditionsAreNeverRetriedOrSwapped` | 2 | Fixed in #11. Was a BUG found during Phase 1: the denylist lived inside `classifyRateLimit`, so a context-window error containing `api error` produced `turn-failed` and drove fibonacci backoff against something that cannot succeed. The guard is now hoisted to `classifyFailure` and gates both paths. |
+| CLASS-015 | hooks | The hoisted guards are **narrow, not a blanket veto** — a genuine 5xx still retries and a genuine cap still swaps | INTENDED | `hooks.classifyFailure` | `TestGenuineFailuresStillClassifyAfterTheGuardHoist` | 2 | Added in #11. Guards against fixing over-classification by under-classifying everything. |
 | CLASS-010 | hooks | The pre-turn threshold swap writes **no** history entry — the package cannot even import `history` | BUG | `hooks.handleAutoSwitchPrompt` | `TestHooksPackageCannotWriteSwapHistory_BUG` | 2 | Phase 0 defect **G**. The most common automatic swap is invisible to `cux history`. |
 | SWITCH-001 | switcher | "Success" means **both files were written**. No read-back, no verification, no signal that the agent adopted the new credentials | UNRESOLVED | `switcher.SwitchTo` | `TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying` | **3** | **The contract Phase 3 changes.** This is the assumption that makes an in-place swap against a caching provider a silent no-op. |
 | SWITCH-002 | switcher | A target whose stored login carries no account token is refused **before** any live write | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState` | 3 | Issue #42 guard; ordering is what makes rollback possible |
@@ -115,12 +116,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 63 |
+| INTENDED | 65 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 3 |
+| BUG | 2 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 4 |
-| **Total** | **73** |
+| **Total** | **74** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

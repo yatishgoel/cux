@@ -1083,6 +1083,22 @@ func classifyFailure(in rateLimitHookInput) (signals.Name, string) {
 	}
 
 	lower := strings.ToLower(combined)
+
+	// Ordered by what the condition IS, not by which tier happens to
+	// match first:
+	//
+	//   1. foreign content        -> not ours to classify
+	//   2. permanent condition    -> neither swapping nor waiting helps
+	//   3. usage cap              -> swap
+	//   4. transient API failure  -> retry
+	//
+	// Steps 1 and 2 are checked here so they gate both 3 and 4.
+	// classifyRateLimit re-checks them, which is redundant but harmless,
+	// and keeps that function correct if it is ever called directly.
+	if isForeignContent(lower) || isPermanentCondition(lower) {
+		return "", ""
+	}
+
 	if name, message := classifyRateLimit(in, lower, errText, detailText, assistantText); name != "" {
 		return name, message
 	}
@@ -1107,6 +1123,47 @@ func classifyFailure(in rateLimitHookInput) (signals.Name, string) {
 		return signals.TurnFailed, failMsg
 	}
 	return "", ""
+}
+
+// isForeignContent reports whether the text is quoted material rather
+// than cux's own failure — a fetched page, an HTML error body. Structural
+// markers only: bare links appear in legitimate cap messages (upgrade and
+// console URLs) and must not disqualify.
+func isForeignContent(lower string) bool {
+	for _, marker := range []string{"url: http", "<!doctype", "<html", "<head", "<body"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// isPermanentCondition reports whether the text names a condition that
+// will not be fixed by swapping accounts OR by waiting. These name a
+// *different* limit than the account cap, or explicitly declare
+// themselves non-retryable.
+//
+// This gates BOTH downstream paths. It used to live inside
+// classifyRateLimit, so it stopped a permanent condition being read as a
+// usage cap but not as a transient API failure: "api error: prompt
+// exceeds the maximum context window" contains isAPIFailure wording, so
+// it produced turn-failed and drove the wrapper's fibonacci backoff —
+// retrying something that cannot succeed. Neither swapping nor waiting
+// helps; the only correct answer is to classify it as nothing and let
+// Claude Code's own error surface to the user.
+func isPermanentCondition(lower string) bool {
+	for _, deny := range []string{
+		"do not retry",
+		"concurrent subagent", "concurrent_subagents", "max_concurrent_subagents",
+		"context window", "context length", "maximum context",
+		"token limit", "output limit", "output token", "max tokens",
+		"character limit", "file size", "recursion limit",
+	} {
+		if strings.Contains(lower, deny) {
+			return true
+		}
+	}
+	return false
 }
 
 // apiStatusCode matches 5xx status codes as standalone tokens so a
@@ -1135,25 +1192,14 @@ func classifyRateLimit(in rateLimitHookInput, lower, errText, detailText, assist
 	// "usage limits"). Structural markers only: bare links appear in
 	// legitimate cap messages (upgrade / console URLs) and must not
 	// disqualify.
-	for _, marker := range []string{"url: http", "<!doctype", "<html", "<head", "<body"} {
-		if strings.Contains(lower, marker) {
-			return "", ""
-		}
+	if isForeignContent(lower) {
+		return "", ""
 	}
 
-	// Guard 2 — denylist. These name a *different* limit than the account
-	// cap, or explicitly declare the condition non-retryable. They must
-	// never swap even though the word "limit" appears.
-	for _, deny := range []string{
-		"do not retry",
-		"concurrent subagent", "concurrent_subagents", "max_concurrent_subagents",
-		"context window", "context length", "maximum context",
-		"token limit", "output limit", "output token", "max tokens",
-		"character limit", "file size", "recursion limit",
-	} {
-		if strings.Contains(lower, deny) {
-			return "", ""
-		}
+	// Guard 2 — permanent conditions. Hoisted to classifyFailure so it
+	// gates the transient path too; see isPermanentCondition.
+	if isPermanentCondition(lower) {
+		return "", ""
 	}
 
 	message := assistantText
