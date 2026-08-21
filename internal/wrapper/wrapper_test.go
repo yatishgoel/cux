@@ -1,6 +1,7 @@
 package wrapper
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/inulute/cux/internal/config"
 	"github.com/inulute/cux/internal/history"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/store"
 	"github.com/inulute/cux/internal/usage"
 )
@@ -272,5 +274,33 @@ func TestWaitForTranscriptMissing(t *testing.T) {
 	}
 	if waitForTranscript(cwd, "missing-session", 150*time.Millisecond) {
 		t.Fatal("waitForTranscript should return false when file never appears")
+	}
+}
+
+// DISPATCH-009: the supervisor refuses to run for nobody.
+//
+// The entire justification for Run taking a provider.Context is that a
+// zero Context is what a struct literal produces — and yet no test
+// exercised the branch that catches it, so the one assertion that
+// mattered was missing. Both reviewers found it.
+func TestRunRefusesAZeroProviderContext(t *testing.T) {
+	code, err := Run(provider.Context{}, "/nonexistent/claude", nil, io.Discard)
+	if err == nil {
+		t.Fatal("the supervisor ran with no provider")
+	}
+	if code == 0 {
+		t.Errorf("exit code = %d, want non-zero", code)
+	}
+	if !strings.Contains(err.Error(), "no provider") {
+		t.Errorf("error = %q, want it to name the missing provider", err)
+	}
+
+	// An unrecognised provider is refused too, and says which.
+	_, err = Run(provider.Context{Provider: provider.ID("gemini")}, "/nonexistent/claude", nil, io.Discard)
+	if err == nil {
+		t.Fatal("the supervisor ran for an unknown provider")
+	}
+	if !strings.Contains(err.Error(), "gemini") {
+		t.Errorf("error = %q, want it to name the provider", err)
 	}
 }

@@ -1559,13 +1559,18 @@ func runWrapper(argv []string) {
 	printCachedUpdateNotice()
 	warnIfSetupMissing()
 
-	// The provider boundary.
+	// The wrapper's provider boundary.
 	//
-	// This is the one place in cux where an execution acquires a
-	// provider, and it is here because this is where cux decides what it
-	// is about to run. Bare `cux` and `cux <claude args>` run Claude
-	// Code, so they are a Claude execution — stated once, explicitly,
-	// rather than assumed by every function downstream.
+	// This is where a wrapper execution acquires its provider, because
+	// this is where cux decides what it is about to run. Bare `cux` and
+	// `cux <claude args>` run Claude Code, so they are a Claude
+	// execution — stated explicitly rather than assumed downstream.
+	//
+	// It is NOT the only provider boundary in cux, and reading it that
+	// way is how the next slice goes wrong: cmdSwitch, cmdForceSwitch,
+	// and cmdHook all reach the swap transaction without a Context,
+	// deriving their provider from store.Account.Ref instead. Those are
+	// the paths that write credentials.
 	//
 	// There is no flag and no environment override on purpose: provider
 	// selection is user-facing surface, and offering it before a second

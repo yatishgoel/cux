@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 207,
+    "INTENDED": 211,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1745,27 +1745,59 @@
       "future_phase": 5
     },
     {
-      "id": "DISPATCH-004",
-      "area": "provider",
+      "id": "DISPATCH-006",
+      "area": "registry",
+      "classification": "INTENDED",
+      "test": "TestSessionEntryRecordsItsProvider",
+      "source": "registry.Entry",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-007",
+      "area": "registry",
+      "classification": "INTENDED",
+      "test": "TestProviderSurvivesLaterHeartbeatsAndALostEntry",
+      "source": "registry.SetProvider",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-008",
+      "area": "registry",
+      "classification": "INTENDED",
+      "test": "TestLegacyEntryHasNoProviderRatherThanClaude",
+      "source": "registry.Entry",
+      "future_phase": 5
+    },
+    {
+      "id": "DISPATCH-009",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRunRefusesAZeroProviderContext",
+      "source": "wrapper.Run",
+      "future_phase": 5
+    },
+    {
+      "id": "ARCH-001",
+      "area": "inventory",
       "classification": "INTENDED",
       "test": "TestNoProviderDispatchFallsBackToClaude",
       "source": "switcher.VerifierFor",
       "future_phase": 5
     },
     {
-      "id": "DISPATCH-005",
-      "area": "provider",
+      "id": "ARCH-002",
+      "area": "inventory",
       "classification": "INTENDED",
       "test": "TestProviderPackageImportsNothingInternal",
       "source": "internal/provider",
       "future_phase": 5
     },
     {
-      "id": "DISPATCH-006",
-      "area": "registry",
+      "id": "ARCH-003",
+      "area": "inventory",
       "classification": "INTENDED",
-      "test": "TestContextCarriesItsProvider",
-      "source": "registry.Entry",
+      "test": "TestAdapterPackagesNeverImportOrchestrators",
+      "source": "internal/providers",
       "future_phase": 5
     }
   ]

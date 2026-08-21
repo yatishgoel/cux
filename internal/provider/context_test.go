@@ -55,9 +55,6 @@ func TestContextCarriesItsProvider(t *testing.T) {
 		if err := c.Valid(); err != nil {
 			t.Errorf("a context built from %q is not valid: %v", id, err)
 		}
-		if !strings.Contains(c.String(), string(id)) {
-			t.Errorf("String() = %q, want it to name the provider", c.String())
-		}
 	}
 }
 

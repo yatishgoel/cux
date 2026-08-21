@@ -10,19 +10,33 @@ import "fmt"
 // point could have told Claude from anything else, because there was
 // nothing else.
 //
-// # One boundary, named
+// # Where a provider comes from
 //
-// A provider enters the system at exactly one place — where cux decides
-// what it is about to run — and travels from there. It is not re-derived,
-// not defaulted downstream, and not inferred from the shape of the work.
+// A wrapper execution acquires its provider at one place — where cux
+// decides what it is about to run — and carries it from there.
 //
-// That matters because the alternative is not "a bit untidy". cux's swap
-// transaction asks a provider's own verifier whether a credential write
-// took effect, and Claude's says yes on evidence a runtime that caches
-// auth at construction would produce identically. A provider value that
-// could be silently supplied by whichever code path happened to need one
-// is a provider value that can be wrong, and being wrong there is
-// undetectable.
+// That is not the same as "cux has one provider boundary", and the
+// difference matters. Three other paths reach the swap transaction
+// without ever seeing a Context: `cux switch`, `cux force-switch`, and
+// `cux hook`, which runs as a separate process. Each derives its
+// provider from the stored account instead, through store.Account.Ref.
+// Those are the paths that perform the destructive credential write, and
+// wiring an adapter here while leaving them on Ref is exactly the
+// "correct logic applied to the wrong runtime" failure the verifier
+// dispatch exists to prevent. They are named here so the next slice
+// cannot mistake this for the whole map.
+//
+// A fourth site asserts Claude rather than receiving it: signals.ToEvent
+// stamps provider.Claude on every neutral event it mints. It has no
+// production caller yet, and the slice that gives it one has to take the
+// provider from its context instead.
+//
+// What this type buys is that where a provider IS carried, it cannot be
+// absent or invented. cux's swap transaction asks a provider's own
+// verifier whether a credential write took effect, and Claude's says yes
+// on evidence a runtime caching auth at construction would produce
+// identically — so a provider value supplied by whichever code path
+// happened to need one can be wrong, undetectably.
 //
 // # Why this is not a config struct
 //

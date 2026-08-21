@@ -122,13 +122,11 @@ func Run(pctx provider.Context, claudeBin string, argv []string, w io.Writer) (i
 	// Heartbeat: self-report what this wrapper is doing so that
 	// `cux sessions` (and remote surfaces reading the same registry)
 	// can show every concurrent session at a glance.
-	registry.UpdateSelf(func(e *registry.Entry) {
-		e.State = registry.StateRunning
-		// Stamp the provider once, at the first heartbeat. Every later
-		// UpdateSelf is a read-modify-write of this same entry, so it
-		// carries forward without each call site having to know.
-		e.Provider = string(pctx.Provider)
-	})
+	// Which provider this process is. Recorded before the first
+	// heartbeat so every registry write carries it, rather than relying
+	// on one stamp surviving a read-modify-write.
+	registry.SetProvider(pctx.Provider)
+	registry.UpdateSelf(func(e *registry.Entry) { e.State = registry.StateRunning })
 	defer registry.RemoveSelf()
 	// Sweep entries left by wrappers that crashed or were killed, so the
 	// sessions directory doesn't accumulate dead PIDs on a long-lived,
@@ -232,7 +230,7 @@ func Run(pctx provider.Context, claudeBin string, argv []string, w io.Writer) (i
 				e.Detail = ""
 			})
 		}
-		exitCode, sessionID, hadTurns, p, err := launch(claudeBin, currentArgv, pid, &cfg, lastManualTarget, host, w)
+		exitCode, sessionID, hadTurns, p, err := launch(pctx, claudeBin, currentArgv, pid, &cfg, lastManualTarget, host, w)
 		if err != nil {
 			return exitCode, err
 		}
@@ -563,7 +561,14 @@ func setManualSwitchState(email string) {
 // Returns the child's exit code, the session_id we observed (if any),
 // whether at least one turn completed (Stop signal fired), and a non-nil
 // pending struct if the wrapper has decided to swap.
-func launch(claudeBin string, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
+// launch runs one attempt of the child and returns when it has finished.
+//
+// pctx is threaded through unused for now. That is deliberate: this
+// function and step are the two the runtime seam replaces, and giving
+// them the provider in the slice that introduces it makes that change a
+// body edit rather than a signature change across every call site and
+// test at the moment the seam actually lands.
+func launch(pctx provider.Context, claudeBin string, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
 	env := append(os.Environ(),
 		envWrapped+"=1",
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),
