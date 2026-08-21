@@ -88,6 +88,13 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | STATE-002 | store | A mutation whose callback errors does not write; state on disk is untouched | INTENDED | `store.Mutate` | `TestMutateDoesNotSaveWhenFnFails` | 2 | Added in #14. |
 | STATE-003 | store | Concurrent mutations **do not lose updates** | INTENDED | `store.Mutate` | `TestConcurrentMutationsDoNotLoseUpdates` | 2 | Added in #14. Verified to have teeth: the same assertion against the original unlocked pattern loses 10-11 of 12 writes every run. No sleeps — writers are released from one barrier and the assertion is on final state. |
 | STATE-004 | store | A guard write racing a full switch cycle clobbers neither | INTENDED | `store.Mutate` | `TestMutateSerializesAgainstOtherMutators` | 2 | Added in #14. The concrete shape of defect A: `setManualSwitchState` racing `switcher.SwitchTo`. |
+| HISTLOCK-001 | history | Concurrent appends **all survive** — N writers produce N durable entries | INTENDED | `history.Append` | `TestConcurrentAppendsAllSurvive` | 3 | Added in #33. Was an unlocked load-append-save: two terminals swapping at once each loaded the same file and the second save discarded the first's entry. Same class as Phase 1 defect **A**, different file. Verified to have teeth: the unlocked variant keeps 1 of 16 entries. |
+| HISTLOCK-002 | history | The `MaxEntries` cap holds under concurrency and drops the **oldest**, never a concurrent writer's entry | INTENDED | `history.Append` | `TestConcurrentAppendsRespectTheCap` | 3 | Added in #33; content assertion added after review. |
+| HISTLOCK-003 | history | A `Clear` racing appends **never resurrects removed entries** — survivors are a contiguous suffix | INTENDED | `history.Clear` | `TestClearRacingAppendsNeverResurrectsEntries` | 3 | Added in #33; strengthened after review. The earlier assertion (entries are well-formed) was satisfied by resurrected entries and vacuously by an absent file, so it could not fail if the lock were removed from `Clear`. |
+| HISTLOCK-004 | history | `Tail` is **deliberately lock-free** and never queues behind a writer | INTENDED | `history.Tail` | `TestTailDoesNotBlockBehindAWriter` | 3 | Added in #33. `save` writes through `atomicfile`, so a reader sees whole-old or whole-new, never torn. `wrapper.recentlyRebalanced` calls `Tail` at every turn boundary. |
+| HISTLOCK-005 | history | A rejected append releases the lock; validation still runs | INTENDED | `history.Append` | `TestAppendStillValidatesAndReleasesTheLock` | 3 | Added in #33. |
+| HISTLOCK-006 | history | History uses its **own** lock: an `Append` completes promptly while the **global** lock is held | INTENDED | `paths.HistoryLockFile` | `TestAppendDoesNotBlockBehindTheGlobalLock` | 3 | Added in #33; re-pointed after review. Was mapped to the lock-free-`Tail` test, which passes either way and could not falsify the claim. `monitor.refreshAll` holds the global lock across HTTP round-trips, and `lockfile.Acquire` is not reentrant. |
+| HISTLOCK-007 | atomicfile | A replace-rename retries briefly on a Windows sharing violation | INTENDED | `atomicfile.renameWithRetry` | `TestConcurrentAppendsAllSurvive` | 3 | Added in #33 after review. `os.ReadFile` opens without `FILE_SHARE_DELETE`, so a concurrent reader can make `MoveFileEx` fail. Left unhandled, a `Tail` at a turn boundary colliding with a swap append would drop the rebalance record **and** bypass the cooldown that record enforces. No-op off Windows. |
 | SWITCH-001 | switcher | "Success" means **both files were written**. No read-back, no verification, no signal that the agent adopted the new credentials | UNRESOLVED | `switcher.SwitchTo` | `TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying` | **3** | **The contract Phase 3 changes.** This is the assumption that makes an in-place swap against a caching provider a silent no-op. |
 | SWITCH-002 | switcher | A target whose stored login carries no account token is refused **before** any live write | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState` | 3 | Issue #42 guard; ordering is what makes rollback possible |
 | SWITCH-003 | switcher | A target with no backup is refused, naming the missing credentials | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTargetWithMissingBackup` | 3 | |
@@ -131,10 +138,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 83 |
+| INTENDED | 90 |
 | LEGACY-CONTRACT | 1 |
 | UNRESOLVED | 4 |
-| **Total** | **88** |
+| **Total** | **95** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
