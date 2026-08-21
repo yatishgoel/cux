@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 224,
+    "INTENDED": 230,
     "UNRESOLVED": 5,
     "LEGACY-CONTRACT": 5
   },
@@ -717,7 +717,7 @@
       "id": "RESUME-001",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/wrapper.TestEveryResumeFlagFormIsTreatedIdentically",
+      "test": "internal/providers/claude.TestEveryResumeFlagFormIsTreatedIdentically",
       "source": "wrapper.resumeFlag",
       "future_phase": 2,
       "resolved_in": 2
@@ -726,7 +726,7 @@
       "id": "RESUME-002",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/wrapper.TestNonResumeArgvIsNotTreatedAsResume",
+      "test": "internal/providers/claude.TestNonResumeArgvIsNotTreatedAsResume",
       "source": "wrapper.resumeFlag",
       "future_phase": 2,
       "resolved_in": 2
@@ -735,7 +735,7 @@
       "id": "RESUME-003",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/wrapper.TestResumableSessionRespectsAutoResumeDisabled",
+      "test": "internal/wrapper.TestResumableSession",
       "source": "wrapper.resumableSession",
       "future_phase": 5
     },
@@ -743,7 +743,7 @@
       "id": "RESUME-004",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/wrapper.TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller",
+      "test": "internal/providers/claude.TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller",
       "source": "wrapper.resumeSessionID",
       "future_phase": 5,
       "resolved_in": 2
@@ -752,7 +752,7 @@
       "id": "RESUME-005",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/wrapper.TestInlineValueIsNotSubjectToTheLeadingDashGuard",
+      "test": "internal/providers/claude.TestInlineValueIsNotSubjectToTheLeadingDashGuard",
       "source": "wrapper.resumableSession",
       "future_phase": 2,
       "resolved_in": 2
@@ -1908,7 +1908,7 @@
       "id": "RUNTIME-006",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/wrapper.TestANonClaudeProviderDoesNotAdoptAClaudeSessionID",
+      "test": "internal/wrapper.TestDiscoveryGoesThroughTheSeam",
       "source": "wrapper.launch",
       "future_phase": 5
     },
@@ -1918,6 +1918,54 @@
       "classification": "LEGACY-CONTRACT",
       "test": "cmd/cux.TestTheStartFailureMessageIsUnchangedAcrossTheSeam",
       "source": "claude.Runtime.Start",
+      "future_phase": 5
+    },
+    {
+      "id": "SESSION-001",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestResumableSession",
+      "source": "wrapper.Sessions",
+      "future_phase": 5
+    },
+    {
+      "id": "SESSION-002",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestRelaunchFlags",
+      "source": "claude.Sessions",
+      "future_phase": 5
+    },
+    {
+      "id": "SESSION-003",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestResumeArgvRefusesAForeignSession",
+      "source": "claude.Sessions.ResumeArgv",
+      "future_phase": 5
+    },
+    {
+      "id": "SESSION-004",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestResumableSession",
+      "source": "wrapper.resumableSession",
+      "future_phase": 5
+    },
+    {
+      "id": "SESSION-005",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestShouldPreflightHardLimitOnlyForResume",
+      "source": "wrapper.shouldPreflightHardLimit",
+      "future_phase": 5
+    },
+    {
+      "id": "SAFETY-002",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestANonClaudeProviderGetsNoSessionSupport",
+      "source": "sessionsFor",
       "future_phase": 5
     },
     {

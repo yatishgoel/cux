@@ -43,6 +43,23 @@ func runtimeFor(pctx provider.Context, selfPath string) (wrapper.Runtime, error)
 	return nil, fmt.Errorf("cux: no runtime for provider %q", pctx.Provider)
 }
 
+// sessionsFor picks the session support for a provider.
+//
+// Same shape and same reason as runtimeFor: no default arm. A
+// fall-through here would hand a foreign provider Claude's transcript
+// layout and Claude's --resume grammar, which is how a session belonging
+// to one agent gets resumed into another.
+func sessionsFor(pctx provider.Context) (wrapper.Sessions, error) {
+	if err := pctx.Valid(); err != nil {
+		return nil, err
+	}
+	switch pctx.Provider {
+	case provider.Claude:
+		return claude.NewSessions(), nil
+	}
+	return nil, fmt.Errorf("cux: no session support for provider %q", pctx.Provider)
+}
+
 // claudeRuntime adapts *claude.Runtime to wrapper.Runtime.
 //
 // It exists only because Go has no return-type covariance: the adapter's

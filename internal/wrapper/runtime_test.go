@@ -8,11 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"os"
-	"path/filepath"
-
 	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/paths"
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/ptyhost"
 )
@@ -97,7 +93,7 @@ func TestRunRefusesANilRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := Run(pctx, nil, nil, io.Discard)
+	code, err := Run(pctx, nil, &scriptedSessions{}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("the supervisor ran with no runtime")
 	}
@@ -123,7 +119,7 @@ func TestLaunchDrivesAnyRuntime(t *testing.T) {
 	rt.sess.finish()
 
 	cfg := defaultTestConfig()
-	code, _, _, _, err := launch(claudeCtx(t), rt, []string{"--flag", "x"}, 4242, cfg, "", nil, io.Discard)
+	code, _, _, _, err := launch(&discoveringSessions{}, rt, []string{"--flag", "x"}, 4242, cfg, "", nil, io.Discard)
 	if err != nil {
 		t.Fatalf("launch: %v", err)
 	}
@@ -153,7 +149,7 @@ func TestSupervisorSuppliesItsOwnEnvContractToAnyRuntime(t *testing.T) {
 	rt.sess.finish()
 
 	cfg := defaultTestConfig()
-	if _, _, _, _, err := launch(claudeCtx(t), rt, nil, 4242, cfg, "", nil, io.Discard); err != nil {
+	if _, _, _, _, err := launch(&discoveringSessions{}, rt, nil, 4242, cfg, "", nil, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{"CUX_WRAPPED": "1", "CUX_WRAPPER_PID": "4242"}
@@ -168,7 +164,7 @@ func TestSupervisorSuppliesItsOwnEnvContractToAnyRuntime(t *testing.T) {
 // runtime's own words survive.
 func TestLaunchReportsAStartFailure(t *testing.T) {
 	rt := &fakeRuntime{startErr: errors.New("nothing to start")}
-	code, _, _, p, err := launch(claudeCtx(t), rt, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
+	code, _, _, p, err := launch(&discoveringSessions{}, rt, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err == nil {
 		t.Fatal("launch succeeded with a runtime that cannot start")
 	}
@@ -186,7 +182,7 @@ func TestLaunchPropagatesAWaitFailure(t *testing.T) {
 	sess := &fakeSession{done: make(chan struct{}), exit: 3, waitErr: errors.New("wait broke")}
 	sess.finish()
 	rt := &fakeRuntime{sess: sess}
-	code, _, _, _, err := launch(claudeCtx(t), rt, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
+	code, _, _, _, err := launch(&discoveringSessions{}, rt, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "wait broke") {
 		t.Fatalf("error = %v, want the wait failure", err)
 	}
@@ -202,61 +198,62 @@ func defaultTestConfig() *config.Config {
 	return &config.Config{}
 }
 
-// RUNTIME-006: a non-Claude provider never adopts a Claude session id.
+// RUNTIME-006: discovery goes through the seam, so a provider that
+// finds nothing adopts nothing.
 //
-// The fallback scans ~/.claude/projects/<cwd> for the newest transcript
-// and returns its stem. A provider without cux's hooks never populates
-// sessionID, so for it the branch would fire on every single attempt and
-// hand back whatever Claude session the user last had in this directory
-// — which Run publishes to the registry and then resumes into.
+// Before the seam, launch scanned ~/.claude/projects/<cwd> directly and
+// returned the newest transcript stem — a Claude session id, whoever had
+// run. A provider without cux's hooks never reports a session at all, so
+// that branch fired on every attempt and adopted whatever Claude session
+// the user last had in that directory; Run publishes it to the registry
+// and the next relaunch resumes into it.
 //
-// The failure is silent and cross-provider, which is why it is asserted
-// on the returned id rather than on an error.
-func TestANonClaudeProviderDoesNotAdoptAClaudeSessionID(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+// #61 gated the scan on the provider as a stopgap. This is the real
+// answer: the supervisor asks whoever owns the sessions, and an adapter
+// that owns none says so.
+func TestDiscoveryGoesThroughTheSeam(t *testing.T) {
+	rt := func() *fakeRuntime {
+		r := &fakeRuntime{sess: &fakeSession{done: make(chan struct{})}}
+		r.sess.finish()
+		return r
+	}
 
-	cwd, err := os.Getwd()
+	found := &discoveringSessions{ref: provider.SessionRef{Provider: provider.Claude, ID: "sid-on-disk"}}
+	_, sid, _, _, err := launch(found, rt(), nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A transcript the scan would find, in the layout it looks in.
-	dir := paths.ProjectTranscriptDir(cwd)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
+	if sid != "sid-on-disk" {
+		t.Errorf("session id = %q, want the one the seam discovered", sid)
 	}
-	const claudeSession = "11111111-2222-3333-4444-555555555555"
-	if err := os.WriteFile(filepath.Join(dir, claudeSession+".jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
+	if found.calls != 1 {
+		t.Errorf("Discover called %d times, want 1", found.calls)
 	}
 
-	newRT := func() *fakeRuntime {
-		rt := &fakeRuntime{sess: &fakeSession{done: make(chan struct{})}}
-		rt.sess.finish()
-		return rt
-	}
-
-	// Claude finds it — otherwise this test would pass for the wrong
-	// reason, on a scan that was broken rather than refused.
-	_, sid, _, _, err := launch(claudeCtx(t), newRT(), nil, 4242, defaultTestConfig(), "", nil, io.Discard)
+	// A provider with nothing to discover ends the attempt with no
+	// session, rather than inheriting another provider's.
+	none := &discoveringSessions{}
+	_, sid, _, _, err = launch(none, rt(), nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sid != claudeSession {
-		t.Fatalf("claude session id = %q, want the transcript on disk %q", sid, claudeSession)
+	if sid != "" {
+		t.Errorf("session id = %q, want none", sid)
 	}
+}
 
-	// Anyone else gets nothing.
-	for _, id := range []provider.ID{provider.Codex, "gemini"} {
-		_, sid, _, _, err := launch(provider.Context{Provider: id}, newRT(), nil, 4242, defaultTestConfig(), "", nil, io.Discard)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sid != "" {
-			t.Errorf("provider %q adopted the Claude session %q", id, sid)
-		}
-	}
+// discoveringSessions answers Discover — with a session when ref is set,
+// with nothing when it is not — and refuses everything else, so a launch
+// test that starts consulting the seam for something new says so.
+type discoveringSessions struct {
+	scriptedSessions
+	ref   provider.SessionRef
+	calls int
+}
+
+func (d *discoveringSessions) Discover(string) (provider.SessionRef, bool) {
+	d.calls++
+	return d.ref, d.ref.ID != ""
 }
 
 func hasEnv(env []string, kv string) bool {

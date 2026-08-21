@@ -35,7 +35,16 @@ func yieldsClaude(e ast.Expr) bool {
 	case *ast.Ident:
 		return claudeish(v.Name)
 	case *ast.SelectorExpr:
-		// provider.Claude, switcher.ClaudeVerifier, x.claudeThing
+		// provider.Claude, switcher.ClaudeVerifier, x.claudeThing —
+		// and claude.NewSessions, where the Claude-ness is in the
+		// package qualifier and the selector says nothing. That second
+		// shape is the one an adapter dispatch actually produces, and
+		// checking only the selector missed it: found by sabotage on
+		// #62's sessionsFor, where the default-arm version returned
+		// claude.NewSessions() and this guard reported nothing.
+		if id, ok := v.X.(*ast.Ident); ok && claudeish(id.Name) {
+			return true
+		}
 		return claudeish(v.Sel.Name)
 	case *ast.CallExpr:
 		// claudeVerifierFor(), newClaudeRuntime(cfg) — the callee only.

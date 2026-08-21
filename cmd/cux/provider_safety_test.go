@@ -66,3 +66,39 @@ func TestTheRefusalNamesTheProviderNotClaude(t *testing.T) {
 		t.Errorf("error = %q; codex was refused, not missing — this message would send a user to install Claude", err)
 	}
 }
+
+// SAFETY-002: a non-Claude provider gets no session support, so it
+// cannot enumerate or resume Claude's sessions.
+//
+// The pairing matters: a provider that were handed Claude's Sessions
+// would inherit the transcript layout under ~/.claude/projects and the
+// --resume grammar, which is how a session belonging to one agent gets
+// continued by another.
+func TestANonClaudeProviderGetsNoSessionSupport(t *testing.T) {
+	for _, id := range []provider.ID{provider.Codex, "gemini", "", "Claude"} {
+		ss, err := sessionsFor(provider.Context{Provider: id})
+		if err == nil {
+			t.Errorf("provider %q obtained session support", id)
+		}
+		if ss != nil {
+			t.Errorf("provider %q was refused but still got session support", id)
+		}
+		if id != "" && err != nil && !strings.Contains(err.Error(), string(id)) {
+			t.Errorf("provider %q: error %q does not name it", id, err)
+		}
+	}
+
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := sessionsFor(pctx)
+	if err != nil || ss == nil {
+		t.Fatalf("claude did not get session support: %v", err)
+	}
+	// And the sessions it hands out are stamped, so nothing downstream
+	// can mistake one for another provider's.
+	if got := ss.Ref("abc"); got.Provider != provider.Claude {
+		t.Errorf("Ref(\"abc\").Provider = %q, want claude", got.Provider)
+	}
+}
