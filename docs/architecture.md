@@ -77,7 +77,15 @@ unset, the user is running plain `claude`, and every installed hook exits 0 imme
 That's why cux's hooks are harmless to leave installed.
 
 **Key files:** `internal/wrapper/wrapper.go` (`Run`, `launch`, `step`),
-`internal/wrapper/start_other.go` / `start_windows.go` (PTY vs ConPTY).
+`internal/proc/start_other.go` / `start_windows.go` (PTY vs ConPTY),
+`internal/proc/proctree.go` (reaping orphaned descendants).
+
+`internal/proc` is the layer below the supervisor: it starts a process on a PTY
+and cleans up what that process leaves behind, and knows nothing about which agent
+it is running. It was split out of `internal/wrapper` in #60 so that a provider
+adapter can reuse `Start` and the reaping logic without importing the supervisor
+that will construct it. Its only internal dependency is `internal/ptyhost`, checked
+transitively by `ARCH-004`.
 
 ---
 
@@ -409,8 +417,9 @@ Two things worth knowing, found while reading.
   "every ~250 ms", but `internal/wrapper` sets `pollInterval = 100 * time.Millisecond`.
   Harmless, but the comment is the thing a future reader will trust.
 
-- **One interface in 18,410 lines.** The only Go interface in the tree is `child`, and it
-  abstracts ConPTY-versus-`os/exec`, not vendors. There is no provider seam: Claude Code
+- **One interface in 18,410 lines.** As of the Phase 0 survey, the only Go interface in
+  the tree was `child` (now `proc.Child`), and it abstracts ConPTY-versus-`os/exec`, not
+  vendors. There is no provider seam: Claude Code
   specifics are pinned in nine places — the binary name, the config block, two Keychain
   service names, the OAuth endpoint and client id, the usage API and its window names, the
   six hook events, the `--resume` flag surface, the transcript JSONL shape, and the

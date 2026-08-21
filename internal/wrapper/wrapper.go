@@ -575,7 +575,7 @@ func launch(pctx provider.Context, claudeBin string, argv []string, wrapperPID i
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),
 	)
 	// proc.Start is platform-specific: Unix runs the child on a PTY slave
-	// (see start_other.go), Windows on a ConPTY (start_windows.go). The
+	// (proc/start_other.go), Windows on a ConPTY (proc/start_windows.go). The
 	// swap/poll/wait logic below drives it through the proc.Child interface.
 	ch, err := proc.Start(claudeBin, argv, env, host)
 	if err != nil {

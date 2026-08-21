@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 212,
+    "INTENDED": 213,
     "UNRESOLVED": 4,
     "LEGACY-CONTRACT": 2
   },
@@ -1801,11 +1801,19 @@
       "future_phase": 5
     },
     {
+      "id": "ARCH-004",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "TestProcPackageImportsOnlyPTYHost",
+      "source": "internal/proc",
+      "future_phase": 5
+    },
+    {
       "id": "PROC-001",
       "area": "proc",
       "classification": "INTENDED",
-      "test": "TestProcPackageImportsOnlyPTYHost",
-      "source": "proc.Start",
+      "test": "TestReapStraysKillsOrphanedGrandchildren",
+      "source": "proc.ReapStrays",
       "future_phase": 5
     },
     {

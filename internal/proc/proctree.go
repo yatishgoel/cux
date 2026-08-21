@@ -15,14 +15,15 @@ import (
 
 // Reaping orphaned descendants.
 //
-// bin is not always the agent binary itself: users wrap it in scripts
-// that chain other tools (cux → headroom → claude, issue #3). The
-// supervisor signals only the direct child, and a dying shell does not
-// forward signals to its children — so the grandchildren survive the
-// swap, stay attached to the terminal, and fight the relaunched agent
-// for stdin: keystrokes split between the two, characters appear and
-// vanish. The fix is to snapshot the child's descendants before
-// signalling and reap whatever is still alive after it exits.
+// What Start launches is not always the agent binary itself: users wrap
+// it in scripts that chain other tools (cux → headroom → claude, issue
+// #3). The supervisor signals only the direct child, and a dying shell
+// does not forward signals to its children — so the grandchildren
+// survive the swap, stay attached to the terminal, and fight the
+// relaunched agent for stdin: keystrokes split between the two,
+// characters appear and vanish. The fix is to snapshot the child's
+// descendants before signalling and reap whatever is still alive after
+// it exits.
 
 const (
 	strayTermGrace = 2 * time.Second
@@ -92,7 +93,7 @@ func processAlive(pid int) bool {
 //
 // The message below names claude. It is user-facing text that predates
 // this package, so it is reproduced verbatim rather than reworded; it
-// becomes the adapter's to phrase when the graceful-stop ladder moves
+// becomes the adapter's line to write when the graceful-stop ladder moves
 // there (#61), which is the point at which a second provider could
 // disagree with it.
 func ReapStrays(pids []int, w io.Writer) {
