@@ -3,8 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "DEAD-CODE": 2,
-    "INTENDED": 73,
+    "INTENDED": 83,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 4
   },
@@ -643,19 +642,93 @@
     },
     {
       "id": "REBAL-001",
-      "area": "strategy",
-      "classification": "DEAD-CODE",
-      "test": "TestShouldRebalanceHasNoRuntimeCaller_DEADCODE",
-      "source": "strategy.ShouldRebalance",
-      "future_phase": 2
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceReturnsToARecoveredPriorityAccount",
+      "source": "wrapper.evaluateRebalanceSwap",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "REBAL-002",
-      "area": "history",
-      "classification": "DEAD-CODE",
-      "test": "TestTriggerRebalanceIsNeverEmitted_DEADCODE",
-      "source": "history.TriggerRebalance",
-      "future_phase": 2
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceIsWiredIntoProduction",
+      "source": "strategy.ShouldRebalance",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-003",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceIsOffByDefault",
+      "source": "config.Config.AutoRebalance",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-004",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceOnlyAppliesToDrainStrategy",
+      "source": "wrapper.evaluateRebalanceSwap",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-005",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceRespectsAManualSwitch",
+      "source": "wrapper.evaluateRebalanceSwap",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-006",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceDoesNotFlapWithinTheCooldown",
+      "source": "wrapper.recentlyRebalanced",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-007",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceCooldownOnlyCountsRebalances",
+      "source": "wrapper.recentlyRebalanced",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-008",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceDoesNothingWhenPriorityIsStillExhausted",
+      "source": "wrapper.evaluateRebalanceSwap",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-009",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceRefusesAStaleReading",
+      "source": "strategy.ShouldRebalance",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "REBAL-010",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestRebalanceRespectsTheProjectPool",
+      "source": "store.State.PoolForCwd",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "UPD-001",
