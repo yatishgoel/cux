@@ -220,13 +220,30 @@ no filesystem, no credentials, trivially testable. Three modes:
   Spreads wear evenly across the pool.
 - **`manual`** — Never picks. You supply a target via `/switch <alias>` or nothing happens.
 
-> ⚠️ **Correction — "5-hour recovery" is dead code, not behaviour.**
-> `strategy.ShouldRebalance` (`internal/strategy/strategy.go:170`) implements a drain-mode
-> hop back to a higher-priority account once its 5-hour window recovers — but it is called
-> from **nothing but tests**, and `history.TriggerRebalance` is defined and never emitted.
-> The `Stop` branch of `wrapper.step` calls only `monitor.RefreshActive` and
-> `evaluateThresholdSwap`. An earlier revision of this document described it as live; the
-> README does too. Nothing rebalances at runtime today.
+#### Drain-mode 5-hour recovery
+
+`drain` has one more move: once a higher-priority account's 5-hour window recovers, cux can
+hop back to it rather than finishing the drain of a lower-priority seat.
+`strategy.ShouldRebalance` decides, and `wrapper.evaluateRebalanceSwap` calls it from the
+`Stop` branch of `wrapper.step`, emitting `history.TriggerRebalance`.
+
+It is deliberately hard to trigger, because a needless recovery costs a process restart:
+
+- **off unless opted in** — `auto_rebalance` defaults to `false`
+- **`drain` only** — `balanced` and `manual` never recover
+- **turn boundary only** — evaluated on `Stop`, never mid-turn, and only when no threshold
+  swap is already pending (running out of room outranks preferring a different seat)
+- **fresh readings only** — a reading older than `usage.StaleAfter` cannot justify the claim
+  that another account recovered
+- **never over a manual choice** — an in-session `/switch` target, or `ManualSwitchEmail` in
+  `state.json`, suppresses it
+- **rate-limited** — `rebalanceCooldown` is enforced by reading `TriggerRebalance` entries
+  back out of the swap history, so it survives the relaunch a recovery causes and is shared
+  between concurrent sessions
+- **scoped to the project's seat pool**
+
+> Earlier revisions of this document described this feature as live while it was in fact
+> unreachable, and then as dead code. It became reachable in #15.
 
 ---
 

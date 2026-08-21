@@ -112,7 +112,7 @@ shell scripts (e.g. native Windows PowerShell or cmd.exe).
 ### After install
 
 Run `cux setup` once. That installs the `/switch` and `/cux:*` slash
-commands plus the four Claude Code hooks. Restart Claude Code
+commands plus the six Claude Code hooks. Restart Claude Code
 afterwards so it picks them up.
 
 ### What works on which platform
