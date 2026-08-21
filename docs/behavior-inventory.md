@@ -1,0 +1,183 @@
+# cux behavior inventory
+
+**A factual map of behavior at commit `105ca68` (v0.3.11). Not architecture, not aspiration.**
+
+This document records what the code **does today**, established by the Phase 1
+characterization suite. It exists so that Phase 5 ("move Claude behind
+provider-neutral seams") can prove it changed nothing.
+
+## How to read this
+
+**Classification** is about the behavior itself:
+
+| Value | Meaning |
+|---|---|
+| `INTENDED` | Deliberate, load-bearing. Preserve it. |
+| `LEGACY-CONTRACT` | Users or scripts may depend on it; changing it is a breaking change even if the design is not ideal. |
+| `BUG` | Wrong. Pinned so a fix is a visible, deliberate change. |
+| `DEAD-CODE` | Present, documented, never executed. |
+| `UNRESOLVED` | Observed, but whether it is intended is genuinely unclear. |
+
+**A test proving a behavior exists is NOT a promise that users depend on it.**
+Only rows marked `INTENDED` or `LEGACY-CONTRACT` are compatibility promises.
+`BUG` rows are pinned precisely so they can be changed.
+
+Every `BUG` test is written to **fail loudly with a pointer to this file** if the
+defect is fixed, so Phase 2 cannot fix something silently.
+
+---
+
+## Inventory
+
+| ID | Area | Observed behavior | Classification | Source symbol | Test | Future phase | Notes |
+|---|---|---|---|---|---|---|---|
+| SIG-001 | signals | On-disk name is `{wrapperPID}-{name}` under `runtime/signals` | INTENDED | `signals.Path` | `TestSignalPathIsPIDPrefixedName` | 9 | Wrapper reads by exact path, not by scanning |
+| SIG-002 | signals | Presence of the file is the event; Consume removes it | INTENDED | `signals.Write/Read/Consume` | `TestWriteReadConsumeRoundTrip` | 9 | Core of the Claude event transport |
+| SIG-003 | signals | Consume on an absent signal is not an error | INTENDED | `signals.Consume` | `TestConsumeIsIdempotent` | 9 | Poll loop depends on this |
+| SIG-004 | signals | A nil payload writes a zero-byte marker that still reads present | INTENDED | `signals.Write` | `TestNilPayloadWritesAPresentMarker` | 9 | "No file" ≠ "empty file" |
+| SIG-005 | signals | Signal files are 0600, directory 0700 | INTENDED | `signals.Write` | `TestSignalFileModeIs0600` | 15 | Payloads carry session ids and error text |
+| SIG-006 | signals | A second write of the same signal **overwrites**; it does not queue | UNRESOLVED | `signals.Write` | `TestSecondWriteOverwritesRatherThanQueues` | 9 | Package doc claims repeats are "never coalesced" — true only across the 100 ms poll tick. Two events inside one tick collapse to one. |
+| SIG-007 | signals | Two wrapper PIDs never observe each other's signals | INTENDED | `signals.Path` | `TestSignalsArePIDNamespaced` | 9 | What lets N terminals run without coordination |
+| SIG-008 | signals | `CleanupForPID` is prefix-boundary safe — cleaning pid 4 spares pid 42 | INTENDED | `signals.CleanupForPID` | `TestCleanupForPIDIsPrefixBoundarySafe` | 9 | |
+| SIG-009 | signals | Cleanup on a missing directory is a silent no-op | INTENDED | `signals.CleanupForPID` | `TestCleanupForPIDToleratesMissingDir` | 9 | |
+| SIG-010 | signals | All six payload shapes round-trip through Write/Read/Decode | INTENDED | `signals.Decode*` | `TestAllPayloadShapesRoundTrip` | 9 | The wire shapes a neutral event model must carry |
+| SIG-011 | signals | Six signal names, with exactly these on-disk literals | LEGACY-CONTRACT | `signals.Name` consts | `TestSignalNameSetIsStable` | 9 | Filenames are observable on disk |
+| HOOK-001 | hookinstall | Install registers all six events into `~/.claude/settings.json` | INTENDED | `hookinstall.Install` | `TestInstallIntoEmptyConfigRegistersAllSixEvents` | 5 | README says "four hooks" — stale doc |
+| HOOK-002 | hookinstall | Reinstall is idempotent in **effect** (identical bytes) but reports **all six events changed every time** | BUG | `hookinstall.upsertHook` | `TestReinstallIsEffectIdempotentButReportsChangedEveryTime_BUG` | 2 | **Newly found in Phase 1, not in the Phase 0 list.** `MarshalIndent` re-indents nested `RawMessage`, so the byte comparison never matches. `cux setup` always claims it installed hooks. |
+| HOOK-003 | hookinstall | A foreign hook under a cux-owned event is preserved; cux appends after it | INTENDED | `hookinstall.upsertHook` | `TestInstallPreservesForeignHooksUnderTheSameEvent` | 5 | |
+| HOOK-004 | hookinstall | Unrelated top-level keys survive **semantically**, but the file is reformatted | UNRESOLVED | `hookinstall.writeSettings` | `TestInstallPreservesUnrelatedKeysSemanticallyButReformatsThem` | 2 | Keys re-sorted, values re-indented. Noisy in VCS; cux holds no lock while Claude Code may write the same file. |
+| HOOK-005 | hookinstall | Uninstall removes only cux entries; deletes the event key only when empty | INTENDED | `hookinstall.removeHook` | `TestUninstallRemovesOnlyCuxEntries` | 5 | |
+| HOOK-006 | hookinstall | A foreign hook whose **any** string value starts with `cux ` is classified as cux-owned and destroyed | BUG | `hookinstall.isCuxEntry` | `TestIsCuxEntryMisclassifiesForeignHookMentioningCux_BUG` | 2 | Phase 0 defect **D**. Raw-JSON substring test over the whole entry, not a command-field lookup. |
+| HOOK-007 | hookinstall | A foreign hook with no `"cux ` token is correctly preserved | INTENDED | `hookinstall.isCuxEntry` | `TestForeignHookWithoutCuxTokenIsPreserved` | 2 | Control case proving HOOK-006 is a substring bug, not a blanket clobber |
+| HOOK-008 | hookinstall | `Installed()` accepts an older cux entry shape | INTENDED | `hookinstall.Installed` | `TestInstalledToleratesAnOlderCuxEntryShape` | 5 | Deliberate tolerance across cux versions |
+| HOOK-009 | hookinstall | `Installed()` on a missing settings file is `false`, not an error | INTENDED | `hookinstall.Installed` | `TestInstalledOnMissingSettingsIsFalseNotError` | 5 | |
+| ID-001 | store | A numeric identifier resolves as a slot only; it never falls through | INTENDED | `store.State.Resolve` | `TestResolveNumericIsSlotOnlyAndDoesNotFallThrough` | 10 | |
+| ID-002 | store | Alias is resolved before email, so an alias never hits the email validator | INTENDED | `store.State.Resolve` | `TestResolveAliasBeatsEmailValidation` | 10 | |
+| ID-003 | store | Alias lookup is case-insensitive | INTENDED | `store.FindByAlias` | `TestResolveAliasIsCaseInsensitive` | 10 | |
+| ID-004 | store | An unknown non-email identifier errors with guidance | INTENDED | `store.State.Resolve` | `TestResolveRejectsUnknownNonEmailIdentifier` | 10 | |
+| ID-005 | store | A valid but unmanaged email is `ErrAccountMissing` | INTENDED | `store.State.Resolve` | `TestResolveUnknownEmailIsAccountMissing` | 10 | |
+| ID-006 | store | Resolving an email shared by two seats is **non-deterministic** (Go map order) | UNRESOLVED | `store.FindByEmail` | `TestResolveSharedEmailIsAmbiguousAcrossSeats` | 10 | Either seat is "correct" under today's contract. Slot or alias is the unambiguous path. A Provider dimension must not worsen this. |
+| ID-007 | store | `SortedSlots` returns `Sequence` when its **length** matches the account count | INTENDED | `store.State.SortedSlots` | `TestSortedSlotsUsesSequenceWhenLengthsAgree` | 10 | User-visible rotation order |
+| ID-008 | store | On length drift, falls back to numeric order and still returns every account | INTENDED | `store.State.SortedSlots` | `TestSortedSlotsFallsBackToNumericOnLengthDrift` | 10 | |
+| ID-009 | store | A **same-length but wrong** Sequence is trusted verbatim — a phantom slot is returned and a real account is dropped | BUG | `store.State.SortedSlots` | `TestSortedSlotsTrustsASameLengthButWrongSequence_BUG` | 2 | Drift check is by count, not by set. Feeds display, rotation, and usage-staleness key slices. |
+| ID-010 | store | `SortedSlots` on an empty pool returns an empty slice | INTENDED | `store.State.SortedSlots` | `TestSortedSlotsEmptyPool` | 10 | |
+| ID-011 | store | `CacheKey` joins UUID and OrgUUID, falling back to OrgUUID then email; two seats sharing an email get distinct keys | INTENDED | `store.Account.CacheKey` | `TestCacheKeyPrecedenceAndSeatSeparation` | 10 | Foundational for the Provider dimension. UUID **without** OrgUUID also falls back to email — the pair is required. |
+| CLASS-001 | hooks | Classifier tier boundaries: strong prose is event-agnostic; error-type and generic tiers are StopFailure-gated; generic needs a context word | INTENDED | `hooks.classifyRateLimit` | `TestClassifyFailureTierBoundaries` | 9 | Issue #39 shaped these guards |
+| CLASS-002 | hooks | Rate-limit messages prefer assistant prose; turn-failure messages prefer the structured error | INTENDED | `hooks.classifyFailure` | `TestClassifyFailureMessagePreferenceDiffersByTier` | 9 | Opposite preference order in the two tiers |
+| CLASS-003 | hooks | Both wire shapes accepted: bare string and `{type,message}` object | INTENDED | `hooks.extractErrorText` | `TestClassifyFailureAcceptsObjectShapedErrors` | 9 | |
+| CLASS-004 | hooks | `RateLimit` **drops** an event whose top-level `error` key is absent, even when `error_details` carries a real cap the classifier handles | BUG | `hooks.RateLimit` | `TestRateLimitDropsDetailOnlyEventDespiteClassifierHandlingIt_BUG` | 2 | Phase 0 defect **H**. Both halves asserted: the classifier can reason about it, the hook never lets it. |
+| CLASS-005 | hooks | An `error` present but empty (`""`) is 2 bytes, passes the guard, and **is** classified | INTENDED | `hooks.RateLimit` | `TestRateLimitEmptyStringErrorStillClassifies` | 2 | The boundary of CLASS-004: the drop is about an *absent* key |
+| CLASS-006 | hooks | An unclassified failure writes no signal at all | INTENDED | `hooks.RateLimit` | `TestRateLimitWritesNoSignalForUnclassifiedFailure` | 9 | |
+| CLASS-007 | hooks | A transient API error writes `turn-failed`, not `rate-limited` | INTENDED | `hooks.RateLimit` | `TestRateLimitWritesTurnFailedForTransientAPIError` | 9 | The backoff-vs-swap decision |
+| CLASS-008 | hooks | Every hook is inert when `CUX_WRAPPED` is unset | INTENDED | `hooks.isWrapped` | `TestRateLimitIsInertWhenUnwrapped` | 5 | Why installed hooks are harmless under bare `claude` |
+| CLASS-009 | hooks | The denylist guards the rate-limit path but **not** the turn-failed path — a permanent condition with API-ish wording is retried | BUG | `hooks.classifyFailure` | `TestDenylistDoesNotGuardTheTurnFailedPath_BUG` | 2 | **Newly found in Phase 1.** e.g. a context-window error containing "api error" drives fibonacci backoff on something that cannot succeed. |
+| CLASS-010 | hooks | The pre-turn threshold swap writes **no** history entry — the package cannot even import `history` | BUG | `hooks.handleAutoSwitchPrompt` | `TestHooksPackageCannotWriteSwapHistory_BUG` | 2 | Phase 0 defect **G**. The most common automatic swap is invisible to `cux history`. |
+| SWITCH-001 | switcher | "Success" means **both files were written**. No read-back, no verification, no signal that the agent adopted the new credentials | UNRESOLVED | `switcher.SwitchTo` | `TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying` | **3** | **The contract Phase 3 changes.** This is the assumption that makes an in-place swap against a caching provider a silent no-op. |
+| SWITCH-002 | switcher | A target whose stored login carries no account token is refused **before** any live write | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState` | 3 | Issue #42 guard; ordering is what makes rollback possible |
+| SWITCH-003 | switcher | A target with no backup is refused, naming the missing credentials | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTargetWithMissingBackup` | 3 | |
+| SWITCH-004 | switcher | An unresolvable target is `ErrAccountMissing` and changes nothing | INTENDED | `switcher.SwitchTo` | `TestSwitchToUnknownTargetIsAccountMissing` | 3 | |
+| SWITCH-005 | switcher | Switching to the **already-active** slot is a full no-op write, not a refusal | INTENDED | `switcher.SwitchTo` | `TestSwitchToSameSlotIsANoOpWriteNotARefusal` | 3 | The "nothing to do" guard lives in `wrapper.SlashSwitch`, one layer up |
+| SWITCH-006 | switcher | An empty pool is `ErrEmptyState`, distinct from a missing account | INTENDED | `switcher.SwitchTo` | `TestSwitchToEmptyPoolIsEmptyState` | 3 | |
+| SWITCH-007 | switcher | A successful switch re-captures the **outgoing** account's live blob into its backup | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefreshesTheOutgoingAccountBackup` | 3 | Stops a rotated token being lost |
+| SWITCH-008 | switcher | A switch round trip is stable; both slots keep usable backups | INTENDED | `switcher.SwitchTo` | `TestSwitchToRoundTripIsStable` | 3 | |
+| RESUME-001 | wrapper | `--resume=<id>` is understood by `relaunchFlags` but **invisible** to `isResumeArgv`, `shouldPreflightHardLimit`, and `resumeSessionID` | BUG | `wrapper.isResumeArgv` | `TestResumeEqualsFormIsInvisibleToIsResumeArgvAndPreflight_BUG` | 2 | Phase 0 finding. `cux --resume=abc` gets no hard-limit preflight and loses the resumable-session fallback. |
+| RESUME-002 | wrapper | Downstream effect: with no session id and no completed turn, the space form resumes and the equals form does not | BUG | `wrapper.resumableSession` | `TestResumableSessionInheritsTheEqualsFormBlindSpot` | 2 | Consequence of RESUME-001 |
+| RESUME-003 | wrapper | `auto_resume=false` short-circuits every resume path | INTENDED | `wrapper.resumableSession` | `TestResumableSessionRespectsAutoResumeDisabled` | 5 | |
+| RESUME-004 | wrapper | A bare `--resume` is never re-emitted — but `resumeSessionID` is **unguarded**; the `-` check lives in its caller | UNRESOLVED | `wrapper.resumeSessionID` | `TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller` | 5 | Composed behavior is safe; a refactor calling the helper directly inherits the hazard |
+| HIST-001 | wrapper | Swap history reads the usage cache by **email**, so an org seat records zero usage | BUG | `wrapper.Run` (history append) | `TestSwapHistoryEmailLookupMissesOrgSeats_BUG` | 2 | Phase 0 defect **B**. Mechanism pinned at the helper level; the call site itself is untestable without a seam (see below). |
+| HIST-002 | wrapper | For a legacy seat whose `CacheKey()` falls back to email, both lookups agree | INTENDED | `store.Account.CacheKey` | `TestSwapHistoryEmailLookupIsCorrectForLegacySeats` | 2 | Why HIST-001 went unnoticed in single-org pools |
+| USAGE-001 | usage | Threshold comparison is `>=`; a reading exactly on the threshold fires | INTENDED | `usage.IsOverThreshold` | `TestThresholdComparisonIsInclusive` | 4 | |
+| USAGE-002 | usage | 7-day is evaluated before 5-hour, so 7d names the reason when both are over | INTENDED | `usage.IsOverThreshold` | `TestSevenDayReasonWinsWhenBothWindowsAreOver` | 4 | Surfaced in swap narration and history |
+| USAGE-003 | usage | A window at 100% fires even under reactive-only (100) thresholds | INTENDED | `usage.IsOverThreshold` | `TestHardLimitOutranksReactiveOnlyThresholds` | 4 | Hard limit outranks configuration |
+| USAGE-004 | usage | Model windows (opus/sonnet) do **not** drive threshold decisions | INTENDED | `usage.IsOverThreshold` | `TestModelWindowsDoNotDriveThresholdDecisions` | **4** | Deliberate. `strategy.modelCapped` deprioritises instead. A naive "iterate all named windows" generalisation would silently change swap behavior. |
+| USAGE-005 | usage | A future reset stamp leaves a window intact; Settled never invents a nil window | INTENDED | `usage.AccountUsage.Settled` | `TestSettledLeavesFutureWindowsAndNilWindowsAlone` | 4 | |
+| USAGE-006 | usage | `Settled` is a value transform and does not mutate the receiver | INTENDED | `usage.AccountUsage.Settled` | `TestSettledDoesNotMutateTheReceiver` | 4 | Callers render the raw reading and decide on the settled one |
+| USAGE-007 | usage | Never-polled is **unknown** age, not stale; `StaleReading` is `>=` at the boundary | INTENDED | `usage.AccountUsage.StaleReading` | `TestNeverPolledIsUnknownNotStale` | 4 | Stops a pre-`polled_at` cache file disabling the pool |
+| REBAL-001 | strategy | `ShouldRebalance` has **no runtime caller** — "drain-mode 5-hour recovery" is documented behavior that never runs | DEAD-CODE | `strategy.ShouldRebalance` | `TestShouldRebalanceHasNoRuntimeCaller_DEADCODE` | 2 | Phase 0 defect **I**. Verified by AST-parsing every non-test file. README and `docs/architecture.md` both described it as live; architecture.md is now corrected. |
+| REBAL-002 | history | `TriggerRebalance` is defined and never emitted | DEAD-CODE | `history.TriggerRebalance` | `TestTriggerRebalanceIsNeverEmitted_DEADCODE` | 2 | No user's history file can contain it |
+
+---
+
+## Counts
+
+| Classification | Count |
+|---|---|
+| INTENDED | 47 |
+| LEGACY-CONTRACT | 1 |
+| BUG | 9 |
+| DEAD-CODE | 2 |
+| UNRESOLVED | 5 |
+| **Total** | **64** |
+
+These counts are generated from the table above and mirrored into
+`testdata/behavior-inventory.json`, so the two cannot drift.
+
+---
+
+## Behaviors NOT safely testable without a production seam
+
+Recorded honestly rather than contaminating the baseline. **No production code
+was changed to make any of these testable.**
+
+### Defect A — `setManualSwitchState` unlocked read-modify-write
+
+- **Source:** `internal/wrapper/wrapper.go:setManualSwitchState`
+- **Reason:** Reproducing a lost update requires two processes racing between
+  `store.Load()` and `state.Save()`. There is no injection point for a barrier,
+  and a timing-based test would be exactly the flaky test Phase 1 forbids.
+- **Seam Phase 2 needs:** either take `paths.LockFile()` around the read-modify-write
+  (the fix itself), or extract a `mutateState(func(*store.State))` helper that both
+  the locked and unlocked paths call, which a test can then drive concurrently.
+
+### Defect B call site — swap-history usage lookup
+
+- **Source:** `internal/wrapper/wrapper.go` (history append inside `Run`'s loop)
+- **Reason:** The statement lives inside the wrapper's launch loop and is only
+  reachable by starting a child process and driving it to a swap.
+- **Status:** the **mechanism** is pinned (HIST-001) at the helper level, proving
+  the two lookups disagree for exactly the account shape the call site uses.
+- **Seam Phase 2 needs:** extract the history-entry construction into a pure
+  function `swapHistoryEntry(from, to store.Account, p *pending, cache usage.Cache, …) history.Entry`.
+  That is independently reviewable and makes the fix a one-line change inside a tested function.
+
+### Defect C — Windows + attach exit-code type mismatch
+
+- **Source:** `internal/ptyhost/ptyhost_windows.go:winChild.Wait` vs `internal/wrapper/wrapper.go:launch`
+- **Reason:** Requires a Windows host with a real ConPTY child. The test
+  environment is macOS/Unix. A synthetic test asserting `errors.As` fails against
+  `*ptyhost.exitError` would restate the type system, not the behavior.
+- **Seam Phase 2 needs:** have `winChild.Wait` return an error that satisfies
+  `errors.As(&*exec.ExitError)`, or have `launch` extract the code through a small
+  `exitCodeOf(error) (int, bool)` helper both child types satisfy — testable on any OS.
+
+### Defects E and F — updater checksum handling
+
+- **Source:** `internal/updater/selfupdate.go:verifyChecksum` and its caller
+- **Reason:** Out of the Phase 1 package scope, and exercising it means driving a
+  download path. `verifyChecksum` doing `strings.Fields(body)[0]` with no length
+  check (defect F) is reachable, but a test for it belongs with the fix.
+- **Seam Phase 2 needs:** none — `verifyChecksum` is already a small pure-ish
+  function. It can be tested directly in the same PR that fixes it.
+
+### The `cachedUsage` call site inside `evaluateThresholdSwap`
+
+- **Source:** `internal/wrapper/wrapper.go:evaluateThresholdSwap`
+- **Reason:** Reads live state through `switcher.CurrentLiveEmail()` and
+  `switcher.CurrentLiveCacheKey()`, both of which read the real credential store.
+  Existing tests (`TestEvaluateThresholdSwapIgnoresAStaleReading`,
+  `TestEvaluateThresholdSwapFiresOnAFreshReading`) already cover the staleness
+  invariant through that path; the remaining branches (auto-switch disabled,
+  manual strategy, candidate unavailable) would need a live-identity seam.
+- **Seam Phase 4 needs:** the `AccountRef` / identity abstraction already planned —
+  once live identity is injectable, these branches become ordinary table tests.
+
+---
+
+## What this inventory does NOT claim
+
+- It does not claim every `INTENDED` behavior is good design.
+- It does not claim users depend on every behavior listed. Only `INTENDED` and
+  `LEGACY-CONTRACT` rows are compatibility promises; `BUG` rows are pinned so they
+  can be changed deliberately.
+- It does not claim completeness. Coverage was targeted at the boundaries Phase 4
+  and Phase 5 will disturb, not at maximising line coverage.
