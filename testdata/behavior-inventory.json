@@ -3,9 +3,8 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "BUG": 1,
     "DEAD-CODE": 2,
-    "INTENDED": 67,
+    "INTENDED": 69,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 4
   },
@@ -401,10 +400,20 @@
     {
       "id": "CLASS-010",
       "area": "hooks",
-      "classification": "BUG",
-      "test": "TestHooksPackageCannotWriteSwapHistory_BUG",
-      "source": "hooks.handleAutoSwitchPrompt",
-      "future_phase": 2
+      "classification": "INTENDED",
+      "test": "TestThresholdSwapIsRecordedInHistory",
+      "source": "hooks.thresholdSwapEntry",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "CLASS-016",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestThresholdSwapEntryUsesCanonicalSeatKeys",
+      "source": "hooks.thresholdSwapEntry",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "SWITCH-001",

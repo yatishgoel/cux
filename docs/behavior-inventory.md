@@ -82,7 +82,8 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | CLASS-008 | hooks | Every hook is inert when `CUX_WRAPPED` is unset | INTENDED | `hooks.isWrapped` | `TestRateLimitIsInertWhenUnwrapped` | 5 | Why installed hooks are harmless under bare `claude` |
 | CLASS-009 | hooks | A **permanent condition is never routed into retry or swap**, whatever wording it carries | INTENDED | `hooks.isPermanentCondition` | `TestPermanentConditionsAreNeverRetriedOrSwapped` | 2 | Fixed in #11. Was a BUG found during Phase 1: the denylist lived inside `classifyRateLimit`, so a context-window error containing `api error` produced `turn-failed` and drove fibonacci backoff against something that cannot succeed. The guard is now hoisted to `classifyFailure` and gates both paths. |
 | CLASS-015 | hooks | The hoisted guards are **narrow, not a blanket veto** — a genuine 5xx still retries and a genuine cap still swaps | INTENDED | `hooks.classifyFailure` | `TestGenuineFailuresStillClassifyAfterTheGuardHoist` | 2 | Added in #11. Guards against fixing over-classification by under-classifying everything. |
-| CLASS-010 | hooks | The pre-turn threshold swap writes **no** history entry — the package cannot even import `history` | BUG | `hooks.handleAutoSwitchPrompt` | `TestHooksPackageCannotWriteSwapHistory_BUG` | 2 | Phase 0 defect **G**. The most common automatic swap is invisible to `cux history`. |
+| CLASS-010 | hooks | The pre-turn threshold swap is **recorded in swap history**, like every other account transition | INTENDED | `hooks.thresholdSwapEntry` | `TestThresholdSwapIsRecordedInHistory` | 2 | Fixed in #13. Was a BUG (Phase 0 defect **G**): the package could not even import `internal/history`, so the most common automatic swap was invisible to `cux history` and to postmortems. |
+| CLASS-016 | hooks | The threshold entry reads **both** accounts through the canonical seat key, so organization seats record real figures | INTENDED | `hooks.thresholdSwapEntry` | `TestThresholdSwapEntryUsesCanonicalSeatKeys` | 2 | Added in #13. The same defect HIST-001 fixed on the wrapper side; both now go through `usage.Cache.Lookup`. |
 | SWITCH-001 | switcher | "Success" means **both files were written**. No read-back, no verification, no signal that the agent adopted the new credentials | UNRESOLVED | `switcher.SwitchTo` | `TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying` | **3** | **The contract Phase 3 changes.** This is the assumption that makes an in-place swap against a caching provider a silent no-op. |
 | SWITCH-002 | switcher | A target whose stored login carries no account token is refused **before** any live write | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState` | 3 | Issue #42 guard; ordering is what makes rollback possible |
 | SWITCH-003 | switcher | A target with no backup is refused, naming the missing credentials | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTargetWithMissingBackup` | 3 | |
@@ -118,12 +119,11 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 67 |
+| INTENDED | 69 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 1 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 4 |
-| **Total** | **75** |
+| **Total** | **76** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

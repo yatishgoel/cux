@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/inulute/cux/internal/config"
+	"github.com/inulute/cux/internal/history"
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/paths"
 	"github.com/inulute/cux/internal/signals"
@@ -293,6 +294,16 @@ func handleAutoSwitchPrompt(prompt string, stdout io.Writer) (bool, error) {
 		// Writing nothing to stdout causes Claude Code to approve the prompt,
 		// so it continues on the new account without any manual resend.
 		fmt.Fprintf(os.Stderr, "\ncux: %s → %s (%s)\n", from.Email, to.Email, why)
+
+		// Record it. The kill+resume path in internal/wrapper appends a
+		// history entry; this one did not, so the most common automatic
+		// swap was invisible to `cux history` and to any postmortem —
+		// which is what the log exists for.
+		//
+		// Best-effort, like every other history write: a failure here
+		// must never unwind a swap that already happened.
+		_ = history.Append(thresholdSwapEntry(from, to, why, cache))
+
 		return true, nil
 	}
 
@@ -1329,20 +1340,37 @@ func nonEmpty(values ...string) []string {
 }
 
 func cachedUsage(cache usage.Cache, cacheKey, email string) (usage.AccountUsage, bool) {
-	if cache == nil {
-		return usage.AccountUsage{}, false
+	return cache.Lookup(cacheKey, email)
+}
+
+// thresholdSwapEntry builds the history record for an in-place threshold
+// swap.
+//
+// Deliberately not sharing wrapper.swapHistoryEntry: that takes the
+// wrapper's private pending type and carries a session id and cwd this
+// process does not have. The one piece worth sharing — the seat-key
+// lookup — is usage.Cache.Lookup, used by both. Reaching for a common
+// abstraction over ten struct fields would cost more than it saves.
+func thresholdSwapEntry(from, to store.Account, reason string, cache usage.Cache) history.Entry {
+	fromUsage, _ := cache.Lookup(from.CacheKey(), from.Email)
+	toUsage, _ := cache.Lookup(to.CacheKey(), to.Email)
+	return history.Entry{
+		From:        from.Email,
+		To:          to.Email,
+		Trigger:     history.TriggerThreshold,
+		Reason:      reason,
+		FromUsage5h: utilizationOrZero(fromUsage.FiveHour),
+		FromUsage7d: utilizationOrZero(fromUsage.SevenDay),
+		ToUsage5h:   utilizationOrZero(toUsage.FiveHour),
+		ToUsage7d:   utilizationOrZero(toUsage.SevenDay),
 	}
-	if cacheKey != "" {
-		if u, ok := cache[cacheKey]; ok {
-			return u, true
-		}
+}
+
+func utilizationOrZero(w *usage.Window) float64 {
+	if w == nil {
+		return 0
 	}
-	if email != "" {
-		if u, ok := cache[email]; ok {
-			return u, true
-		}
-	}
-	return usage.AccountUsage{}, false
+	return w.Utilization
 }
 
 // decode reads stdin (with a deadline) and parses it as JSON. Empty
