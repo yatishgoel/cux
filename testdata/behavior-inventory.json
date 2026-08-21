@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 4,
   "counts": {
-    "INTENDED": 175,
+    "INTENDED": 192,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1510,6 +1510,142 @@
       "classification": "INTENDED",
       "test": "TestSelectorAsksVerifierForWhateverRefAnswers",
       "source": "switcher.verifierForAccount",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-001",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestClaudeCannotEmitTheEventsItHasNoSourceFor",
+      "source": "provider.Emits",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-002",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestNearMissesAreNotPromotedToRealEvents",
+      "source": "provider.Emits",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-003",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestJudgementsAreMarkedInferred",
+      "source": "provider.Emission",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-004",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestUnknownProviderEmitsNothing",
+      "source": "provider.Emits",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-005",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestFabricatedEventsAreRefused",
+      "source": "provider.Event.Valid",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-006",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestEventsAreProviderQualified",
+      "source": "provider.Event",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-007",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestCodexProducesNothingAndAgreesWithItsCapabilities",
+      "source": "provider.Emits",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-008",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestClaudeEmitsExactlyWhatTheSignalBusDelivers",
+      "source": "provider.Emits",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-009",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestAllEventKindsIsComplete",
+      "source": "provider.AllEventKinds",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-001",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestEverySignalConvertsToTheKindItMeans",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-002",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestStartsTurnDoesNotBecomeTurnStarted",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-003",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestConversionCoversEverySignal",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-004",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestSuppliedIdentityIsPreserved",
+      "source": "signals.EventContext",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-005",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestHookTimestampIsCarriedNotTheReadTime",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-006",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestUnknownSignalDoesNotConvert",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-007",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestLoadBearingPayloadFieldsAreCarried",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-008",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent",
+      "source": "signals.ToEvent",
       "future_phase": 4
     }
   ]
