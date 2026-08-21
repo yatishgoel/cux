@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 4,
   "counts": {
-    "INTENDED": 155,
+    "INTENDED": 157,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1350,6 +1350,22 @@
       "classification": "INTENDED",
       "test": "TestHardLimitTieReportsTheFiveHourWindow",
       "source": "usage.IsOverThreshold",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGENEUTRAL-009",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestWindowLabelsAndDurationsAreCorrect",
+      "source": "usage.windowSpecs",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGENEUTRAL-010",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestRoleLaunderingIsRefused",
+      "source": "usage.FromSnapshot",
       "future_phase": 4
     }
   ]

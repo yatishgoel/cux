@@ -33,24 +33,32 @@ const (
 
 // windowSpec fixes each Claude window's label and, crucially, its role.
 //
-// Order matters: it is the order the windows appear in a snapshot, and
-// it matches the order IsOverThreshold consults them for the hard-limit
-// case. Callers must not depend on it for decisions — they ask for a
-// role — but a stable order keeps rendering and test output predictable.
-var windowSpecs = []struct {
+// The order here is for rendering and for reproducible test output. It
+// is NOT a decision order, and the temptation to read it as one is a
+// real trap: IsOverThreshold consults 5h before 7d for the hard limit
+// and 7d before 5h for the soft threshold — opposite orders — so no
+// single sequence can serve both. Iterating WithRole(WindowDecisive) as
+// though it were the decision order silently flips the soft-branch
+// reason string, which is written into swap history.
+type windowSpecEntry struct {
 	id       string
 	label    string
 	role     provider.WindowRole
 	duration time.Duration
 	get      func(AccountUsage) *Window
-}{
+	set      func(*AccountUsage, *Window)
+}
+
+var windowSpecs = []windowSpecEntry{
 	{
 		WindowFiveHour, "5h", provider.WindowDecisive, 5 * time.Hour,
 		func(u AccountUsage) *Window { return u.FiveHour },
+		func(u *AccountUsage, w *Window) { u.FiveHour = w },
 	},
 	{
 		WindowSevenDay, "7d", provider.WindowDecisive, 7 * 24 * time.Hour,
 		func(u AccountUsage) *Window { return u.SevenDay },
+		func(u *AccountUsage, w *Window) { u.SevenDay = w },
 	},
 	// The model windows are deprioritising, not decisive, and that is the
 	// single most load-bearing line in this file.
@@ -69,10 +77,12 @@ var windowSpecs = []struct {
 	{
 		WindowSevenDaySonnet, "7d sonnet", provider.WindowDeprioritising, 7 * 24 * time.Hour,
 		func(u AccountUsage) *Window { return u.SevenDaySonnet },
+		func(u *AccountUsage, w *Window) { u.SevenDaySonnet = w },
 	},
 	{
 		WindowSevenDayOpus, "7d opus", provider.WindowDeprioritising, 7 * 24 * time.Hour,
 		func(u AccountUsage) *Window { return u.SevenDayOpus },
+		func(u *AccountUsage, w *Window) { u.SevenDayOpus = w },
 	},
 }
 
@@ -118,19 +128,26 @@ func (u AccountUsage) Snapshot(account provider.AccountRef) provider.UsageSnapsh
 // dropped, which mirrors the decoder: the endpoint has added windows over
 // time and cux tolerates ones it does not model.
 func FromSnapshot(s provider.UsageSnapshot) AccountUsage {
+	byID := map[string]*windowSpecEntry{}
+	for i := range windowSpecs {
+		byID[windowSpecs[i].id] = &windowSpecs[i]
+	}
+
 	u := AccountUsage{PolledAt: s.PolledAt, TokenExpired: s.TokenExpired}
 	for _, w := range s.Windows {
-		nw := &Window{Utilization: w.Utilization, ResetsAt: w.ResetsAt}
-		switch w.ID {
-		case WindowFiveHour:
-			u.FiveHour = nw
-		case WindowSevenDay:
-			u.SevenDay = nw
-		case WindowSevenDaySonnet:
-			u.SevenDaySonnet = nw
-		case WindowSevenDayOpus:
-			u.SevenDayOpus = nw
+		spec, known := byID[w.ID]
+		if !known {
+			continue
 		}
+		// The role must match, not just the id. Writing a window marked
+		// ignored into a field IsOverThreshold reads would launder it
+		// into a decision — converting a role-annotated shape into a
+		// role-free one is exactly where that annotation can be lost, so
+		// it is checked here rather than trusted.
+		if w.Role != spec.role {
+			continue
+		}
+		spec.set(&u, &Window{Utilization: w.Utilization, ResetsAt: w.ResetsAt})
 	}
 	return u
 }

@@ -27,24 +27,37 @@ func everyReading() []AccountUsage {
 	utils := []float64{0, 49, 50, 79, 80, 84.9, 85, 99, 99.9, 100, 100.1}
 	resets := []*time.Time{nil, at(-time.Hour), at(time.Hour)}
 
+	// The model axis is 4-way, not 2-way: "plan reports Sonnet but not
+	// Opus" is a real shape, which is why modelCapped iterates both. It
+	// also varies their VALUES rather than pinning Opus at 100, so a
+	// conversion bug conditioned on the value cannot hide.
+	//
+	// The reset axis is applied per window rather than shared, so a
+	// reading where one window has rolled over and another has not is
+	// generated — the partial clearing Settled performs.
 	var out []AccountUsage
 	for _, u5 := range []bool{false, true} {
 		for _, u7 := range []bool{false, true} {
-			for _, um := range []bool{false, true} {
-				for _, v := range utils {
-					for _, r := range resets {
-						a := AccountUsage{PolledAt: time.Now().UTC()}
-						if u5 {
-							a.FiveHour = win(v, r)
+			for _, opus := range []bool{false, true} {
+				for _, sonnet := range []bool{false, true} {
+					for i, v := range utils {
+						for j, r := range resets {
+							other := resets[(j+1)%len(resets)]
+							a := AccountUsage{PolledAt: time.Now().UTC()}
+							if u5 {
+								a.FiveHour = win(v, r)
+							}
+							if u7 {
+								a.SevenDay = win(100-v, other)
+							}
+							if opus {
+								a.SevenDayOpus = win(utils[(i+3)%len(utils)], r)
+							}
+							if sonnet {
+								a.SevenDaySonnet = win(utils[(i+7)%len(utils)], other)
+							}
+							out = append(out, a)
 						}
-						if u7 {
-							a.SevenDay = win(100-v, r)
-						}
-						if um {
-							a.SevenDayOpus = win(100, r)
-							a.SevenDaySonnet = win(v, r)
-						}
-						out = append(out, a)
 					}
 				}
 			}
@@ -72,6 +85,21 @@ func everyReading() []AccountUsage {
 		// not zero).
 		AccountUsage{PolledAt: time.Now().UTC()},
 		AccountUsage{TokenExpired: true, PolledAt: time.Now().UTC()},
+		// Token expired WITH windows. A poll cannot produce this — Fetch
+		// returns the flag with no windows and the monitor replaces the
+		// entry wholesale — but a hand-edited or legacy cache file can,
+		// and the flag must travel independently of the windows.
+		AccountUsage{TokenExpired: true, FiveHour: win(50, nil), SevenDay: win(60, at(time.Hour)), PolledAt: time.Now().UTC()},
+		// One window rolled over, another not, with model windows on
+		// both sides of the boundary.
+		AccountUsage{
+			FiveHour: win(100, at(-time.Minute)), SevenDay: win(100, at(time.Hour)),
+			SevenDayOpus: win(100, at(-time.Minute)), SevenDaySonnet: win(40, at(time.Hour)),
+			PolledAt: time.Now().UTC(),
+		},
+		// Only Sonnet, only Opus — each without the other.
+		AccountUsage{FiveHour: win(10, nil), SevenDaySonnet: win(100, nil), PolledAt: time.Now().UTC()},
+		AccountUsage{FiveHour: win(10, nil), SevenDayOpus: win(60, nil), PolledAt: time.Now().UTC()},
 	)
 	return out
 }
@@ -204,16 +232,33 @@ func TestModelWindowsAreDeprioritisingNotDecisive(t *testing.T) {
 			t.Errorf("%s is decisive; only the account-wide windows may be", w.ID)
 		}
 	}
-	for _, w := range s.WithRole(provider.WindowDeprioritising) {
-		if w.ID != WindowSevenDaySonnet && w.ID != WindowSevenDayOpus {
-			t.Errorf("%s is deprioritising unexpectedly", w.ID)
+	// Positively, not just negatively. The previous version only ranged
+	// over the deprioritising set asserting nothing foreign was in it —
+	// which passes when the set is EMPTY, and empty is exactly what a
+	// forgotten role produces, because WindowIgnored is the zero value.
+	// The precise mistake the design invites was the one the test could
+	// not see.
+	depr := s.WithRole(provider.WindowDeprioritising)
+	if len(depr) != 2 {
+		t.Fatalf("expected 2 deprioritising windows, got %d — a model window with no role set falls into WindowIgnored", len(depr))
+	}
+	got := map[string]bool{}
+	for _, w := range depr {
+		got[w.ID] = true
+	}
+	for _, want := range []string{WindowSevenDaySonnet, WindowSevenDayOpus} {
+		if !got[want] {
+			t.Errorf("%s is not deprioritising", want)
 		}
+	}
+	if len(s.WithRole(provider.WindowIgnored)) != 0 {
+		t.Error("a Claude window was left unclassified")
 	}
 
 	// And the behavior that role exists to protect.
 	over, reason := IsOverThresholdAt(u, Thresholds{FiveHour: 90, SevenDay: 90}, time.Now().UTC())
 	if over {
-		t.Fatalf("an account at 10%%/20%% reported over threshold because a model window is full: %q", reason)
+		t.Fatalf("an account at 10/20 percent reported over threshold because a model window is full: %q", reason)
 	}
 }
 
@@ -313,7 +358,7 @@ func TestHardLimitTieReportsTheFiveHourWindow(t *testing.T) {
 
 	over, reason := IsOverThresholdAt(u, Thresholds{FiveHour: 100, SevenDay: 100}, time.Now().UTC())
 	if !over {
-		t.Fatal("both windows at 100%% did not report over threshold")
+		t.Fatal("both windows at 100% did not report over threshold")
 	}
 	if reason != "5h utilization at hard limit (100%)" {
 		t.Fatalf("reason = %q, want the 5h hard-limit reason; the hard-limit branch checks 5h first", reason)
@@ -325,5 +370,85 @@ func TestHardLimitTieReportsTheFiveHourWindow(t *testing.T) {
 	_, softReason := IsOverThresholdAt(soft, Thresholds{FiveHour: 85, SevenDay: 85}, time.Now().UTC())
 	if softReason != "7d utilization 90% \u2265 threshold 85%" {
 		t.Fatalf("soft reason = %q, want the 7d reason; the soft branch checks 7d first", softReason)
+	}
+}
+
+// USAGENEUTRAL-009: Duration and Label are carried correctly.
+//
+// Both were written by the conversion and read by nothing, so swapping
+// the "7d opus" and "7d sonnet" labels — a user-visible mislabelling —
+// or giving the 5-hour window a seven-day duration passed the whole
+// suite. Cheap to pin, and Label is what a human is shown.
+func TestWindowLabelsAndDurationsAreCorrect(t *testing.T) {
+	u := AccountUsage{
+		FiveHour: win(1, nil), SevenDay: win(2, nil),
+		SevenDaySonnet: win(3, nil), SevenDayOpus: win(4, nil),
+		PolledAt: time.Now().UTC(),
+	}
+	want := map[string]struct {
+		label string
+		dur   time.Duration
+	}{
+		WindowFiveHour:       {"5h", 5 * time.Hour},
+		WindowSevenDay:       {"7d", 7 * 24 * time.Hour},
+		WindowSevenDaySonnet: {"7d sonnet", 7 * 24 * time.Hour},
+		WindowSevenDayOpus:   {"7d opus", 7 * 24 * time.Hour},
+	}
+	for _, w := range u.Snapshot(ref()).Windows {
+		exp, ok := want[w.ID]
+		if !ok {
+			t.Errorf("unexpected window %q", w.ID)
+			continue
+		}
+		if w.Label != exp.label {
+			t.Errorf("%s label = %q, want %q", w.ID, w.Label, exp.label)
+		}
+		if w.Duration != exp.dur {
+			t.Errorf("%s duration = %v, want %v", w.ID, w.Duration, exp.dur)
+		}
+		delete(want, w.ID)
+	}
+	for id := range want {
+		t.Errorf("window %s was not emitted", id)
+	}
+}
+
+// USAGENEUTRAL-010: a window whose role disagrees with its id is not
+// converted back into a decisive field.
+//
+// FromSnapshot used to switch on the id alone, so a window marked
+// ignored but named five_hour was written straight into the field
+// IsOverThreshold reads — laundering a window cux had decided not to act
+// on into one that fires swaps. The conversion between a role-annotated
+// shape and a role-free one is precisely where the annotation can be
+// lost, so it is checked rather than trusted.
+func TestRoleLaunderingIsRefused(t *testing.T) {
+	laundered := provider.UsageSnapshot{
+		Account:  ref(),
+		PolledAt: time.Now().UTC(),
+		Windows: []provider.UsageWindow{
+			{ID: WindowFiveHour, Role: provider.WindowIgnored, Utilization: 100},
+			{ID: WindowSevenDayOpus, Role: provider.WindowDecisive, Utilization: 100},
+		},
+	}
+	back := FromSnapshot(laundered)
+	if back.FiveHour != nil {
+		t.Errorf("a window marked ignored was written into FiveHour as %+v", *back.FiveHour)
+	}
+	if back.SevenDayOpus != nil {
+		t.Errorf("a model window marked decisive was written into SevenDayOpus as %+v", *back.SevenDayOpus)
+	}
+	if over, reason := IsOverThresholdAt(back, Thresholds{FiveHour: 100, SevenDay: 100}, time.Now().UTC()); over {
+		t.Fatalf("a laundered window produced a threshold decision: %q", reason)
+	}
+
+	// The legitimate shape still converts.
+	ok := provider.UsageSnapshot{
+		Account:  ref(),
+		PolledAt: time.Now().UTC(),
+		Windows:  []provider.UsageWindow{{ID: WindowFiveHour, Role: provider.WindowDecisive, Utilization: 100}},
+	}
+	if got := FromSnapshot(ok); got.FiveHour == nil || got.FiveHour.Utilization != 100 {
+		t.Error("a correctly-roled window did not convert")
 	}
 }
