@@ -1,0 +1,526 @@
+{
+  "_comment": "Machine-readable companion to docs/behavior-inventory.md. Generated from that file's table at commit 105ca68 (cux v0.3.11). Not consumed by production code; exists so future phases can mechanically check which behavior IDs are still covered, which tests intentionally changed, and which represent known bugs.",
+  "baseline_commit": "105ca68",
+  "phase": 1,
+  "counts": {
+    "BUG": 9,
+    "DEAD-CODE": 2,
+    "INTENDED": 47,
+    "LEGACY-CONTRACT": 1,
+    "UNRESOLVED": 5
+  },
+  "behaviors": [
+    {
+      "id": "SIG-001",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestSignalPathIsPIDPrefixedName",
+      "source": "signals.Path",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-002",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestWriteReadConsumeRoundTrip",
+      "source": "signals.Write/Read/Consume",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-003",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestConsumeIsIdempotent",
+      "source": "signals.Consume",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-004",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestNilPayloadWritesAPresentMarker",
+      "source": "signals.Write",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-005",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestSignalFileModeIs0600",
+      "source": "signals.Write",
+      "future_phase": 15
+    },
+    {
+      "id": "SIG-006",
+      "area": "signals",
+      "classification": "UNRESOLVED",
+      "test": "TestSecondWriteOverwritesRatherThanQueues",
+      "source": "signals.Write",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-007",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestSignalsArePIDNamespaced",
+      "source": "signals.Path",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-008",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestCleanupForPIDIsPrefixBoundarySafe",
+      "source": "signals.CleanupForPID",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-009",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestCleanupForPIDToleratesMissingDir",
+      "source": "signals.CleanupForPID",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-010",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestAllPayloadShapesRoundTrip",
+      "source": "signals.Decode*",
+      "future_phase": 9
+    },
+    {
+      "id": "SIG-011",
+      "area": "signals",
+      "classification": "LEGACY-CONTRACT",
+      "test": "TestSignalNameSetIsStable",
+      "source": "signals.Name consts",
+      "future_phase": 9
+    },
+    {
+      "id": "HOOK-001",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestInstallIntoEmptyConfigRegistersAllSixEvents",
+      "source": "hookinstall.Install",
+      "future_phase": 5
+    },
+    {
+      "id": "HOOK-002",
+      "area": "hookinstall",
+      "classification": "BUG",
+      "test": "TestReinstallIsEffectIdempotentButReportsChangedEveryTime_BUG",
+      "source": "hookinstall.upsertHook",
+      "future_phase": 2
+    },
+    {
+      "id": "HOOK-003",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestInstallPreservesForeignHooksUnderTheSameEvent",
+      "source": "hookinstall.upsertHook",
+      "future_phase": 5
+    },
+    {
+      "id": "HOOK-004",
+      "area": "hookinstall",
+      "classification": "UNRESOLVED",
+      "test": "TestInstallPreservesUnrelatedKeysSemanticallyButReformatsThem",
+      "source": "hookinstall.writeSettings",
+      "future_phase": 2
+    },
+    {
+      "id": "HOOK-005",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestUninstallRemovesOnlyCuxEntries",
+      "source": "hookinstall.removeHook",
+      "future_phase": 5
+    },
+    {
+      "id": "HOOK-006",
+      "area": "hookinstall",
+      "classification": "BUG",
+      "test": "TestIsCuxEntryMisclassifiesForeignHookMentioningCux_BUG",
+      "source": "hookinstall.isCuxEntry",
+      "future_phase": 2
+    },
+    {
+      "id": "HOOK-007",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestForeignHookWithoutCuxTokenIsPreserved",
+      "source": "hookinstall.isCuxEntry",
+      "future_phase": 2
+    },
+    {
+      "id": "HOOK-008",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestInstalledToleratesAnOlderCuxEntryShape",
+      "source": "hookinstall.Installed",
+      "future_phase": 5
+    },
+    {
+      "id": "HOOK-009",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestInstalledOnMissingSettingsIsFalseNotError",
+      "source": "hookinstall.Installed",
+      "future_phase": 5
+    },
+    {
+      "id": "ID-001",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestResolveNumericIsSlotOnlyAndDoesNotFallThrough",
+      "source": "store.State.Resolve",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-002",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestResolveAliasBeatsEmailValidation",
+      "source": "store.State.Resolve",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-003",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestResolveAliasIsCaseInsensitive",
+      "source": "store.FindByAlias",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-004",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestResolveRejectsUnknownNonEmailIdentifier",
+      "source": "store.State.Resolve",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-005",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestResolveUnknownEmailIsAccountMissing",
+      "source": "store.State.Resolve",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-006",
+      "area": "store",
+      "classification": "UNRESOLVED",
+      "test": "TestResolveSharedEmailIsAmbiguousAcrossSeats",
+      "source": "store.FindByEmail",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-007",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestSortedSlotsUsesSequenceWhenLengthsAgree",
+      "source": "store.State.SortedSlots",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-008",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestSortedSlotsFallsBackToNumericOnLengthDrift",
+      "source": "store.State.SortedSlots",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-009",
+      "area": "store",
+      "classification": "BUG",
+      "test": "TestSortedSlotsTrustsASameLengthButWrongSequence_BUG",
+      "source": "store.State.SortedSlots",
+      "future_phase": 2
+    },
+    {
+      "id": "ID-010",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestSortedSlotsEmptyPool",
+      "source": "store.State.SortedSlots",
+      "future_phase": 10
+    },
+    {
+      "id": "ID-011",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestCacheKeyPrecedenceAndSeatSeparation",
+      "source": "store.Account.CacheKey",
+      "future_phase": 10
+    },
+    {
+      "id": "CLASS-001",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestClassifyFailureTierBoundaries",
+      "source": "hooks.classifyRateLimit",
+      "future_phase": 9
+    },
+    {
+      "id": "CLASS-002",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestClassifyFailureMessagePreferenceDiffersByTier",
+      "source": "hooks.classifyFailure",
+      "future_phase": 9
+    },
+    {
+      "id": "CLASS-003",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestClassifyFailureAcceptsObjectShapedErrors",
+      "source": "hooks.extractErrorText",
+      "future_phase": 9
+    },
+    {
+      "id": "CLASS-004",
+      "area": "hooks",
+      "classification": "BUG",
+      "test": "TestRateLimitDropsDetailOnlyEventDespiteClassifierHandlingIt_BUG",
+      "source": "hooks.RateLimit",
+      "future_phase": 2
+    },
+    {
+      "id": "CLASS-005",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestRateLimitEmptyStringErrorStillClassifies",
+      "source": "hooks.RateLimit",
+      "future_phase": 2
+    },
+    {
+      "id": "CLASS-006",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestRateLimitWritesNoSignalForUnclassifiedFailure",
+      "source": "hooks.RateLimit",
+      "future_phase": 9
+    },
+    {
+      "id": "CLASS-007",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestRateLimitWritesTurnFailedForTransientAPIError",
+      "source": "hooks.RateLimit",
+      "future_phase": 9
+    },
+    {
+      "id": "CLASS-008",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestRateLimitIsInertWhenUnwrapped",
+      "source": "hooks.isWrapped",
+      "future_phase": 5
+    },
+    {
+      "id": "CLASS-009",
+      "area": "hooks",
+      "classification": "BUG",
+      "test": "TestDenylistDoesNotGuardTheTurnFailedPath_BUG",
+      "source": "hooks.classifyFailure",
+      "future_phase": 2
+    },
+    {
+      "id": "CLASS-010",
+      "area": "hooks",
+      "classification": "BUG",
+      "test": "TestHooksPackageCannotWriteSwapHistory_BUG",
+      "source": "hooks.handleAutoSwitchPrompt",
+      "future_phase": 2
+    },
+    {
+      "id": "SWITCH-001",
+      "area": "switcher",
+      "classification": "UNRESOLVED",
+      "test": "TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "SWITCH-002",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "SWITCH-003",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwitchToRefusesTargetWithMissingBackup",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "SWITCH-004",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwitchToUnknownTargetIsAccountMissing",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "SWITCH-005",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwitchToSameSlotIsANoOpWriteNotARefusal",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "SWITCH-006",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwitchToEmptyPoolIsEmptyState",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "SWITCH-007",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwitchToRefreshesTheOutgoingAccountBackup",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "SWITCH-008",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwitchToRoundTripIsStable",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3
+    },
+    {
+      "id": "RESUME-001",
+      "area": "wrapper",
+      "classification": "BUG",
+      "test": "TestResumeEqualsFormIsInvisibleToIsResumeArgvAndPreflight_BUG",
+      "source": "wrapper.isResumeArgv",
+      "future_phase": 2
+    },
+    {
+      "id": "RESUME-002",
+      "area": "wrapper",
+      "classification": "BUG",
+      "test": "TestResumableSessionInheritsTheEqualsFormBlindSpot",
+      "source": "wrapper.resumableSession",
+      "future_phase": 2
+    },
+    {
+      "id": "RESUME-003",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestResumableSessionRespectsAutoResumeDisabled",
+      "source": "wrapper.resumableSession",
+      "future_phase": 5
+    },
+    {
+      "id": "RESUME-004",
+      "area": "wrapper",
+      "classification": "UNRESOLVED",
+      "test": "TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller",
+      "source": "wrapper.resumeSessionID",
+      "future_phase": 5
+    },
+    {
+      "id": "HIST-001",
+      "area": "wrapper",
+      "classification": "BUG",
+      "test": "TestSwapHistoryEmailLookupMissesOrgSeats_BUG",
+      "source": "wrapper.Run (history append)",
+      "future_phase": 2
+    },
+    {
+      "id": "HIST-002",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestSwapHistoryEmailLookupIsCorrectForLegacySeats",
+      "source": "store.Account.CacheKey",
+      "future_phase": 2
+    },
+    {
+      "id": "USAGE-001",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestThresholdComparisonIsInclusive",
+      "source": "usage.IsOverThreshold",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGE-002",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestSevenDayReasonWinsWhenBothWindowsAreOver",
+      "source": "usage.IsOverThreshold",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGE-003",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestHardLimitOutranksReactiveOnlyThresholds",
+      "source": "usage.IsOverThreshold",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGE-004",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestModelWindowsDoNotDriveThresholdDecisions",
+      "source": "usage.IsOverThreshold",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGE-005",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestSettledLeavesFutureWindowsAndNilWindowsAlone",
+      "source": "usage.AccountUsage.Settled",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGE-006",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestSettledDoesNotMutateTheReceiver",
+      "source": "usage.AccountUsage.Settled",
+      "future_phase": 4
+    },
+    {
+      "id": "USAGE-007",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "TestNeverPolledIsUnknownNotStale",
+      "source": "usage.AccountUsage.StaleReading",
+      "future_phase": 4
+    },
+    {
+      "id": "REBAL-001",
+      "area": "strategy",
+      "classification": "DEAD-CODE",
+      "test": "TestShouldRebalanceHasNoRuntimeCaller_DEADCODE",
+      "source": "strategy.ShouldRebalance",
+      "future_phase": 2
+    },
+    {
+      "id": "REBAL-002",
+      "area": "history",
+      "classification": "DEAD-CODE",
+      "test": "TestTriggerRebalanceIsNeverEmitted_DEADCODE",
+      "source": "history.TriggerRebalance",
+      "future_phase": 2
+    }
+  ]
+}
