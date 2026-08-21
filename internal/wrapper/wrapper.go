@@ -747,6 +747,14 @@ func step(
 				*swap = p
 			}
 		}
+		// Drain-mode 5-hour recovery, evaluated only when nothing more
+		// urgent is pending: a threshold swap says this seat is running
+		// out, which outranks a preference for a different one.
+		if *swap == nil {
+			if p := evaluateRebalanceSwap(cfg, manualTarget); p != nil {
+				*swap = p
+			}
+		}
 		hasSwap := *swap != nil
 		mu.Unlock()
 		if hasSwap && stopRequested.CompareAndSwap(false, true) {
@@ -854,6 +862,110 @@ func snapshotActiveUsage() usage.AccountUsage {
 // deliberately placed there by a /switch command (in this wrapper or
 // any other — checked via state.ManualSwitchEmail). Necessity (rate
 // limit) overrides this guard and clears it.
+// evaluateRebalanceSwap implements drain-mode 5-hour recovery: return to
+// a higher-priority account once its window has actually reset.
+//
+// Called only at a Stop signal, which is the one point where the
+// transcript is flushed and no turn is in flight. cux must never break a
+// turn for a hop nobody asked for.
+//
+// Every guard here exists because this swap is cux's own initiative —
+// nothing is wrong with where the session is:
+//
+//   - off unless the user opted in (auto_rebalance)
+//   - drain strategy only; ShouldRebalance refuses any other mode
+//   - never while a manual switch is in force
+//   - fresh usage, refreshed before deciding, because the entire claim is
+//     that some other account recovered
+//   - stale readings disqualify a candidate (ShouldRebalance enforces)
+//   - scoped to the project's seat pool
+//   - rate-limited by rebalanceCooldown so it cannot flap
+//
+// Returns nil when no recovery is warranted, which is the common case.
+func evaluateRebalanceSwap(cfg *config.Config, manualTarget string) *pending {
+	if !cfg.AutoRebalance || cfg.ResolvedStrategy() != strategy.KindDrain {
+		return nil
+	}
+	// A manual switch is the user overriding cux. Honour it exactly as
+	// the threshold path does: never hop away from a seat they chose.
+	if manualTarget != "" {
+		return nil
+	}
+	if st, err := store.Load(); err == nil && st.ManualSwitchEmail != "" {
+		return nil
+	}
+	if recentlyRebalanced(time.Now()) {
+		return nil
+	}
+
+	email, err := switcher.CurrentLiveEmail()
+	if err != nil {
+		return nil
+	}
+	cacheKey, err := switcher.CurrentLiveCacheKey()
+	if err != nil {
+		return nil
+	}
+
+	// The claim is about another account's recovery, so decide on data
+	// fetched now rather than whatever the cache happens to hold.
+	cache, _ := monitor.RefreshAll()
+	if cache == nil {
+		return nil
+	}
+
+	st, err := store.Load()
+	if err != nil {
+		return nil
+	}
+	pool := st.PoolForCwd()
+	candidates := make([]strategy.Candidate, 0, len(pool))
+	for _, a := range pool {
+		candidates = append(candidates, strategy.Candidate{Email: a.Email, Slot: a.Slot, CacheKey: a.CacheKey()})
+	}
+	current := strategy.Candidate{Email: email, CacheKey: cacheKey}
+
+	pick, ok := strategy.ShouldRebalance(
+		cfg.ResolvedStrategy(), cfg.Strategy.Order, candidates, current,
+		cache, cfg.Thresholds, time.Now(),
+	)
+	if !ok {
+		return nil
+	}
+
+	return &pending{
+		trigger:        history.TriggerRebalance,
+		reason:         fmt.Sprintf("%s has recovered; returning to it", pick.Email),
+		explicitTarget: pick.Identifier(),
+		fromUsage:      snapshotActiveUsage(),
+		fromKey:        cacheKey,
+	}
+}
+
+// recentlyRebalanced reports whether a drain recovery happened inside the
+// cooldown, reading the swap history so the answer survives the relaunch
+// a recovery causes and is shared across concurrent sessions.
+func recentlyRebalanced(now time.Time) bool {
+	entries, err := history.Tail(historyScanForRebalance)
+	if err != nil {
+		// No history is not evidence of a recent rebalance.
+		return false
+	}
+	for _, e := range entries {
+		if e.Trigger != history.TriggerRebalance {
+			continue
+		}
+		if now.Sub(e.Timestamp) < rebalanceCooldown {
+			return true
+		}
+	}
+	return false
+}
+
+// historyScanForRebalance bounds how far back the cooldown check reads.
+// A busy pool can log many swaps inside one cooldown window.
+const historyScanForRebalance = 50
+
 func evaluateThresholdSwap(cfg *config.Config, manualTarget string) *pending {
 	email, err := switcher.CurrentLiveEmail()
 	if err != nil {
@@ -1044,6 +1156,16 @@ const (
 	// Larger than the check interval means a terminal cannot trigger more
 	// than one sweep per window no matter how the ticks line up.
 	idleRefreshCoalesce = 2 * time.Minute
+
+	// rebalanceCooldown is the minimum gap between two drain-mode
+	// recoveries. Without it a seat that recovers and is immediately
+	// pushed back over its threshold produces a swap on every turn.
+	//
+	// Read from the swap history rather than kept in memory, deliberately:
+	// a recovery ends in a process relaunch, so an in-process timer would
+	// reset exactly when it is needed, and concurrent sessions would each
+	// keep their own.
+	rebalanceCooldown = 15 * time.Minute
 )
 
 // activity is the wrapper's model of whether a human is present, kept for

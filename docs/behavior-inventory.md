@@ -112,8 +112,16 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | USAGE-005 | usage | A future reset stamp leaves a window intact; Settled never invents a nil window | INTENDED | `usage.AccountUsage.Settled` | `TestSettledLeavesFutureWindowsAndNilWindowsAlone` | 4 | |
 | USAGE-006 | usage | `Settled` is a value transform and does not mutate the receiver | INTENDED | `usage.AccountUsage.Settled` | `TestSettledDoesNotMutateTheReceiver` | 4 | Callers render the raw reading and decide on the settled one |
 | USAGE-007 | usage | Never-polled is **unknown** age, not stale; `StaleReading` is `>=` at the boundary | INTENDED | `usage.AccountUsage.StaleReading` | `TestNeverPolledIsUnknownNotStale` | 4 | Stops a pre-`polled_at` cache file disabling the pool |
-| REBAL-001 | strategy | `ShouldRebalance` has **no runtime caller** — "drain-mode 5-hour recovery" is documented behavior that never runs | DEAD-CODE | `strategy.ShouldRebalance` | `TestShouldRebalanceHasNoRuntimeCaller_DEADCODE` | 2 | Phase 0 defect **I**. Verified by AST-parsing every non-test file. README and `docs/architecture.md` both described it as live; architecture.md is now corrected. |
-| REBAL-002 | history | `TriggerRebalance` is defined and never emitted | DEAD-CODE | `history.TriggerRebalance` | `TestTriggerRebalanceIsNeverEmitted_DEADCODE` | 2 | No user's history file can contain it |
+| REBAL-001 | wrapper | Drain-mode **5-hour recovery** returns to a higher-priority account once its window has actually reset, at a turn boundary | INTENDED | `wrapper.evaluateRebalanceSwap` | `TestRebalanceReturnsToARecoveredPriorityAccount` | 2 | Implemented in #15. Was DEAD-CODE: `strategy.ShouldRebalance` had no runtime caller, so the README and architecture doc advertised a feature that never ran. |
+| REBAL-002 | wrapper | `ShouldRebalance` and `TriggerRebalance` are reachable from production | INTENDED | `strategy.ShouldRebalance` | `TestRebalanceIsWiredIntoProduction` | 2 | Implemented in #15. Replaces the Phase 1 AST guards that asserted the opposite; keeps a future refactor from silently disconnecting it again. |
+| REBAL-003 | wrapper | Recovery is **off unless opted in** via `auto_rebalance`, which defaults to false | INTENDED | `config.Config.AutoRebalance` | `TestRebalanceIsOffByDefault` | 2 | Added in #15. The only setting that makes cux move a session nobody asked it to move. |
+| REBAL-004 | wrapper | Recovery applies to **drain strategy only** | INTENDED | `wrapper.evaluateRebalanceSwap` | `TestRebalanceOnlyAppliesToDrainStrategy` | 2 | Added in #15. |
+| REBAL-005 | wrapper | A manual switch suppresses recovery — both the in-session target and the cross-wrapper guard in `state.json` | INTENDED | `wrapper.evaluateRebalanceSwap` | `TestRebalanceRespectsAManualSwitch` | 2 | Added in #15. A manual switch is the user overriding cux. |
+| REBAL-006 | wrapper | Recovery cannot flap: a second one inside `rebalanceCooldown` is refused | INTENDED | `wrapper.recentlyRebalanced` | `TestRebalanceDoesNotFlapWithinTheCooldown` | 2 | Added in #15. Read from swap history, not memory, so it survives the relaunch a recovery causes and is shared across sessions. |
+| REBAL-007 | wrapper | Threshold, rate-limit and manual swaps do **not** start the recovery cooldown | INTENDED | `wrapper.recentlyRebalanced` | `TestRebalanceCooldownOnlyCountsRebalances` | 2 | Added in #15. |
+| REBAL-008 | wrapper | No recovery onto an account that has not actually recovered | INTENDED | `wrapper.evaluateRebalanceSwap` | `TestRebalanceDoesNothingWhenPriorityIsStillExhausted` | 2 | Added in #15. |
+| REBAL-009 | wrapper | A **stale reading never justifies** a recovery | INTENDED | `strategy.ShouldRebalance` | `TestRebalanceRefusesAStaleReading` | 2 | Added in #15. The whole claim is that another account recovered; a reading too old to support it must not cost a process restart (issue #39). |
+| REBAL-010 | wrapper | Recovery is scoped to the project's seat pool | INTENDED | `store.State.PoolForCwd` | `TestRebalanceRespectsTheProjectPool` | 2 | Added in #15. |
 | UPD-001 | updater | An update is **never installed unless checksum verification positively succeeds** — missing, unreachable, unreadable, empty, malformed, and mismatched sidecars all abort | INTENDED | `updater.verifyChecksum` | `TestVerifyChecksumRejectsMismatch`, `TestVerifyChecksumRejectsMissingSidecar`, `TestVerifyChecksumRejectsUnreachableSidecar`, `TestVerifyChecksumRejectsUnreadableDownload` | 2 | Fixed in #4. Previously fail-open: the sidecar being absent or unreadable returned nil, and the caller downgraded even a genuine mismatch to a warning and installed anyway. Phase 1 defect **E**. The caller-side gate in `SelfUpdate` (hard return, unverified temp file discarded) is verified **by inspection only** — `SelfUpdate` hardcodes the GitHub base URL, so no test can redirect it at a local server. The npm postinstall path was fixed in the same PR; see #21 for its missing test harness. |
 | UPD-002 | updater | The sidecar must parse as a well-formed 64-char hex SHA-256; empty or malformed bodies error rather than panic | INTENDED | `updater.parseChecksumSidecar` | `TestVerifyChecksumRejectsEmptySidecarWithoutPanicking`, `TestVerifyChecksumRejectsMalformedSidecar`, `TestParseChecksumSidecar` | 2 | Fixed in #4. Previously `strings.Fields(body)[0]` indexed out of range on an empty 200 response. Phase 1 defect **F**. |
 
@@ -123,11 +131,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 73 |
+| INTENDED | 83 |
 | LEGACY-CONTRACT | 1 |
-| DEAD-CODE | 2 |
 | UNRESOLVED | 4 |
-| **Total** | **80** |
+| **Total** | **88** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

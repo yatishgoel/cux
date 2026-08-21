@@ -63,12 +63,17 @@ type Config struct {
 	Strategy              StrategyConfig   `json:"strategy"`
 	AutoSwitchOnThreshold bool             `json:"auto_switch_on_threshold"`
 	AutoSwitchOnRateLimit bool             `json:"auto_switch_on_rate_limit"`
-	AutoResume            bool             `json:"auto_resume"`
-	AutoMessage           string           `json:"auto_message"`
-	WaitForReset          bool             `json:"wait_for_reset"`
-	RetryOnAPIError       bool             `json:"retry_on_api_error"`
-	Notify                bool             `json:"notify"`
-	PollIntervalSeconds   int              `json:"poll_interval_seconds"`
+	// AutoRebalance is drain-mode 5-hour recovery: return to a
+	// higher-priority account once its 5-hour window resets, at the next
+	// turn boundary. Off by default — it is the only setting that makes
+	// cux move a session nobody asked it to move.
+	AutoRebalance       bool   `json:"auto_rebalance"`
+	AutoResume          bool   `json:"auto_resume"`
+	AutoMessage         string `json:"auto_message"`
+	WaitForReset        bool   `json:"wait_for_reset"`
+	RetryOnAPIError     bool   `json:"retry_on_api_error"`
+	Notify              bool   `json:"notify"`
+	PollIntervalSeconds int    `json:"poll_interval_seconds"`
 	// AutoSwapIdleAfterSeconds migrates a session that is sitting at an
 	// empty prompt off an over-threshold account, instead of waiting for
 	// its owner to come back and type. 0 disables it. See #39.
@@ -96,6 +101,7 @@ func Defaults() Config {
 		Strategy:              StrategyConfig{Kind: "drain", Order: []string{}},
 		AutoSwitchOnThreshold: true,
 		AutoSwitchOnRateLimit: true,
+		AutoRebalance:         false,
 		AutoResume:            true,
 		AutoMessage:           "Go continue.",
 		WaitForReset:          true,
@@ -207,6 +213,12 @@ func Set(c Config, key, value string) (Config, error) {
 			return c, err
 		}
 		c.AutoSwitchOnThreshold = b
+	case "auto_rebalance":
+		b, err := parseBool(value)
+		if err != nil {
+			return c, err
+		}
+		c.AutoRebalance = b
 	case "auto_switch_on_rate_limit":
 		b, err := parseBool(value)
 		if err != nil {
@@ -342,6 +354,11 @@ func Keys(c Config) []KeyInfo {
 			Key: "auto_switch_on_rate_limit", Default: "true",
 			Description: "swap when the API returns a rate-limit error",
 			Current:     strconv.FormatBool(c.AutoSwitchOnRateLimit),
+		},
+		{
+			Key: "auto_rebalance", Default: "false",
+			Description: "drain mode: return to a higher-priority account once its 5h window resets",
+			Current:     strconv.FormatBool(c.AutoRebalance),
 		},
 		{
 			Key: "auto_resume", Default: "true",
