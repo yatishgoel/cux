@@ -146,6 +146,14 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | REBAL-010 | wrapper | Recovery is scoped to the project's seat pool | INTENDED | `store.State.PoolForCwd` | `TestRebalanceRespectsTheProjectPool` | 2 | Added in #15. |
 | UPD-001 | updater | An update is **never installed unless checksum verification positively succeeds** — missing, unreachable, unreadable, empty, malformed, and mismatched sidecars all abort | INTENDED | `updater.verifyChecksum` | `TestVerifyChecksumRejectsMismatch`, `TestVerifyChecksumRejectsMissingSidecar`, `TestVerifyChecksumRejectsUnreachableSidecar`, `TestVerifyChecksumRejectsUnreadableDownload` | 2 | Fixed in #4. Previously fail-open: the sidecar being absent or unreadable returned nil, and the caller downgraded even a genuine mismatch to a warning and installed anyway. Phase 1 defect **E**. The caller-side gate in `SelfUpdate` (hard return, unverified temp file discarded) is verified **by inspection only** — `SelfUpdate` hardcodes the GitHub base URL, so no test can redirect it at a local server. The npm postinstall path was fixed in the same PR; see #21 for its missing test harness. |
 | UPD-002 | updater | The sidecar must parse as a well-formed 64-char hex SHA-256; empty or malformed bodies error rather than panic | INTENDED | `updater.parseChecksumSidecar` | `TestVerifyChecksumRejectsEmptySidecarWithoutPanicking`, `TestVerifyChecksumRejectsMalformedSidecar`, `TestParseChecksumSidecar` | 2 | Fixed in #4. Previously `strings.Fields(body)[0]` indexed out of range on an empty 200 response. Phase 1 defect **F**. |
+| CFGKEY-001 | config | Every default `cux config keys` advertises is the value `Defaults()` actually uses | INTENDED | `config.Keys` | `TestAdvertisedDefaultsMatchDefaults` | 4 | Fixed in #41. The catalogue restated each default as a hand-written string beside the accessor reading the live value; two had drifted. `Keys` now renders Default and Current through the same accessor, so divergence is structurally impossible. |
+| CFGKEY-002 | config | `theme` advertises `claude` and `update_check.enabled` advertises `true` | INTENDED | `config.Keys` | `TestPreviouslyDriftedDefaultsAreCorrect` | 4 | Fixed in #41. These are the two rows that had drifted; pinned by name so a regression identifies itself rather than appearing as one of nineteen anonymous rows. |
+| CFGKEY-003 | config | Every key in the catalogue is accepted by `config.Set` | INTENDED | `config.Set` | `TestEveryCatalogueKeyIsSettable` | 4 | Added in #41. Deriving defaults does not by itself stop a key being advertised that `Set` rejects. |
+| CFGKEY-004 | config | The catalogue has no duplicate keys, no empty descriptions, and renders an empty default as `(empty)` | INTENDED | `config.Keys` | `TestCatalogueIsWellFormed` | 4 | Added in #41. The `(empty)` rendering is preserved from the hand-written catalogue; `strategy.order` is the only key it applies to. |
+| SETUP-001 | setup | The set of slash commands `cux setup` verifies is exactly the set it installs | INTENDED | `main.slashCommands` | `TestVerifiedSlashCommandsMatchInstalledOnes` | 4 | Fixed in #41. The installer wrote nine files while the verifier checked eight. Both now derive from one map, and the test walks the real installed tree rather than that map, so re-introducing a hand-written list in either function still fails. |
+| SETUP-002 | setup | `cux/support.md` is installed **and** verified | INTENDED | `main.setupSlashCommandPaths` | `TestSupportSlashCommandIsBothInstalledAndVerified` | 4 | Fixed in #41. This is the defect itself: `cux setup` could report success with `support.md` missing, leaving `/cux:support` broken with no indication. |
+| SETUP-003 | setup | Every verified slash command is genuinely checked, so removing any one is detectable | INTENDED | `main.setupSlashCommandPaths` | `TestSetupInstalledFailsWhenACommandIsRemoved` | 4 | Added in #41. Guards against achieving parity by verifying nothing — a subtest per command. |
+| SETUP-004 | setup | Every embedded slash-command body is non-empty and resolves to a distinct path | INTENDED | `main.slashCommands` | `TestSlashCommandsAreWellFormed` | 4 | Added in #41. Keys are compile-time constants, never user input; the parent-reference check documents that rather than implying sanitisation exists. |
 
 ---
 
@@ -153,10 +161,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 106 |
+| INTENDED | 114 |
 | LEGACY-CONTRACT | 1 |
 | UNRESOLVED | 3 |
-| **Total** | **110** |
+| **Total** | **118** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

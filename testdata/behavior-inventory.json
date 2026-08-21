@@ -1,11 +1,11 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 3,
+  "phase": 4,
   "counts": {
-    "INTENDED": 106,
-    "LEGACY-CONTRACT": 1,
-    "UNRESOLVED": 3
+    "INTENDED": 114,
+    "UNRESOLVED": 3,
+    "LEGACY-CONTRACT": 1
   },
   "behaviors": [
     {
@@ -946,6 +946,70 @@
       "source": "updater.parseChecksumSidecar",
       "future_phase": 2,
       "resolved_in": 2
+    },
+    {
+      "id": "CFGKEY-001",
+      "area": "config",
+      "classification": "INTENDED",
+      "test": "TestAdvertisedDefaultsMatchDefaults",
+      "source": "config.Keys",
+      "future_phase": 4
+    },
+    {
+      "id": "CFGKEY-002",
+      "area": "config",
+      "classification": "INTENDED",
+      "test": "TestPreviouslyDriftedDefaultsAreCorrect",
+      "source": "config.Keys",
+      "future_phase": 4
+    },
+    {
+      "id": "CFGKEY-003",
+      "area": "config",
+      "classification": "INTENDED",
+      "test": "TestEveryCatalogueKeyIsSettable",
+      "source": "config.Set",
+      "future_phase": 4
+    },
+    {
+      "id": "CFGKEY-004",
+      "area": "config",
+      "classification": "INTENDED",
+      "test": "TestCatalogueIsWellFormed",
+      "source": "config.Keys",
+      "future_phase": 4
+    },
+    {
+      "id": "SETUP-001",
+      "area": "setup",
+      "classification": "INTENDED",
+      "test": "TestVerifiedSlashCommandsMatchInstalledOnes",
+      "source": "main.slashCommands",
+      "future_phase": 4
+    },
+    {
+      "id": "SETUP-002",
+      "area": "setup",
+      "classification": "INTENDED",
+      "test": "TestSupportSlashCommandIsBothInstalledAndVerified",
+      "source": "main.setupSlashCommandPaths",
+      "future_phase": 4
+    },
+    {
+      "id": "SETUP-003",
+      "area": "setup",
+      "classification": "INTENDED",
+      "test": "TestSetupInstalledFailsWhenACommandIsRemoved",
+      "source": "main.setupSlashCommandPaths",
+      "future_phase": 4
+    },
+    {
+      "id": "SETUP-004",
+      "area": "setup",
+      "classification": "INTENDED",
+      "test": "TestSlashCommandsAreWellFormed",
+      "source": "main.slashCommands",
+      "future_phase": 4
     }
   ]
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/inulute/cux/internal/atomicfile"
 	"github.com/inulute/cux/internal/paths"
@@ -41,33 +42,60 @@ var cuxRemoveSlashCommand []byte
 //go:embed slashcmd_cux_usage_refresh.md
 var cuxUsageRefreshSlashCommand []byte
 
-func installSlashCommand() error {
-	dir := filepath.Join(paths.ClaudeDir(), "commands")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("setup: mkdir %s: %w", dir, err)
+// slashCommands maps each installed file, relative to
+// ~/.claude/commands and always slash-separated, to its embedded body.
+//
+// This is the single source of truth: installSlashCommand writes exactly
+// this set and setupSlashCommandPaths verifies exactly this set, so the
+// two cannot drift. They had: the installer wrote nine files while the
+// verifier checked eight, leaving cux/support.md unverified, so
+// `cux setup` could report success with that command missing (#41).
+func slashCommands() map[string][]byte {
+	return map[string][]byte{
+		"switch.md":            switchSlashCommand,
+		"cux/add.md":           cuxAddSlashCommand,
+		"cux/config.md":        cuxConfigSlashCommand,
+		"cux/list.md":          cuxListSlashCommand,
+		"cux/remove.md":        cuxRemoveSlashCommand,
+		"cux/status.md":        cuxStatusSlashCommand,
+		"cux/support.md":       cuxSupportSlashCommand,
+		"cux/switch.md":        cuxSwitchSlashCommand,
+		"cux/usage-refresh.md": cuxUsageRefreshSlashCommand,
 	}
-	if err := atomicfile.Write(filepath.Join(dir, "switch.md"), switchSlashCommand, 0o600); err != nil {
-		return err
-	}
+}
 
-	cuxDir := filepath.Join(dir, "cux")
-	if err := os.MkdirAll(cuxDir, 0o700); err != nil {
-		return fmt.Errorf("setup: mkdir %s: %w", cuxDir, err)
-	}
-	commands := map[string][]byte{
-		"add.md":           cuxAddSlashCommand,
-		"config.md":        cuxConfigSlashCommand,
-		"list.md":          cuxListSlashCommand,
-		"status.md":        cuxStatusSlashCommand,
-		"support.md":       cuxSupportSlashCommand,
-		"switch.md":        cuxSwitchSlashCommand,
-		"remove.md":        cuxRemoveSlashCommand,
-		"usage-refresh.md": cuxUsageRefreshSlashCommand,
-	}
-	for name, body := range commands {
-		if err := atomicfile.Write(filepath.Join(cuxDir, name), body, 0o600); err != nil {
+// slashCommandPath resolves one slashCommands key to an absolute path.
+// The keys are compile-time constants in this file, never user input, so
+// there is nothing to sanitise — but they are joined through
+// filepath.FromSlash so the nested "cux/" entries land in a subdirectory
+// on Windows too, rather than in a file with a slash in its name.
+func slashCommandPath(rel string) string {
+	return filepath.Join(paths.ClaudeDir(), "commands", filepath.FromSlash(rel))
+}
+
+func installSlashCommand() error {
+	for rel, body := range slashCommands() {
+		p := slashCommandPath(rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return fmt.Errorf("setup: mkdir %s: %w", filepath.Dir(p), err)
+		}
+		if err := atomicfile.Write(p, body, 0o600); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// setupSlashCommandPaths is the set setupInstalled checks for. Derived
+// from slashCommands so it is exactly what installSlashCommand wrote.
+// Sorted because map iteration order is random and a stable order keeps
+// any failure reproducible.
+func setupSlashCommandPaths() []string {
+	cmds := slashCommands()
+	out := make([]string, 0, len(cmds))
+	for rel := range cmds {
+		out = append(out, slashCommandPath(rel))
+	}
+	sort.Strings(out)
+	return out
 }

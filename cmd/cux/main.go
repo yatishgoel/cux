@@ -1595,21 +1595,6 @@ func setupInstalled() (bool, error) {
 	return true, nil
 }
 
-func setupSlashCommandPaths() []string {
-	dir := filepath.Join(paths.ClaudeDir(), "commands")
-	cuxDir := filepath.Join(dir, "cux")
-	return []string{
-		filepath.Join(dir, "switch.md"),
-		filepath.Join(cuxDir, "add.md"),
-		filepath.Join(cuxDir, "config.md"),
-		filepath.Join(cuxDir, "list.md"),
-		filepath.Join(cuxDir, "remove.md"),
-		filepath.Join(cuxDir, "status.md"),
-		filepath.Join(cuxDir, "switch.md"),
-		filepath.Join(cuxDir, "usage-refresh.md"),
-	}
-}
-
 func startUpdateCheck() <-chan updater.Result {
 	cfg, err := config.Load()
 	if err != nil || !cfg.UpdateCheck.Enabled {
@@ -1722,66 +1707,6 @@ func enableUpdateChecks() error {
 		cfg.UpdateCheck.CadenceHours = 6
 	}
 	return config.Save(cfg)
-}
-
-// printSetupConfigSummary renders a compact table of the most important
-// settings so the user knows what's active without opening the full editor.
-func printSetupConfigSummary(c config.Config) {
-	g, r, t, b := colorGray, colorReset, colorTeal, colorBold
-
-	width := 54 // inner content width between the border spaces
-
-	hline := func(l, m, mid, rr string) {
-		fmt.Printf(" %s%s%s%s%s%s%s\n", g, l, strings.Repeat(m, 18), mid, strings.Repeat(m, width-18), rr, r)
-	}
-
-	row := func(label, value string) {
-		lpad := 18 - len(label) - 1
-		if lpad < 0 {
-			lpad = 0
-		}
-		vpad := width - 18 - len([]rune(stripANSI(value))) - 1
-		if vpad < 0 {
-			vpad = 0
-		}
-		fmt.Printf(" %s│%s %s%-*s%s %s│%s %s%s%s%s %s│%s\n",
-			g, r,
-			t, lpad, label, r,
-			g, r,
-			b, value, r,
-			strings.Repeat(" ", vpad),
-			g, r,
-		)
-	}
-
-	boolVal := func(v bool, onLabel, offLabel string) string {
-		if v {
-			return "[" + colorGreen + "x" + colorReset + "] " + colorGreen + onLabel + colorReset
-		}
-		return "[" + colorGray + " " + colorReset + "] " + colorGray + offLabel + colorReset
-	}
-
-	fmt.Printf(" %s%s:: C O N F I G   P R E V I E W ::%s\n\n", g, b, r)
-	hline("┌", "─", "┬", "┐")
-	fmt.Printf(" %s│%s %-16s %s│%s %-*s %s│%s\n",
-		g, r,
-		b+"SETTING"+r,
-		g, r,
-		width-18, b+"VALUE"+r,
-		g, r,
-	)
-	hline("├", "─", "┼", "┤")
-	row("theme", c.Theme)
-	row("strategy", c.Strategy.Kind)
-	row("5h threshold", strconv.Itoa(c.Thresholds.FiveHour)+"%")
-	row("7d threshold", strconv.Itoa(c.Thresholds.SevenDay)+"%")
-	row("threshold switch", boolVal(c.AutoSwitchOnThreshold, "on", "off"))
-	row("rate-limit switch", boolVal(c.AutoSwitchOnRateLimit, "on", "off"))
-	row("auto resume", boolVal(c.AutoResume, "on", "off"))
-	row("resume message", clip(displayEmpty(c.AutoMessage), width-20))
-	row("update checks", boolVal(c.UpdateCheck.Enabled, "on", "off"))
-	hline("└", "─", "┴", "┘")
-	fmt.Println()
 }
 
 // stripANSI removes ANSI escape sequences so we can measure visual width.
