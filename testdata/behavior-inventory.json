@@ -3,11 +3,11 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "BUG": 6,
+    "BUG": 4,
     "DEAD-CODE": 2,
-    "INTENDED": 57,
+    "INTENDED": 61,
     "LEGACY-CONTRACT": 1,
-    "UNRESOLVED": 5
+    "UNRESOLVED": 4
   },
   "behaviors": [
     {
@@ -453,18 +453,20 @@
     {
       "id": "RESUME-001",
       "area": "wrapper",
-      "classification": "BUG",
-      "test": "TestResumeEqualsFormIsInvisibleToIsResumeArgvAndPreflight_BUG",
-      "source": "wrapper.isResumeArgv",
-      "future_phase": 2
+      "classification": "INTENDED",
+      "test": "TestEveryResumeFlagFormIsTreatedIdentically",
+      "source": "wrapper.resumeFlag",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "RESUME-002",
       "area": "wrapper",
-      "classification": "BUG",
-      "test": "TestResumableSessionInheritsTheEqualsFormBlindSpot",
-      "source": "wrapper.resumableSession",
-      "future_phase": 2
+      "classification": "INTENDED",
+      "test": "TestNonResumeArgvIsNotTreatedAsResume",
+      "source": "wrapper.resumeFlag",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "RESUME-003",
@@ -477,10 +479,20 @@
     {
       "id": "RESUME-004",
       "area": "wrapper",
-      "classification": "UNRESOLVED",
+      "classification": "INTENDED",
       "test": "TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller",
       "source": "wrapper.resumeSessionID",
-      "future_phase": 5
+      "future_phase": 5,
+      "resolved_in": 2
+    },
+    {
+      "id": "RESUME-005",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "TestInlineValueIsNotSubjectToTheLeadingDashGuard",
+      "source": "wrapper.resumableSession",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "HIST-001",

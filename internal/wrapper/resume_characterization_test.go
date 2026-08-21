@@ -15,82 +15,74 @@ import (
 // (or fail to agree) with each other on the same input.
 
 // ---------------------------------------------------------------------
-// RESUME-001 — the --resume=<id> asymmetry (Phase 0 finding)
+// RESUME-001 — every resume flag form behaves identically
 // ---------------------------------------------------------------------
 
-// relaunchFlags understands both `--resume <id>` and `--resume=<id>`.
-// isResumeArgv and shouldPreflightHardLimit scan for the exact tokens
-// only, so the `=` form is invisible to them.
+// No cux behavior may depend on which syntactic form the user typed.
 //
-// User-visible consequence of `cux --resume=abc123`:
-//   - no hard-limit preflight before launch (the account is not checked
-//     for exhaustion even though this is a resume), and
-//   - resumableSession loses its isResumeArgv fallback, so a relaunch
-//     after a failure with no completed turn does not resume.
+// This was a BUG until #9. `relaunchFlags` understood `--resume=<id>` but
+// `isResumeArgv`, `shouldPreflightHardLimit`, and `resumeSessionID`
+// matched the exact tokens only, so `cux --resume=abc123` silently
+// skipped the hard-limit preflight and lost the resumable-session
+// fallback.
 //
-// Pins CURRENT behavior. Phase 2 candidate. Do not fix here.
-func TestResumeEqualsFormIsInvisibleToIsResumeArgvAndPreflight_BUG(t *testing.T) {
-	spaceForm := []string{"--resume", "abc123"}
-	equalsForm := []string{"--resume=abc123"}
-
-	// relaunchFlags treats the two forms identically: both are stripped.
-	if got := relaunchFlags(spaceForm); len(got) != 0 {
-		t.Fatalf("relaunchFlags(space form) = %v, want empty", got)
-	}
-	if got := relaunchFlags(equalsForm); len(got) != 0 {
-		t.Fatalf("relaunchFlags(equals form) = %v, want empty", got)
-	}
-
-	// isResumeArgv does not.
-	if !isResumeArgv(spaceForm) {
-		t.Fatal("isResumeArgv(space form) = false; the premise of this test moved")
-	}
-	if isResumeArgv(equalsForm) {
-		t.Fatal("defect appears fixed: isResumeArgv now understands --resume=<id>. " +
-			"Update docs/behavior-inventory.md (RESUME-001) and this test together.")
+// Evolved from
+// `TestResumeEqualsFormIsInvisibleToIsResumeArgvAndPreflight_BUG`.
+func TestEveryResumeFlagFormIsTreatedIdentically(t *testing.T) {
+	forms := []struct {
+		name string
+		argv []string
+	}{
+		{"long separated", []string{"--resume", "abc123"}},
+		{"long inline", []string{"--resume=abc123"}},
+		{"short separated", []string{"-r", "abc123"}},
+		{"short inline", []string{"-r=abc123"}},
 	}
 
-	// shouldPreflightHardLimit inherits the same blind spot.
-	if !shouldPreflightHardLimit(spaceForm) {
-		t.Fatal("shouldPreflightHardLimit(space form) = false; the premise moved")
-	}
-	if shouldPreflightHardLimit(equalsForm) {
-		t.Fatal("defect appears fixed: preflight now understands --resume=<id>. " +
-			"Update docs/behavior-inventory.md (RESUME-001) and this test together.")
-	}
-
-	// resumeSessionID likewise reads only the space form.
-	if got := resumeSessionID(spaceForm); got != "abc123" {
-		t.Fatalf("resumeSessionID(space form) = %q, want abc123", got)
-	}
-	if got := resumeSessionID(equalsForm); got != "" {
-		t.Fatalf("resumeSessionID(equals form) = %q, want \"\" (current behavior)", got)
+	for _, f := range forms {
+		t.Run(f.name, func(t *testing.T) {
+			if !isResumeArgv(f.argv) {
+				t.Errorf("isResumeArgv(%v) = false", f.argv)
+			}
+			if !shouldPreflightHardLimit(f.argv) {
+				t.Errorf("shouldPreflightHardLimit(%v) = false", f.argv)
+			}
+			if got := resumeSessionID(f.argv); got != "abc123" {
+				t.Errorf("resumeSessionID(%v) = %q, want abc123", f.argv, got)
+			}
+			if got := relaunchFlags(f.argv); len(got) != 0 {
+				t.Errorf("relaunchFlags(%v) = %v, want empty", f.argv, got)
+			}
+			// With no known session id and no completed turn, the resume
+			// argv itself is the evidence a transcript exists.
+			if sid, ok := resumableSession("", f.argv, true, false); !ok || sid != "abc123" {
+				t.Errorf("resumableSession(%v) = (%q,%v), want (abc123,true)", f.argv, sid, ok)
+			}
+		})
 	}
 }
 
-// RESUME-002: the downstream effect of RESUME-001 on resumableSession.
-//
-// With a known session id, both forms resume. With NO session id and no
-// completed turn, only the space form resumes — the equals form falls
-// through to a fresh launch.
-func TestResumableSessionInheritsTheEqualsFormBlindSpot(t *testing.T) {
-	const sid = "sess-known"
-
-	// A known session id resumes regardless of argv form.
-	if got, ok := resumableSession(sid, []string{"--resume=abc"}, true, true); !ok || got != sid {
-		t.Fatalf("with a known sid, equals form = (%q,%v), want (%q,true)", got, ok, sid)
+// RESUME-002: a non-resume argv is not mistaken for one, in any helper.
+func TestNonResumeArgvIsNotTreatedAsResume(t *testing.T) {
+	notResume := [][]string{
+		{"--model", "sonnet"},
+		{"--resumed"},          // prefix of the flag, not the flag
+		{"--resume-session"},   // ditto
+		{"-rf"},                // not -r
+		{"--verbose", "hello"}, // ordinary
+		{},
 	}
 
-	// No session id, no completed turn: the space form still resumes via
-	// the isResumeArgv fallback, because a resume argv implies a
-	// transcript already exists.
-	if got, ok := resumableSession("", []string{"--resume", "abc"}, true, false); !ok || got != "abc" {
-		t.Fatalf("space form fallback = (%q,%v), want (\"abc\",true)", got, ok)
-	}
-
-	// The equals form does not.
-	if got, ok := resumableSession("", []string{"--resume=abc"}, true, false); ok {
-		t.Fatalf("equals form fallback = (%q,%v), want no resume (current behavior)", got, ok)
+	for _, argv := range notResume {
+		if isResumeArgv(argv) {
+			t.Errorf("isResumeArgv(%v) = true", argv)
+		}
+		if shouldPreflightHardLimit(argv) {
+			t.Errorf("shouldPreflightHardLimit(%v) = true", argv)
+		}
+		if got := resumeSessionID(argv); got != "" {
+			t.Errorf("resumeSessionID(%v) = %q, want empty", argv, got)
+		}
 	}
 }
 
@@ -136,6 +128,20 @@ func TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller(t *testing.T) {
 	// behavior is safe: no resume is attempted.
 	if sid, ok := resumableSession("", argv, true, false); ok {
 		t.Fatalf("a bare resume with no discoverable id resumed with %q", sid)
+	}
+}
+
+// RESUME-005: the leading-dash guard applies only to a SEPARATED value,
+// which is ambiguous between "an id" and "the next flag". An inline value
+// is unambiguous by construction, so `--resume=-weird-id` is an id.
+func TestInlineValueIsNotSubjectToTheLeadingDashGuard(t *testing.T) {
+	// Separated: "-x" is the next flag, not an id.
+	if sid, ok := resumableSession("", []string{"--resume", "-x"}, true, false); ok {
+		t.Errorf("separated form accepted a flag as an id: %q", sid)
+	}
+	// Inline: the user said explicitly that this is the value.
+	if sid, ok := resumableSession("", []string{"--resume=-x"}, true, false); !ok || sid != "-x" {
+		t.Errorf("inline form = (%q,%v), want (-x,true)", sid, ok)
 	}
 }
 

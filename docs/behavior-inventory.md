@@ -89,10 +89,11 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | SWITCH-006 | switcher | An empty pool is `ErrEmptyState`, distinct from a missing account | INTENDED | `switcher.SwitchTo` | `TestSwitchToEmptyPoolIsEmptyState` | 3 | |
 | SWITCH-007 | switcher | A successful switch re-captures the **outgoing** account's live blob into its backup | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefreshesTheOutgoingAccountBackup` | 3 | Stops a rotated token being lost |
 | SWITCH-008 | switcher | A switch round trip is stable; both slots keep usable backups | INTENDED | `switcher.SwitchTo` | `TestSwitchToRoundTripIsStable` | 3 | |
-| RESUME-001 | wrapper | `--resume=<id>` is understood by `relaunchFlags` but **invisible** to `isResumeArgv`, `shouldPreflightHardLimit`, and `resumeSessionID` | BUG | `wrapper.isResumeArgv` | `TestResumeEqualsFormIsInvisibleToIsResumeArgvAndPreflight_BUG` | 2 | Phase 0 finding. `cux --resume=abc` gets no hard-limit preflight and loses the resumable-session fallback. |
-| RESUME-002 | wrapper | Downstream effect: with no session id and no completed turn, the space form resumes and the equals form does not | BUG | `wrapper.resumableSession` | `TestResumableSessionInheritsTheEqualsFormBlindSpot` | 2 | Consequence of RESUME-001 |
+| RESUME-001 | wrapper | Every resume flag form — `--resume X`, `--resume=X`, `-r X`, `-r=X` — behaves identically in every helper | INTENDED | `wrapper.resumeFlag` | `TestEveryResumeFlagFormIsTreatedIdentically` | 2 | Fixed in #9. Was a BUG: `relaunchFlags` understood the inline form but `isResumeArgv`, `shouldPreflightHardLimit`, and `resumeSessionID` matched exact tokens only, so `cux --resume=abc` silently skipped the hard-limit preflight and lost the resumable-session fallback. |
+| RESUME-002 | wrapper | An argv that is not a resume flag is never mistaken for one — including near-misses like `--resumed` and `-rf` | INTENDED | `wrapper.resumeFlag` | `TestNonResumeArgvIsNotTreatedAsResume` | 2 | Fixed in #9. Replaces the old row, which recorded the equals-form blind spot as a consequence of RESUME-001. |
 | RESUME-003 | wrapper | `auto_resume=false` short-circuits every resume path | INTENDED | `wrapper.resumableSession` | `TestResumableSessionRespectsAutoResumeDisabled` | 5 | |
-| RESUME-004 | wrapper | A bare `--resume` is never re-emitted — but `resumeSessionID` is **unguarded**; the `-` check lives in its caller | UNRESOLVED | `wrapper.resumeSessionID` | `TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller` | 5 | Composed behavior is safe; a refactor calling the helper directly inherits the hazard |
+| RESUME-004 | wrapper | A bare `--resume` is never re-emitted; `resumeSessionID` stays **deliberately unguarded** and the `-` check lives in its caller | INTENDED | `wrapper.resumeSessionID` | `TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller` | 5 | Was UNRESOLVED; resolved in #9 as deliberate. A guard in the helper would make the two forms differ, since an inline `--resume=-x` is unambiguously a value. Composed behavior is safe. |
+| RESUME-005 | wrapper | The leading-dash guard applies only to a **separated** value; an inline `--resume=-x` is accepted as an id | INTENDED | `wrapper.resumableSession` | `TestInlineValueIsNotSubjectToTheLeadingDashGuard` | 2 | Added in #9. A separated value is ambiguous between "an id" and "the next flag"; an inline one is not. |
 | HIST-001 | wrapper | Swap history reads the usage cache by **email**, so an org seat records zero usage | BUG | `wrapper.Run` (history append) | `TestSwapHistoryEmailLookupMissesOrgSeats_BUG` | 2 | Phase 0 defect **B**. Mechanism pinned at the helper level; the call site itself is untestable without a seam (see below). |
 | HIST-002 | wrapper | For a legacy seat whose `CacheKey()` falls back to email, both lookups agree | INTENDED | `store.Account.CacheKey` | `TestSwapHistoryEmailLookupIsCorrectForLegacySeats` | 2 | Why HIST-001 went unnoticed in single-org pools |
 | USAGE-001 | usage | Threshold comparison is `>=`; a reading exactly on the threshold fires | INTENDED | `usage.IsOverThreshold` | `TestThresholdComparisonIsInclusive` | 4 | |
@@ -113,12 +114,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 57 |
+| INTENDED | 61 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 6 |
+| BUG | 4 |
 | DEAD-CODE | 2 |
-| UNRESOLVED | 5 |
-| **Total** | **71** |
+| UNRESOLVED | 4 |
+| **Total** | **72** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

@@ -922,12 +922,7 @@ func evaluateThresholdSwap(cfg *config.Config, manualTarget string) *pending {
 }
 
 func shouldPreflightHardLimit(argv []string) bool {
-	for _, arg := range argv {
-		if arg == "--resume" || arg == "-r" {
-			return true
-		}
-	}
-	return false
+	return isResumeArgv(argv)
 }
 
 func evaluatePrelaunchHardLimitSwap(cfg *config.Config) (*pending, string) {
@@ -1699,7 +1694,10 @@ func resumableSession(sessionID string, argv []string, autoResume, hadTurns bool
 	}
 	sid := sessionID
 	if sid == "" {
-		if v := resumeSessionID(argv); v != "" && !strings.HasPrefix(v, "-") {
+		// A separated value that looks like a flag is the bare-`--resume`
+		// case and must not be mistaken for an id. An inline value is
+		// unambiguous, so it is accepted as written.
+		if v, inline := resumeSessionIDForm(argv); v != "" && (inline || !strings.HasPrefix(v, "-")) {
 			sid = v
 		}
 	}
@@ -1712,22 +1710,65 @@ func resumableSession(sessionID string, argv []string, autoResume, hadTurns bool
 	return "", false
 }
 
+// resumeFlag classifies a single argv token as a resume flag, returning
+// any inline value.
+//
+// Claude Code accepts both the separated and inline forms of every flag,
+// so cux must too. relaunchFlags already handled `--resume=<id>`; the
+// other helpers matched the exact tokens only, which meant
+// `cux --resume=abc` silently skipped the hard-limit preflight and lost
+// the resumable-session fallback. No cux behavior may depend on which
+// syntactic form the user chose.
+func resumeFlag(arg string) (value string, inline, isResume bool) {
+	for _, name := range []string{"--resume", "-r"} {
+		if arg == name {
+			return "", false, true
+		}
+		if v, ok := strings.CutPrefix(arg, name+"="); ok {
+			return v, true, true
+		}
+	}
+	return "", false, false
+}
+
 func isResumeArgv(argv []string) bool {
 	for _, arg := range argv {
-		if arg == "--resume" || arg == "-r" {
+		if _, _, ok := resumeFlag(arg); ok {
 			return true
 		}
 	}
 	return false
 }
 
+// resumeSessionID returns the session id named by a resume flag, in
+// either form.
+//
+// Deliberately unguarded: `--resume --verbose` yields "--verbose". The
+// caller decides whether a token that looks like a flag is acceptable —
+// see resumableSession, which rejects a leading "-". Kept that way so the
+// two forms behave identically; a guard here would silently differ from
+// the inline form, where `--resume=-x` is unambiguously a value.
 func resumeSessionID(argv []string) string {
+	v, _ := resumeSessionIDForm(argv)
+	return v
+}
+
+// resumeSessionIDForm is resumeSessionID plus whether the value came from
+// the inline (`--resume=<id>`) form.
+func resumeSessionIDForm(argv []string) (value string, inline bool) {
 	for i, arg := range argv {
-		if (arg == "--resume" || arg == "-r") && i+1 < len(argv) {
-			return argv[i+1]
+		v, inline, ok := resumeFlag(arg)
+		if !ok {
+			continue
+		}
+		if inline {
+			return v, true
+		}
+		if i+1 < len(argv) {
+			return argv[i+1], false
 		}
 	}
-	return ""
+	return "", false
 }
 
 func transcriptPath(cwd, sessionID string) string {
