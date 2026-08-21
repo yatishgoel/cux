@@ -1,6 +1,6 @@
 //go:build !windows
 
-package wrapper
+package proc
 
 import (
 	"fmt"
@@ -10,11 +10,11 @@ import (
 	"github.com/inulute/cux/internal/ptyhost"
 )
 
-// startChild launches claude. With an attach host it runs on a fresh PTY
+// Start launches claude. With an attach host it runs on a fresh PTY
 // slave (dup per launch — see ptyhost.TTYDup) as its controlling
 // terminal; otherwise it inherits the wrapper's stdio.
-func startChild(claudeBin string, argv, env []string, host *ptyhost.Host) (child, error) {
-	cmd := exec.Command(claudeBin, argv...)
+func Start(bin string, argv, env []string, host *ptyhost.Host) (Child, error) {
+	cmd := exec.Command(bin, argv...)
 	if host != nil {
 		tty, err := host.TTYDup()
 		if err != nil {

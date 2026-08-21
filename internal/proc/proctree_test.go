@@ -1,6 +1,6 @@
 //go:build !windows
 
-package wrapper
+package proc
 
 import (
 	"io"
@@ -36,8 +36,8 @@ func TestCollectDescendants(t *testing.T) {
 }
 
 // TestReapStraysKillsOrphanedGrandchildren reproduces issue #3's shape:
-// a wrapper script whose children outlive it. The direct child dies
-// without forwarding anything; reapStrays must clean up the orphans.
+// a wrapper script whose children outlive it. The direct Child dies
+// without forwarding anything; ReapStrays must clean up the orphans.
 func TestReapStraysKillsOrphanedGrandchildren(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("ps-based reaping is a no-op on windows")
@@ -56,7 +56,7 @@ func TestReapStraysKillsOrphanedGrandchildren(t *testing.T) {
 	// Let the shell fork its children, then snapshot the tree.
 	var strays []int
 	for i := 0; i < 50; i++ {
-		strays = descendantPIDs(cmd.Process.Pid)
+		strays = Descendants(cmd.Process.Pid)
 		if len(strays) >= 2 {
 			break
 		}
@@ -66,19 +66,19 @@ func TestReapStraysKillsOrphanedGrandchildren(t *testing.T) {
 		t.Fatalf("expected at least 2 descendants, got %v", strays)
 	}
 
-	// Kill the direct child the hard way — nothing is forwarded, the
+	// Kill the direct Child the hard way — nothing is forwarded, the
 	// sleeps become orphans still holding their file descriptors.
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = cmd.Process.Wait()
 
-	reapStrays(strays, io.Discard)
+	ReapStrays(strays, io.Discard)
 
 	for _, pid := range strays {
 		if processAlive(pid) {
 			_ = syscall.Kill(pid, syscall.SIGKILL) // don't leak on failure
-			t.Errorf("pid %d survived reapStrays", pid)
+			t.Errorf("pid %d survived ReapStrays", pid)
 		}
 	}
 }

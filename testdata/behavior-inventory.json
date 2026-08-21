@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 211,
+    "INTENDED": 213,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1798,6 +1798,22 @@
       "classification": "INTENDED",
       "test": "TestAdapterPackagesNeverImportOrchestrators",
       "source": "internal/providers",
+      "future_phase": 5
+    },
+    {
+      "id": "PROC-001",
+      "area": "proc",
+      "classification": "INTENDED",
+      "test": "TestReapStraysKillsOrphanedGrandchildren",
+      "source": "proc.Start",
+      "future_phase": 5
+    },
+    {
+      "id": "PROC-002",
+      "area": "proc",
+      "classification": "INTENDED",
+      "test": "TestProcessAliveDead",
+      "source": "proc.Start",
       "future_phase": 5
     }
   ]

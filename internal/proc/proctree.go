@@ -1,4 +1,4 @@
-package wrapper
+package proc
 
 import (
 	"bufio"
@@ -17,11 +17,11 @@ import (
 //
 // claudeBin is not always the claude binary itself: users wrap it in
 // scripts that chain other tools (cux → headroom → claude, issue #3).
-// gracefulExit signals only the direct child, and a dying shell does
+// gracefulExit signals only the direct Child, and a dying shell does
 // not forward signals to its children — so the grandchildren survive
 // the swap, stay attached to the terminal, and fight the relaunched
 // claude for stdin: keystrokes split between the two, characters
-// appear and vanish. The fix is to snapshot the child's descendants
+// appear and vanish. The fix is to snapshot the Child's descendants
 // before signalling and reap whatever is still alive after it exits.
 
 const (
@@ -29,11 +29,11 @@ const (
 	strayScanDelay = 500 * time.Millisecond
 )
 
-// descendantPIDs returns every live descendant of pid by walking the
+// Descendants returns every live descendant of pid by walking the
 // ps table. Best-effort: returns nil on any error (including
 // platforms without ps, like Windows) — the caller then simply keeps
-// today's direct-child-only behavior.
-func descendantPIDs(pid int) []int {
+// today's direct-Child-only behavior.
+func Descendants(pid int) []int {
 	out, err := exec.Command("ps", "-axo", "pid=,ppid=").Output()
 	if err != nil {
 		return nil
@@ -85,11 +85,11 @@ func processAlive(pid int) bool {
 	return p.Signal(syscall.Signal(0)) == nil
 }
 
-// reapStrays terminates any of the snapshotted descendants that
-// outlived the direct child: SIGTERM first, a short grace period,
+// ReapStrays terminates any of the snapshotted descendants that
+// outlived the direct Child: SIGTERM first, a short grace period,
 // then SIGKILL for whatever remains. Processes that already exited
 // (the common case — claude cleans up after itself) are untouched.
-func reapStrays(pids []int, w io.Writer) {
+func ReapStrays(pids []int, w io.Writer) {
 	if len(pids) == 0 {
 		return
 	}
@@ -105,7 +105,7 @@ func reapStrays(pids []int, w io.Writer) {
 	if len(strays) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "cux: reaping %d stray child process(es) left behind by the previous claude\n", len(strays))
+	fmt.Fprintf(w, "cux: reaping %d stray Child process(es) left behind by the previous claude\n", len(strays))
 	for _, pid := range strays {
 		if p, err := os.FindProcess(pid); err == nil {
 			_ = p.Signal(syscall.SIGTERM)
