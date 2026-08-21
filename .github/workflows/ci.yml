@@ -1,0 +1,113 @@
+# Test CI. The repo previously had none: release.yml is tag-triggered and
+# only builds, so nothing ran the test suite on a change (#21).
+#
+# Deliberately secret-free — it never publishes, signs, or touches a
+# release — so it is safe to run on pull requests.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: gofmt
+        # gofmt -l exits 0 even when it lists files, so check the output.
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt reported unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -count=1
+
+      - name: Test (race)
+        # The concurrency work in #14, #33 and #35 is only meaningfully
+        # covered under -race; these are the packages that serialise
+        # file-backed read-modify-write cycles.
+        run: go test -race ./internal/store/... ./internal/history/... ./internal/switcher/... ./internal/wrapper/...
+
+  cross-build:
+    name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: windows, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: linux, goarch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+      # Windows has no test runner here, but it has platform-specific
+      # source (attach_windows.go, atomicfile/sharing_windows.go) that
+      # only a cross-build compiles at all.
+      - run: go build ./...
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+
+  npm:
+    name: npm postinstall gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # No dependencies, so no install step — node --test is built in.
+      - name: Test
+        run: npm test
+
+      # The postinstall imports ./checksum.js at install time on a user's
+      # machine. If it is ever dropped from package.json "files", the
+      # published package breaks with a module-not-found that no test
+      # here would otherwise catch.
+      - name: Packaged files include the checksum module
+        run: |
+          npm pack --dry-run --json > /tmp/pack.json
+          node -e '
+            const p = require("/tmp/pack.json")[0];
+            const files = p.files.map(f => f.path);
+            for (const need of ["install.js", "checksum.js", "bin/cux.js"]) {
+              if (!files.includes(need)) {
+                console.error(`::error::${need} is missing from the published tarball`);
+                process.exit(1);
+              }
+            }
+            console.log("tarball contains:", files.join(", "));
+          '
