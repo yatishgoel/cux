@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,7 +37,6 @@ import (
 	"github.com/inulute/cux/internal/history"
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/proc"
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/ptyhost"
 	"github.com/inulute/cux/internal/registry"
@@ -53,10 +51,8 @@ import (
 const (
 	envWrapped    = "CUX_WRAPPED"
 	envWrapperPID = "CUX_WRAPPER_PID"
-	envClaudeBin  = "CUX_CLAUDE_BIN"
 
 	pollInterval           = 100 * time.Millisecond
-	gracefulExitWait       = 5 * time.Second
 	transcriptWaitTimeout  = 2 * time.Second
 	transcriptStableWindow = 200 * time.Millisecond
 	transcriptPollInterval = 50 * time.Millisecond
@@ -91,18 +87,28 @@ type pending struct {
 	fromKey        string             // cache key of the seat live when the swap was decided; lets a rate-limit swap tell "another session already moved us" from "still on the exhausted seat"
 }
 
-// Run executes the wrapper loop. argv is the args passed to `claude`
-// on the first launch (anything after `cux`); subsequent launches are
+// Run executes the wrapper loop. argv is the args passed to the agent on
+// the first launch (anything after `cux`); subsequent launches are
 // `--resume <session_id>` until a clean exit.
 //
-// claudeBin is the absolute path to the real `claude` binary.
-func Run(pctx provider.Context, claudeBin string, argv []string, w io.Writer) (int, error) {
+// rt starts each attempt. It is constructed by the caller rather than
+// resolved here, because choosing a runtime means choosing a provider,
+// and that dispatch belongs at the one boundary allowed to know both the
+// supervisor and the adapters. The supervisor is handed one and never
+// asks which it is.
+func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, error) {
 	// The provider arrives from the one boundary that establishes it and
 	// is validated again here rather than trusted. A zero Context is what
 	// a struct literal produces, and a supervisor that ran anyway would
 	// be running for nobody.
 	if err := pctx.Valid(); err != nil {
 		return 1, err
+	}
+	// A nil runtime is a dispatch that fell through — the shape a
+	// fail-open default would produce. Refusing here means the failure
+	// is a message rather than a panic partway into a launch.
+	if rt == nil {
+		return 1, fmt.Errorf("wrapper: no runtime for provider %q", pctx.Provider)
 	}
 
 	cfg, _ := config.Load() // garbage-config doesn't fail the wrapper; we just use defaults
@@ -231,7 +237,7 @@ func Run(pctx provider.Context, claudeBin string, argv []string, w io.Writer) (i
 				e.Detail = ""
 			})
 		}
-		exitCode, sessionID, hadTurns, p, err := launch(pctx, claudeBin, currentArgv, pid, &cfg, lastManualTarget, host, w)
+		exitCode, sessionID, hadTurns, p, err := launch(rt, currentArgv, pid, &cfg, lastManualTarget, host, w)
 		if err != nil {
 			return exitCode, err
 		}
@@ -558,36 +564,30 @@ func setManualSwitchState(email string) {
 	})
 }
 
-// launch runs claude once, polling for signals until the child exits.
-// Returns the child's exit code, the session_id we observed (if any),
+// launch runs one attempt of the agent, polling for signals until it
+// finishes. Returns the exit code, the session_id we observed (if any),
 // whether at least one turn completed (Stop signal fired), and a non-nil
 // pending struct if the wrapper has decided to swap.
-// launch runs one attempt of the child and returns when it has finished.
 //
-// pctx is threaded through unused for now. That is deliberate: this
-// function and step are the two the runtime seam replaces, and giving
-// them the provider in the slice that introduces it makes that change a
-// body edit rather than a signature change across every call site and
-// test at the moment the seam actually lands.
-func launch(pctx provider.Context, claudeBin string, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
+// Everything provider-specific about starting and stopping the attempt
+// is behind rt: which binary, how to read an exit status out of it, and
+// what "ask it to stop" means. What stays here is cux's own — the
+// CUX_WRAPPED / CUX_WRAPPER_PID contract that cux's hooks and /switch
+// read, and every decision the poll loop makes.
+func launch(rt Runtime, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
 	env := append(os.Environ(),
 		envWrapped+"=1",
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),
 	)
-	// proc.Start is platform-specific: Unix runs the child on a PTY slave
-	// (proc/start_other.go), Windows on a ConPTY (proc/start_windows.go). The
-	// swap/poll/wait logic below drives it through the proc.Child interface.
-	ch, err := proc.Start(claudeBin, argv, env, host)
+	sess, err := rt.Start(argv, env, host)
 	if err != nil {
-		return 1, "", false, nil, fmt.Errorf("wrapper: start claude: %w", err)
+		return 1, "", false, nil, fmt.Errorf("wrapper: %w", err)
 	}
-	// Tell the host which process to nudge with SIGWINCH on resize: the
-	// child runs without a controlling terminal, so a PTY size change does
-	// not raise SIGWINCH on its own. Refreshed on every (re)launch.
-	if host != nil {
-		host.SetChildPID(ch.Pid())
-		defer host.SetChildPID(0)
-	}
+	// Released after the attempt has finished, in the same place the
+	// host's resize target used to be cleared — the loop below can still
+	// be running when Wait returns, and clearing earlier would change
+	// which process a concurrent resize nudges.
+	defer sess.Close()
 
 	var (
 		mu        sync.Mutex
@@ -611,23 +611,17 @@ func launch(pctx provider.Context, claudeBin string, argv []string, wrapperPID i
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				step(wrapperPID, cfg, manualTarget, &mu, &sessionID, &swap, &stopRequested, &hadTurns, act, ch, w)
+				step(wrapperPID, cfg, manualTarget, &mu, &sessionID, &swap, &stopRequested, &hadTurns, act, sess, w)
 			}
 		}
 	}()
 
-	waitErr := ch.Wait()
+	exitCode, waitErr := sess.Wait()
 	cancel()
 	<-pollDone
 
-	exitCode := 0
 	if waitErr != nil {
-		var ee *exec.ExitError
-		if errors.As(waitErr, &ee) {
-			exitCode = ee.ExitCode()
-		} else {
-			return 1, sessionID, hadTurns.Load(), nil, waitErr
-		}
+		return exitCode, sessionID, hadTurns.Load(), nil, waitErr
 	}
 
 	// Read state under the mutex, then drop it before doing any
@@ -661,7 +655,7 @@ func step(
 	stopRequested *atomic.Bool,
 	hadTurns *atomic.Bool,
 	act *activity,
-	ch proc.Child,
+	sess Session,
 	w io.Writer,
 ) {
 	// 1. Capture session-started if we haven't yet.
@@ -696,7 +690,7 @@ func step(
 			hasSwap = *swap != nil
 			mu.Unlock()
 			if hasSwap && stopRequested.CompareAndSwap(false, true) {
-				go gracefulExit(ch, w)
+				go sess.Stop(w)
 				return
 			}
 		} else {
@@ -723,7 +717,7 @@ func step(
 			hasSwap = *swap != nil
 			mu.Unlock()
 			if hasSwap && stopRequested.CompareAndSwap(false, true) {
-				go gracefulExit(ch, w)
+				go sess.Stop(w)
 				return
 			}
 		}
@@ -753,7 +747,7 @@ func step(
 		hasSwap = *swap != nil
 		mu.Unlock()
 		if hasSwap && stopRequested.CompareAndSwap(false, true) {
-			go gracefulExit(ch, w)
+			go sess.Stop(w)
 			return
 		}
 	}
@@ -815,7 +809,7 @@ func step(
 		hasSwap := *swap != nil
 		mu.Unlock()
 		if hasSwap && stopRequested.CompareAndSwap(false, true) {
-			go gracefulExit(ch, w)
+			go sess.Stop(w)
 			return
 		}
 	}
@@ -849,7 +843,7 @@ func step(
 		mu.Unlock()
 		if hasSwap && stopRequested.CompareAndSwap(false, true) {
 			fmt.Fprintf(w, "\ncux: idle on an account over threshold — migrating now rather than when you come back\n")
-			go gracefulExit(ch, w)
+			go sess.Stop(w)
 			return
 		}
 	}
@@ -1609,50 +1603,6 @@ func shortDuration(d time.Duration) string {
 		return fmt.Sprintf("%dh %02dm", h, m)
 	}
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
-}
-
-// gracefulExit asks the child to shut down. We send the OS-appropriate
-// "interrupt" signal first (matches what Ctrl-C would do), wait briefly
-// for claude to flush and exit on its own, then escalate to a hard
-// terminate if it's still alive.
-//
-// Threshold swaps wait for a Stop signal before calling this, so the
-// transcript is usually flushed. Rate-limit and manual /switch paths
-// may interrupt mid-turn; Run waits for the transcript file to settle
-// before relaunching with --resume.
-func gracefulExit(ch proc.Child, w io.Writer) {
-	pid := ch.Pid()
-	if pid == 0 {
-		return
-	}
-	// Snapshot the descendant tree before signalling: claudeBin may be
-	// a wrapper script chaining other tools (cux → headroom → claude,
-	// issue #3). The SIGINT below reaches only the direct child, and a
-	// dying shell does not forward it — grandchildren would survive,
-	// stay attached to the terminal, and fight the relaunched claude
-	// for stdin.
-	strays := proc.Descendants(pid)
-	_ = ch.Signal(os.Interrupt)
-
-	deadline := time.NewTimer(gracefulExitWait)
-	defer deadline.Stop()
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-
-	for {
-		select {
-		case <-deadline.C:
-			fmt.Fprintln(w, "cux: claude did not exit cleanly, terminating…")
-			_ = ch.Kill()
-			proc.ReapStrays(strays, w)
-			return
-		case <-tick.C:
-			if ch.Exited() {
-				proc.ReapStrays(strays, w)
-				return
-			}
-		}
-	}
 }
 
 // resolveTarget converts the wrapper's pending decision into the

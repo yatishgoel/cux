@@ -79,6 +79,14 @@ func yieldsClaude(e ast.Expr) bool {
 // broadened it needed three substring exemptions, two of which admitted
 // genuine fallbacks (`return "claude"`, and log-an-error-then-fall-back).
 //
+// A switch with no default has the same fallback in a different place:
+// control simply continues past it, and whatever the function returns
+// next is the fallback. Both shapes are checked. That gap was found by
+// sabotage, not by reading — deleting the error return after
+// runtimeFor's switch and constructing Claude instead compiles, is
+// caught by the behavioral tests, and the default-arm-only version of
+// this guard reported nothing.
+//
 // It does NOT catch a fallback behind an indirection: `default: return
 // defaultVerifier()` where defaultVerifier happens to be Claude's names
 // nothing claude-ish. No source-level check can, and pretending
@@ -89,27 +97,28 @@ func TestNoProviderDispatchFallsBackToClaude(t *testing.T) {
 	var offenders []string
 
 	forEachGoFile(t, func(rel string, file *ast.File, fset *token.FileSet) {
-		ast.Inspect(file, func(n ast.Node) bool {
-			var body []ast.Stmt
-			switch sw := n.(type) {
-			case *ast.SwitchStmt:
-				body = defaultClause(sw.Body)
-			case *ast.TypeSwitchStmt:
-				body = defaultClause(sw.Body)
-			default:
-				return true
-			}
-			for _, stmt := range body {
+		report := func(where string, stmts []ast.Stmt) {
+			for _, stmt := range stmts {
 				ret, ok := stmt.(*ast.ReturnStmt)
 				if !ok {
 					continue
 				}
 				for _, r := range ret.Results {
 					if yieldsClaude(r) {
-						offenders = append(offenders,
-							rel+":"+posLine(fset, r)+" default arm yields Claude")
+						offenders = append(offenders, rel+":"+posLine(fset, r)+" "+where)
 					}
 				}
+			}
+		}
+
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch sw := n.(type) {
+			case *ast.SwitchStmt:
+				report("default arm yields Claude", defaultClause(sw.Body))
+			case *ast.TypeSwitchStmt:
+				report("default arm yields Claude", defaultClause(sw.Body))
+			case *ast.FuncDecl:
+				report("dispatch falls through to Claude", fallthroughAfterProviderSwitch(sw))
 			}
 			return true
 		})
@@ -119,6 +128,48 @@ func TestNoProviderDispatchFallsBackToClaude(t *testing.T) {
 		t.Fatalf("a provider dispatch defaults to Claude — an unregistered provider must be an error, never a fallback:\n  %s",
 			strings.Join(offenders, "\n  "))
 	}
+}
+
+// fallthroughAfterProviderSwitch returns the statements a provider
+// switch falls through into.
+//
+// A switch on a provider that has no default arm does not stop dispatch
+// happening — it moves it. Whatever the function does after the switch
+// is what an unrecognised provider gets, and if that yields Claude then
+// the dispatch fails open just as surely as a default arm would.
+//
+// Only switches with no default are considered: one that has a default
+// never falls through, and its arm is already checked.
+func fallthroughAfterProviderSwitch(fn *ast.FuncDecl) []ast.Stmt {
+	if fn.Body == nil {
+		return nil
+	}
+	for i, stmt := range fn.Body.List {
+		sw, ok := stmt.(*ast.SwitchStmt)
+		if !ok || !switchesOnProvider(sw) || defaultClause(sw.Body) != nil {
+			continue
+		}
+		return fn.Body.List[i+1:]
+	}
+	return nil
+}
+
+// switchesOnProvider reports whether the switch tag looks like a
+// provider being dispatched on — x.Provider, providerID, pctx.Provider.
+// Narrow on purpose: this test's whole value is that it does not produce
+// false positives, and a switch on something unrelated whose trailing
+// return happens to name claude is not a dispatch.
+func switchesOnProvider(sw *ast.SwitchStmt) bool {
+	name := ""
+	switch tag := sw.Tag.(type) {
+	case *ast.Ident:
+		name = tag.Name
+	case *ast.SelectorExpr:
+		name = tag.Sel.Name
+	default:
+		return false
+	}
+	return strings.Contains(strings.ToLower(name), "provider")
 }
 
 // ARCH-002: the neutral vocabulary package imports nothing internal.

@@ -1585,18 +1585,16 @@ func runWrapper(argv []string) {
 		fail(err)
 	}
 
-	bin := os.Getenv("CUX_CLAUDE_BIN")
-	if bin == "" {
-		resolved, err := exec.LookPath("claude")
-		if err != nil {
-			fail(fmt.Errorf("`claude` not found on PATH — install Claude Code first, or set CUX_CLAUDE_BIN"))
-		}
-		bin = resolved
+	// Resolving the runtime is what turns a provider into something
+	// launchable, and it is the only place a provider can be refused
+	// before anything runs. Both failures it can report — no binary, and
+	// cux pointed at itself — were raised here before the adapter
+	// existed and are reported identically.
+	rt, err := runtimeFor(pctx, os.Args[0])
+	if err != nil {
+		fail(err)
 	}
-	if bin == os.Args[0] || strings.HasSuffix(bin, "/cux") {
-		fail(fmt.Errorf("refusing to launch cux as the claude binary (loop)"))
-	}
-	exitCode, err := wrapper.Run(pctx, bin, argv, os.Stderr)
+	exitCode, err := wrapper.Run(pctx, rt, argv, os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cux:", err)
 	}
