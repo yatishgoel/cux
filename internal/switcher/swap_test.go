@@ -119,7 +119,7 @@ func TestSwapDoesNotReportAppliedWhenRuntimeStillUsesOldAccount(t *testing.T) {
 	activeBefore := before.ActiveSlot
 
 	verifier := &nonAdoptingVerifier{stillUsing: "alice@example.com"}
-	res, err := switchToWith("2", verifier)
+	res, err := switchToWith("2", fixedVerifier(verifier))
 
 	if verifier.calls != 1 {
 		t.Fatalf("verifier called %d times, want exactly 1", verifier.calls)
@@ -163,7 +163,7 @@ func TestSwapReportsNeedsRestartWithoutClaimingApplied(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	res, err := switchToWith("2", restartingVerifier{})
+	res, err := switchToWith("2", fixedVerifier(restartingVerifier{}))
 
 	if res.Applied() {
 		t.Fatal("a needs-restart result reported Applied")
@@ -196,7 +196,7 @@ func TestSwapDistinguishesVerifierFailureFromWrongAccount(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	res, err := switchToWith("2", brokenVerifier{})
+	res, err := switchToWith("2", fixedVerifier(brokenVerifier{}))
 
 	if res.Applied() {
 		t.Fatal("a switch whose verification could not run reported Applied")
@@ -217,7 +217,7 @@ func TestSwapAppliedThroughTheClaudeVerifier(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	res, err := switchToWith("2", ClaudeVerifier())
+	res, err := switchToWith("2", fixedVerifier(ClaudeVerifier()))
 	if err != nil {
 		t.Fatalf("SwitchTo returned %v", err)
 	}
@@ -279,7 +279,7 @@ func TestForgetfulVerifierIsRefusedNotCommitted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := switchToWith("2", forgetfulVerifier{})
+	res, err := switchToWith("2", fixedVerifier(forgetfulVerifier{}))
 	if err == nil {
 		t.Fatal("a verifier returning the zero result was treated as success")
 	}
@@ -307,7 +307,7 @@ func TestVerifierClaimingAppliedWithNoEvidenceIsRefused(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	res, err := switchToWith("2", alwaysAppliesVerifier{})
+	res, err := switchToWith("2", fixedVerifier(alwaysAppliesVerifier{}))
 	if err == nil {
 		t.Fatal("a verifier claiming Applied with VerifyUnverified was accepted")
 	}
@@ -328,7 +328,7 @@ func TestVerifierVouchingDespiteMechanismFailureIsRefused(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	res, err := switchToWith("2", vouchingButBrokenVerifier{})
+	res, err := switchToWith("2", fixedVerifier(vouchingButBrokenVerifier{}))
 	if err == nil {
 		t.Fatal("a verifier that vouched while erroring was accepted")
 	}
@@ -392,7 +392,7 @@ func TestSwapUnknownTargetFailsBeforeWriting(t *testing.T) {
 	seedPool(t)
 
 	before := liveEmail(t)
-	res, err := switchToWith("99", &nonAdoptingVerifier{})
+	res, err := switchToWith("99", fixedVerifier(&nonAdoptingVerifier{}))
 
 	if !errors.Is(err, store.ErrAccountMissing) {
 		t.Fatalf("error = %v, want ErrAccountMissing", err)
@@ -421,7 +421,7 @@ func TestSwapTokenlessTargetNeverReachesTheVerifier(t *testing.T) {
 	}
 
 	verifier := &nonAdoptingVerifier{}
-	res, err := switchToWith("2", verifier)
+	res, err := switchToWith("2", fixedVerifier(verifier))
 
 	if err == nil {
 		t.Fatal("a tokenless target was accepted")
@@ -476,7 +476,7 @@ func TestSwapResultCarriesAccountsOnFailure(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	res, err := switchToWith("2", &nonAdoptingVerifier{stillUsing: "alice@example.com"})
+	res, err := switchToWith("2", fixedVerifier(&nonAdoptingVerifier{stillUsing: "alice@example.com"}))
 	if err == nil {
 		t.Fatal("expected an error")
 	}

@@ -207,12 +207,13 @@ func slotSharingToken(state *store.State, skipSlot int, blob string) (int, strin
 // any live state is touched, so a missing or corrupt backup aborts
 // without disturbing the running login.
 func SwitchTo(identifier string) (SwapResult, error) {
-	return switchToWith(identifier, ClaudeVerifier())
+	return switchToWith(identifier, verifierForAccount)
 }
 
-// switchToWith is SwitchTo with an injectable verifier, so a test can
-// stand up a runtime that accepts writes without adopting them.
-func switchToWith(identifier string, verifier ApplicationVerifier) (SwapResult, error) {
+// switchToWith is SwitchTo with an injectable verifier selector, so a
+// test can stand up a runtime that accepts writes without adopting them,
+// or one cux has no verifier for at all.
+func switchToWith(identifier string, selectVerifier verifierSelector) (SwapResult, error) {
 	if err := ensureBackupRoot(); err != nil {
 		return SwapResult{Outcome: SwapFailed}, err
 	}
@@ -233,6 +234,23 @@ func switchToWith(identifier string, verifier ApplicationVerifier) (SwapResult, 
 	target, err := state.Resolve(identifier)
 	if err != nil {
 		return SwapResult{Outcome: SwapFailed}, err
+	}
+
+	// Choose the verifier before anything is staged or written.
+	//
+	// Placement is the point. A provider cux has no swap semantics for
+	// must fail here, with the live login untouched and ActiveSlot
+	// unmoved — not after two credential surfaces have been rewritten
+	// and are waiting on a rollback. Deciding late is also how a default
+	// gets introduced: at the verification line the write has already
+	// happened, and "we must return something" starts to sound
+	// reasonable.
+	verifier, err := selectVerifier(target)
+	if err != nil {
+		// current is not yet known here — establishing it means reading
+		// live credentials, which is work an unusable provider should not
+		// cause. To alone is enough to say which switch was refused.
+		return SwapResult{Outcome: SwapFailed, To: target}, err
 	}
 
 	// Stage: read target backups before touching anything live.
@@ -309,12 +327,8 @@ func switchToWith(identifier string, verifier ApplicationVerifier) (SwapResult, 
 	// transaction's — see ApplicationVerifier. This is the line that makes
 	// a silent no-op impossible for a runtime that caches auth.
 	//
-	// NOTE FOR FUTURE PROVIDERS: this hardcodes Claude's verifier because
-	// Claude is the only provider. When provider dispatch is added here it
-	// MUST fail closed — an unregistered provider is an error, never a
-	// fallback to this one. A default that lands a caching runtime on the
-	// Claude verifier would reintroduce exactly the bug this file exists
-	// to prevent, one commit later.
+	// The verifier was chosen before any of this ran, by provider — see
+	// VerifierFor, which fails closed rather than defaulting.
 	result, verifyErr := verifier.VerifyApplied(target, targetCreds)
 
 	// Stamp before publishing the account on the result, so a caller does
