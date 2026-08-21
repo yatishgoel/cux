@@ -209,8 +209,12 @@ type ApplicationVerifier interface {
 // in a Claude-specific verifier instead of in the transaction.
 type claudeVerifier struct{}
 
-// ClaudeVerifier returns the application verifier for Claude Code.
-func ClaudeVerifier() ApplicationVerifier { return claudeVerifier{} }
+// claudeVerifierFor returns the application verifier for Claude Code.
+//
+// Unexported. VerifierFor is the only way to obtain a verifier, so there
+// is no constructor sitting beside the guarded door that hands out the
+// one verifier that must never reach a foreign runtime.
+func claudeVerifierFor() ApplicationVerifier { return claudeVerifier{} }
 
 func (claudeVerifier) VerifyApplied(target store.Account, wroteCreds string) (SwapResult, error) {
 	notApplied := func(detail string) SwapResult {

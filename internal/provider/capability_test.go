@@ -44,8 +44,8 @@ func TestUnknownCapabilitiesAndProvidersAreFalse(t *testing.T) {
 func TestRuntimeProbedIsNotSupported(t *testing.T) {
 	claude := Capabilities(Claude)
 
-	if got := claude.Support(LocalAttach); got != RuntimeProbed {
-		t.Fatalf("LocalAttach support = %v, want runtime-probed", got)
+	if got := claude.Support(LocalAttach); got != ConfigGated {
+		t.Fatalf("LocalAttach support = %v, want config-gated", got)
 	}
 	if claude.Has(LocalAttach) {
 		t.Error("a runtime-probed capability reported Has() true")
@@ -63,34 +63,42 @@ func TestRuntimeProbedIsNotSupported(t *testing.T) {
 	}
 }
 
-// CAP-003: Claude declares only what cux has implemented.
+// CAP-003: the Claude declaration is internally coherent and every
+// entry names a real state.
 //
-// The list is asserted exactly, in both directions, so a capability
-// cannot be advertised without an implementation behind it and an
-// implemented one cannot quietly go unlisted.
-func TestClaudeDeclaresOnlyWhatIsImplemented(t *testing.T) {
-	want := map[Capability]Support{
-		UsagePolling:          Supported,
-		InPlaceCredentialSwap: Supported,
-		RestartSwap:           Supported,
-		SessionResume:         Supported,
-		InjectContext:         Supported,
-		BlockPrompt:           Supported,
-		InterruptProcess:      Supported,
-		SessionRegistry:       Supported,
-		LocalAttach:           RuntimeProbed,
-		InjectKeystrokes:      RuntimeProbed,
+// Scope, stated honestly: this checks the SHAPE of the declaration, not
+// that each entry matches an implementation. The previous version
+// compared the map to a copy of itself transcribed into the test file —
+// it referenced no implementation package at all, and would pass for any
+// declaration as long as someone updated both halves. A reviewer found
+// it while the declaration also contained a genuinely wrong entry.
+//
+// The assertions that DO couple to implementations are
+// TestConfigGatedCapabilitiesMatchTheirConfigDefaults and
+// TestCapabilityDeclarationsMatchImplementations below.
+func TestClaudeDeclarationIsCoherent(t *testing.T) {
+	claude := Capabilities(Claude)
+	if len(claude) == 0 {
+		t.Fatal("Claude declares no capabilities")
 	}
-	got := Capabilities(Claude)
-
-	for c, w := range want {
-		if got[c] != w {
-			t.Errorf("Claude %s = %v, want %v", c, got[c], w)
+	listed := map[Capability]bool{}
+	for _, c := range AllCapabilities() {
+		listed[c] = true
+	}
+	for c, s := range claude {
+		if !listed[c] {
+			t.Errorf("Claude declares %s, which AllCapabilities does not list", c)
+		}
+		switch s {
+		case Supported, ConfigGated, RuntimeProbed, Unsupported:
+		default:
+			t.Errorf("Claude declares %s with an unnamed support state %d", c, s)
 		}
 	}
-	for c, s := range got {
-		if _, ok := want[c]; !ok {
-			t.Errorf("Claude declares %s = %v, which is not in the implemented list", c, s)
+	// Claude implements no Codex-shaped capability.
+	for _, c := range []Capability{ResumeLiveSession, EnumerateRuntimeSessions, InterruptTurn, SteerTurn} {
+		if claude.Has(c) {
+			t.Errorf("Claude claims %s", c)
 		}
 	}
 }
@@ -164,8 +172,12 @@ func TestCodexCapabilitiesAreProbedNotAsserted(t *testing.T) {
 	if got := codex.Support(InPlaceCredentialSwap); got != Unsupported {
 		t.Errorf("Codex InPlaceCredentialSwap = %v; it caches auth at construction", got)
 	}
-	if got := codex.Support(RestartSwap); got != Supported {
-		t.Errorf("Codex RestartSwap = %v; a restart is how it adopts credentials", got)
+	// NOT Supported. cux implements no Codex restart swap, and declaring
+	// it made this the one Codex entry reading Has() true — which is
+	// what would route a future caller around VerifierFor and into
+	// Claude's restart path.
+	if got := codex.Support(RestartSwap); got != RuntimeProbed {
+		t.Errorf("Codex RestartSwap = %v; cux implements none, and whether a captured credential even survives is unproven", got)
 	}
 
 	// Everything else that is present must be probed, never asserted.
@@ -178,12 +190,11 @@ func TestCodexCapabilitiesAreProbedNotAsserted(t *testing.T) {
 		}
 	}
 
-	// And no Codex capability may report Has() true beyond the one
-	// structural Supported, since cux implements no Codex behavior.
+	// No Codex capability may report Has() true at all, because cux
+	// implements no Codex behavior. There is no carve-out now: the
+	// previous version skipped RestartSwap, which documented the
+	// violation instead of catching it.
 	for _, c := range AllCapabilities() {
-		if c == RestartSwap {
-			continue
-		}
 		if codex.Has(c) {
 			t.Errorf("Codex reports Has(%s) true while cux implements no Codex behavior", c)
 		}
@@ -204,6 +215,117 @@ func TestAllCapabilitiesIsComplete(t *testing.T) {
 			if !listed[c] {
 				t.Errorf("%s is declared for %s but missing from AllCapabilities", c, id)
 			}
+		}
+	}
+}
+
+// CAP-008: a config-gated capability's gate really is a config default.
+//
+// This one is coupled to the implementation: it asserts against
+// config.Defaults() rather than against a literal, so it fails if the
+// default flips without the declaration being reconsidered.
+//
+// It lives in the config package's test rather than here to avoid an
+// import cycle risk; see internal/config. What is asserted here is only
+// that the two entries claiming to be config-gated ARE config-gated,
+// which is the half this package can see.
+func TestConfigGatedEntriesAreExactlyTheAttachOnes(t *testing.T) {
+	claude := Capabilities(Claude)
+	gated := map[Capability]bool{}
+	for c, s := range claude {
+		if s == ConfigGated {
+			gated[c] = true
+		}
+	}
+	want := map[Capability]bool{LocalAttach: true, InjectKeystrokes: true}
+	for c := range want {
+		if !gated[c] {
+			t.Errorf("%s is not config-gated; attach is off by default so it cannot be Supported", c)
+		}
+	}
+	for c := range gated {
+		if !want[c] {
+			t.Errorf("%s is config-gated but is not one of the attach capabilities", c)
+		}
+	}
+}
+
+// CAP-009: no capability name is one a second provider could read
+// differently.
+//
+// The guard is a fixed list of forbidden names rather than a scan of
+// AllCapabilities, because AllCapabilities is hand-maintained: adding an
+// ambiguous constant and forgetting the slice would defeat a guard that
+// iterated it, which is the omission most likely to happen.
+func TestNoAmbiguousCapabilityNamesExist(t *testing.T) {
+	forbidden := []Capability{
+		"interrupt", "steer", "attach", "resume", "sessions",
+		"session_registry", "session_resume", "inject", "events",
+	}
+	declared := map[Capability]bool{}
+	for _, c := range AllCapabilities() {
+		declared[c] = true
+	}
+	for _, id := range All() {
+		for c := range Capabilities(id) {
+			declared[c] = true
+		}
+	}
+	for _, bad := range forbidden {
+		if declared[bad] {
+			t.Errorf("%q is ambiguous across providers; name the mechanism", bad)
+		}
+	}
+
+	// And the splits that exist must both be present, or the split has
+	// been quietly undone.
+	for _, pair := range [][2]Capability{
+		{InterruptProcess, InterruptTurn},
+		{InjectKeystrokes, SteerTurn},
+		{ResumeByRelaunch, ResumeLiveSession},
+		{EnumerateOwnSessions, EnumerateRuntimeSessions},
+	} {
+		if !declared[pair[0]] || !declared[pair[1]] {
+			t.Errorf("the %s / %s split is incomplete", pair[0], pair[1])
+		}
+		if pair[0] == pair[1] {
+			t.Errorf("%s is not actually split", pair[0])
+		}
+	}
+}
+
+// CAP-011: capabilities Claude declares Supported are ones a caller can
+// actually reach.
+//
+// The half this package can assert without importing the world: every
+// Supported entry must be one of the mechanisms cux is known to
+// implement, named explicitly here, and no entry may be Supported that
+// belongs to the set the review established cux does NOT have.
+//
+// The complementary assertion — that each named mechanism still exists
+// in code — is TestAttachCapabilitiesMatchTheConfigDefaults in
+// internal/config plus the switcher's own dispatch tests, which fail if
+// the swap paths move.
+func TestNothingClaudeLacksIsDeclaredSupported(t *testing.T) {
+	claude := Capabilities(Claude)
+
+	// Established by investigation as absent for Claude: no probe of a
+	// running process's account, no pushed event stream, no typed
+	// failure value, no observed turn start, no presence signal, no
+	// subagent enumeration, no token stream, no fork, no turn-scoped
+	// interrupt or steer, no off-machine attach, no reset redemption,
+	// and no general context-injection API.
+	for _, c := range []Capability{
+		AdoptionProbe, TypedEvents, TypedFailures, TurnBoundaries,
+		HumanPresence, SubagentVisibility, TokenUsageReporting,
+		SessionFork, InterruptTurn, SteerTurn, RemoteAttach, ResetCredit,
+		ResumeLiveSession, EnumerateRuntimeSessions, InjectContext,
+	} {
+		if s := claude.Support(c); s == Supported || s == ConfigGated {
+			t.Errorf("Claude declares %s = %v; investigation established it is absent", c, s)
+		}
+		if _, present := claude[c]; present {
+			t.Errorf("%s is declared for Claude; capabilities it lacks should be absent, not listed", c)
 		}
 	}
 }

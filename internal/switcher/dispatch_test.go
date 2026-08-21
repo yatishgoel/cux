@@ -40,14 +40,18 @@ func TestUnknownProviderCannotFallBackToClaudeVerifier(t *testing.T) {
 	} {
 		t.Run(string(id), func(t *testing.T) {
 			v, err := VerifierFor(id)
+			// Checked before the nil assertion, not after: the previous
+			// version tested `v == claude` only once `v != nil` had
+			// already failed the test, so the line the file called its
+			// highest-value assertion could never be evaluated.
+			if v == claude {
+				t.Fatalf("VerifierFor(%q) fell back to Claude's verifier", id)
+			}
 			if err == nil {
 				t.Fatalf("VerifierFor(%q) returned a verifier; an unregistered provider must be an error", id)
 			}
 			if v != nil {
 				t.Fatalf("VerifierFor(%q) returned a non-nil verifier alongside its error", id)
-			}
-			if v == claude {
-				t.Fatalf("VerifierFor(%q) fell back to Claude's verifier", id)
 			}
 		})
 	}
@@ -180,5 +184,65 @@ func TestProductionSelectorRoutesByTheTargetsProvider(t *testing.T) {
 	// And it is Claude's, not some other one.
 	if _, ok := v.(claudeVerifier); !ok {
 		t.Errorf("the production selector returned %T, want claudeVerifier", v)
+	}
+}
+
+// CAPVERIFY-006: a selector returning neither a verifier nor an error is
+// refused before anything is written.
+//
+// The seam is a general func type, so fixedVerifier(nil) type-checks. A
+// nil interface would not be noticed until VerifyApplied is called,
+// which is after both credential surfaces have been written — the panic
+// would leave live credentials naming the target while ActiveSlot still
+// names the old account, manufacturing the identity divergence the
+// verifier's third check exists to detect.
+func TestNilVerifierIsRefusedBeforeAnyWrite(t *testing.T) {
+	isolate(t)
+	seedPool(t)
+
+	liveBefore, err := creds.ReadLive()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := switchToWith("2", fixedVerifier(nil))
+	if err == nil {
+		t.Fatal("a selector returning (nil, nil) produced a successful switch")
+	}
+	if res.Applied() || res.LiveStateChanged() {
+		t.Fatalf("a refused switch reported outcome %v", res.Outcome)
+	}
+	liveAfter, err := creds.ReadLive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if liveAfter != liveBefore {
+		t.Error("credentials were written despite the selector returning no verifier")
+	}
+}
+
+// CAPVERIFY-007: the production selector is coupled to Ref, not to a
+// constant.
+//
+// The previous version asserted a.Ref().Provider == provider.Claude,
+// which keeps passing after a half-done migration gives store.Account a
+// provider field without wiring Ref. This asserts the coupling instead:
+// whatever Ref answers is what dispatch is asked about, so if Ref ever
+// returns a provider with no verifier, selection fails rather than
+// silently using Claude's.
+func TestSelectorAsksVerifierForWhateverRefAnswers(t *testing.T) {
+	a := store.Account{Slot: 1, Email: "a@x.test", UUID: "u1", OrgUUID: "o1"}
+
+	fromSelector, selErr := verifierForAccount(a)
+	fromDispatch, dispErr := VerifierFor(a.Ref().Provider)
+
+	if (selErr == nil) != (dispErr == nil) {
+		t.Fatalf("selector and VerifierFor disagree: %v vs %v", selErr, dispErr)
+	}
+	if selErr != nil {
+		return // both refused, consistently
+	}
+	if fromSelector != fromDispatch {
+		t.Fatal("the selector returned a verifier VerifierFor would not have chosen for the same provider")
 	}
 }

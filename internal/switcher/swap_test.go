@@ -217,7 +217,7 @@ func TestSwapAppliedThroughTheClaudeVerifier(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	res, err := switchToWith("2", fixedVerifier(ClaudeVerifier()))
+	res, err := switchToWith("2", fixedVerifier(claudeVerifierFor()))
 	if err != nil {
 		t.Fatalf("SwitchTo returned %v", err)
 	}
@@ -253,7 +253,7 @@ func TestClaudeVerifierReportsNoDegradationForAFullSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := ClaudeVerifier().VerifyApplied(target, blobFor("tok-x"))
+	res, err := claudeVerifierFor().VerifyApplied(target, blobFor("tok-x"))
 	if err != nil {
 		t.Fatalf("verifier returned %v", err)
 	}
@@ -351,7 +351,7 @@ func TestClaudeVerifierCatchesDivergentCredentialStore(t *testing.T) {
 
 	target := store.Account{Slot: 2, Email: "bob@example.com", UUID: "u-bob"}
 	// Verify against a blob we claim to have written for bob.
-	res, err := ClaudeVerifier().VerifyApplied(target, blobFor("tok-bob"))
+	res, err := claudeVerifierFor().VerifyApplied(target, blobFor("tok-bob"))
 	if err != nil {
 		t.Fatalf("verifier returned %v, want a clean non-applied result", err)
 	}
@@ -374,7 +374,7 @@ func TestClaudeVerifierUsesSeatIdentityNotEmail(t *testing.T) {
 	// Target: same email, organization B.
 	target := store.Account{Slot: 2, Email: "alice@example.com", UUID: "u-alice", OrgUUID: "org-B"}
 
-	res, err := ClaudeVerifier().VerifyApplied(target, blobFor("tok-x"))
+	res, err := claudeVerifierFor().VerifyApplied(target, blobFor("tok-x"))
 	if err != nil {
 		t.Fatalf("verifier returned %v", err)
 	}

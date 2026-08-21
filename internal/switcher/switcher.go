@@ -246,6 +246,18 @@ func switchToWith(identifier string, selectVerifier verifierSelector) (SwapResul
 	// happened, and "we must return something" starts to sound
 	// reasonable.
 	verifier, err := selectVerifier(target)
+	if err == nil && verifier == nil {
+		// A selector that returns neither a verifier nor an error. The
+		// nil would not be noticed until VerifyApplied is called, which
+		// is AFTER both credential surfaces have been written — so the
+		// panic would leave live credentials naming the target while
+		// ActiveSlot still names the old account. That is the identity
+		// divergence the verifier's third check exists to detect,
+		// manufactured by cux. This file refuses verifiers that vouch on
+		// no evidence; it should refuse a missing one too.
+		err = fmt.Errorf("switcher: verifier selection returned no verifier and no error for slot %d (%s)",
+			target.Slot, target.Email)
+	}
 	if err != nil {
 		// current is not yet known here — establishing it means reading
 		// live credentials, which is work an unusable provider should not

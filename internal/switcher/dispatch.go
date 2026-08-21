@@ -44,6 +44,29 @@ import (
 // That is why an unknown provider is an error here rather than a
 // fallback, and why selection happens before the transaction writes
 // anything.
+//
+// # Two limits this seam does NOT cover
+//
+// First: in production today the error branch is unreachable, because
+// store.Account.Ref() returns provider.Claude unconditionally. It has
+// to — store.Account has no provider field and cannot gain one while
+// state.json is rewritten wholesale from a shadow struct, so an older
+// build would erase it. That makes Ref the single point where a
+// non-Claude account would silently acquire Claude's semantics, and it
+// is one call below this file rather than in it. Anyone giving
+// store.Account a provider must wire Ref in the same change; wiring the
+// field without the accessor produces exactly the catastrophe described
+// above, and reaches it without touching this file.
+//
+// Second: this chooses a verifier for the swap TARGET. It does not
+// decide whether the transaction is applicable at all, and the
+// transaction body is Claude-specific end to end — it reads Claude's
+// live credential store, backs up the OUTGOING account through Claude's
+// paths, and writes Claude's surfaces. In a mixed pool, switching to a
+// Claude target while a non-Claude account is live would leave that
+// account's credentials un-backed-up and overwrite surfaces that are not
+// its own. Verification is guarded here; applicability is a Phase 5
+// problem and is not.
 
 // VerifierFor returns the swap verifier for a provider.
 //
@@ -54,7 +77,7 @@ import (
 func VerifierFor(id provider.ID) (ApplicationVerifier, error) {
 	switch id {
 	case provider.Claude:
-		return ClaudeVerifier(), nil
+		return claudeVerifierFor(), nil
 	case provider.Codex:
 		// Named separately from the unknown case so the error says what
 		// is actually true: Codex is a provider cux knows about and has
@@ -80,6 +103,11 @@ func VerifierFor(id provider.ID) (ApplicationVerifier, error) {
 type verifierSelector func(store.Account) (ApplicationVerifier, error)
 
 // verifierForAccount is the production selector.
+//
+// Note what this depends on: store.Account.Ref() supplies the provider,
+// and today it always answers Claude. See the second limit in this
+// file's header — this call is where a mis-wired provider field would
+// become a wrong verifier.
 func verifierForAccount(a store.Account) (ApplicationVerifier, error) {
 	return VerifierFor(a.Ref().Provider)
 }

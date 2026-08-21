@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 4,
   "counts": {
-    "INTENDED": 169,
+    "INTENDED": 175,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1388,7 +1388,7 @@
       "id": "CAP-003",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestClaudeDeclaresOnlyWhatIsImplemented",
+      "test": "TestClaudeDeclarationIsCoherent",
       "source": "provider.Capabilities",
       "future_phase": 4
     },
@@ -1461,6 +1461,54 @@
       "area": "switcher",
       "classification": "INTENDED",
       "test": "TestProductionSelectorRoutesByTheTargetsProvider",
+      "source": "switcher.verifierForAccount",
+      "future_phase": 4
+    },
+    {
+      "id": "CAP-008",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestConfigGatedEntriesAreExactlyTheAttachOnes",
+      "source": "provider.ConfigGated",
+      "future_phase": 4
+    },
+    {
+      "id": "CAP-009",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestNoAmbiguousCapabilityNamesExist",
+      "source": "provider.Capability consts",
+      "future_phase": 4
+    },
+    {
+      "id": "CAP-010",
+      "area": "config",
+      "classification": "INTENDED",
+      "test": "TestAttachCapabilitiesMatchTheConfigDefaults",
+      "source": "config.Defaults",
+      "future_phase": 4
+    },
+    {
+      "id": "CAP-011",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestNothingClaudeLacksIsDeclaredSupported",
+      "source": "provider.Capabilities",
+      "future_phase": 4
+    },
+    {
+      "id": "CAPVERIFY-006",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestNilVerifierIsRefusedBeforeAnyWrite",
+      "source": "switcher.switchToWith",
+      "future_phase": 4
+    },
+    {
+      "id": "CAPVERIFY-007",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSelectorAsksVerifierForWhateverRefAnswers",
       "source": "switcher.verifierForAccount",
       "future_phase": 4
     }
