@@ -1,6 +1,10 @@
-// Package updater is the opt-in update-check path. It is never invoked
-// unless config.UpdateCheck.Enabled is true; cux makes no network call
-// out of the box.
+// Package updater is the update-check path. It is never invoked unless
+// config.UpdateCheck.Enabled is true — which it is by default, so cux
+// does check GitHub on startup unless the user turns it off. It was
+// opt-in until 1b3da0c ("zero-prompt setup") flipped the default and
+// made `cux setup` enable it unconditionally; this doc, the one on
+// config.UpdateCheckConfig, and the README all still described the old
+// behavior until #41.
 //
 // The check hits the GitHub Releases API for the inulute/cux
 // repo, compares the latest tag to the running binary's version, and

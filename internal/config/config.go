@@ -42,10 +42,13 @@ type StrategyConfig struct {
 }
 
 // UpdateCheckConfig controls whether cux checks for newer releases on
-// the GitHub repo. Off by default so installing cux never causes a
-// network call the user didn't ask for. `cux setup` offers to enable
-// it interactively. The cadence cap means we ping GitHub at most once
-// per CadenceHours regardless of how often `cux` runs.
+// the GitHub repo.
+//
+// On by default, and `cux setup` turns it on unconditionally — it was
+// off, behind an interactive prompt, until 1b3da0c made setup
+// zero-prompt. Disable it with `cux config set update_check.enabled
+// false`. The cadence cap means we ping GitHub at most once per
+// CadenceHours regardless of how often `cux` runs.
 type UpdateCheckConfig struct {
 	Enabled      bool `json:"enabled"`
 	CadenceHours int  `json:"cadence_hours"`
@@ -310,8 +313,16 @@ func Set(c Config, key, value string) (Config, error) {
 }
 
 // KeyInfo is one row in the configurable-keys catalogue printed by
-// `cux config keys`. Default is the value as a string for display
-// purposes only — actual defaults live in Defaults().
+// `cux config keys`. Default is rendered from Defaults() by the same
+// accessor that renders Current, so the catalogue cannot claim a default
+// the code does not use — it used to restate them by hand, and two had
+// drifted (#41).
+//
+// Both columns carry the value as the config would hold it, never a
+// display placeholder: strategy.order's default renders as "" and it is
+// the printer that shows "(empty)". Putting the placeholder here would
+// make config.Set(c, key, info.Default) store the literal "(empty)" as a
+// drain priority, which is exactly the use the field name invites.
 type KeyInfo struct {
 	Key         string
 	Default     string
@@ -319,108 +330,76 @@ type KeyInfo struct {
 	Current     string // populated by Keys() based on the live config
 }
 
-// Keys returns metadata for every settable key, with the current
-// value already filled in from c. Listed in the same order users will
-// see in `cux config keys` — keep stable so docs and screenshots age
-// well.
-func Keys(c Config) []KeyInfo {
-	return []KeyInfo{
-		{
-			Key: "thresholds.five_hour", Default: "100",
-			Description: "auto-swap when 5h utilisation reaches this % (100 = reactive only)",
-			Current:     strconv.Itoa(c.Thresholds.FiveHour),
-		},
-		{
-			Key: "thresholds.seven_day", Default: "100",
-			Description: "auto-swap when 7d utilisation reaches this % (100 = reactive only)",
-			Current:     strconv.Itoa(c.Thresholds.SevenDay),
-		},
-		{
-			Key: "strategy.kind", Default: "drain",
-			Description: "drain | balanced | manual",
-			Current:     c.Strategy.Kind,
-		},
-		{
-			Key: "strategy.order", Default: "(empty)",
-			Description: "drain mode priority: comma-separated emails; empty = auto by 7d",
-			Current:     strings.Join(c.Strategy.Order, ","),
-		},
-		{
-			Key: "auto_switch_on_threshold", Default: "true",
-			Description: "swap pre-emptively when usage crosses thresholds",
-			Current:     strconv.FormatBool(c.AutoSwitchOnThreshold),
-		},
-		{
-			Key: "auto_switch_on_rate_limit", Default: "true",
-			Description: "swap when the API returns a rate-limit error",
-			Current:     strconv.FormatBool(c.AutoSwitchOnRateLimit),
-		},
-		{
-			Key: "auto_rebalance", Default: "false",
-			Description: "drain mode: return to a higher-priority account once its 5h window resets",
-			Current:     strconv.FormatBool(c.AutoRebalance),
-		},
-		{
-			Key: "auto_resume", Default: "true",
-			Description: "pass --resume <id> to the relaunched claude after a swap",
-			Current:     strconv.FormatBool(c.AutoResume),
-		},
-		{
-			Key: "auto_message", Default: "Go continue.",
-			Description: `first user turn after auto-swap; set to "" for silent resume`,
-			Current:     c.AutoMessage,
-		},
-		{
-			Key: "wait_for_reset", Default: "true",
-			Description: "when every account is exhausted, sleep until the earliest reset and resume",
-			Current:     strconv.FormatBool(c.WaitForReset),
-		},
-		{
-			Key: "retry_on_api_error", Default: "true",
-			Description: "relaunch and auto-continue after a non-rate-limit API failure (fibonacci backoff)",
-			Current:     strconv.FormatBool(c.RetryOnAPIError),
-		},
-		{
-			Key: "notify", Default: "true",
-			Description: "desktop notifications on swap (reserved for v0.3)",
-			Current:     strconv.FormatBool(c.Notify),
-		},
-		{
-			Key: "poll_interval_seconds", Default: "60",
-			Description: "background usage poll interval (reserved for v0.3)",
-			Current:     strconv.Itoa(c.PollIntervalSeconds),
-		},
-		{
-			Key: "auto_swap_idle_after_seconds", Default: "900",
-			Description: "migrate a session idle this long off an over-threshold account (0 = off)",
-			Current:     strconv.Itoa(c.AutoSwapIdleAfterSeconds),
-		},
-		{
-			Key: "update_check.enabled", Default: "false",
-			Description: "check GitHub for newer cux releases on startup",
-			Current:     strconv.FormatBool(c.UpdateCheck.Enabled),
-		},
-		{
-			Key: "update_check.cadence_hours", Default: "6",
-			Description: "minimum hours between update checks (cached locally)",
-			Current:     strconv.Itoa(c.UpdateCheck.CadenceHours),
-		},
-		{
-			Key: "theme", Default: "default",
-			Description: "visual style: default | claude",
-			Current:     c.Theme,
-		},
-		{
-			Key: "attach", Default: "false",
-			Description: "run claude on a wrapper PTY so `cux attach` (and compatible tools) can mirror it (off = native rendering, no per-session overhead)",
-			Current:     strconv.FormatBool(c.Attach),
-		},
-		{
-			Key: "attach_input", Default: "true",
-			Description: "when attach is on, let attached clients type into the session (false = view-only)",
-			Current:     strconv.FormatBool(c.AttachInput),
-		},
+// keySpec describes one settable key. render is applied to BOTH the live
+// config and Defaults(), which is what makes the "Default" column
+// impossible to drift from the value the code actually falls back to.
+type keySpec struct {
+	key         string
+	description string
+	render      func(Config) string
+}
+
+// keySpecs lists every settable key, in the order users will meet them.
+func keySpecs() []keySpec {
+	return []keySpec{
+		{"thresholds.five_hour", "auto-swap when 5h utilisation reaches this % (100 = reactive only)",
+			func(c Config) string { return strconv.Itoa(c.Thresholds.FiveHour) }},
+		{"thresholds.seven_day", "auto-swap when 7d utilisation reaches this % (100 = reactive only)",
+			func(c Config) string { return strconv.Itoa(c.Thresholds.SevenDay) }},
+		{"strategy.kind", "drain | balanced | manual",
+			func(c Config) string { return c.Strategy.Kind }},
+		{"strategy.order", "drain mode priority: comma-separated emails; empty = auto by 7d",
+			func(c Config) string { return strings.Join(c.Strategy.Order, ",") }},
+		{"auto_switch_on_threshold", "swap pre-emptively when usage crosses thresholds",
+			func(c Config) string { return strconv.FormatBool(c.AutoSwitchOnThreshold) }},
+		{"auto_switch_on_rate_limit", "swap when the API returns a rate-limit error",
+			func(c Config) string { return strconv.FormatBool(c.AutoSwitchOnRateLimit) }},
+		{"auto_rebalance", "drain mode: return to a higher-priority account once its 5h window resets",
+			func(c Config) string { return strconv.FormatBool(c.AutoRebalance) }},
+		{"auto_resume", "pass --resume <id> to the relaunched claude after a swap",
+			func(c Config) string { return strconv.FormatBool(c.AutoResume) }},
+		{"auto_message", `first user turn after auto-swap; set to "" for silent resume`,
+			func(c Config) string { return c.AutoMessage }},
+		{"wait_for_reset", "when every account is exhausted, sleep until the earliest reset and resume",
+			func(c Config) string { return strconv.FormatBool(c.WaitForReset) }},
+		{"retry_on_api_error", "relaunch and auto-continue after a non-rate-limit API failure (fibonacci backoff)",
+			func(c Config) string { return strconv.FormatBool(c.RetryOnAPIError) }},
+		{"notify", "desktop notifications on swap (reserved for v0.3)",
+			func(c Config) string { return strconv.FormatBool(c.Notify) }},
+		{"poll_interval_seconds", "background usage poll interval (reserved for v0.3)",
+			func(c Config) string { return strconv.Itoa(c.PollIntervalSeconds) }},
+		{"auto_swap_idle_after_seconds", "migrate a session idle this long off an over-threshold account (0 = off)",
+			func(c Config) string { return strconv.Itoa(c.AutoSwapIdleAfterSeconds) }},
+		{"update_check.enabled", "check GitHub for newer cux releases on startup",
+			func(c Config) string { return strconv.FormatBool(c.UpdateCheck.Enabled) }},
+		{"update_check.cadence_hours", "minimum hours between update checks (cached locally)",
+			func(c Config) string { return strconv.Itoa(c.UpdateCheck.CadenceHours) }},
+		{"theme", "visual style: default | claude",
+			func(c Config) string { return c.Theme }},
+		{"attach", "run claude on a wrapper PTY so `cux attach` (and compatible tools) can mirror it (off = native rendering, no per-session overhead)",
+			func(c Config) string { return strconv.FormatBool(c.Attach) }},
+		{"attach_input", "when attach is on, let attached clients type into the session (false = view-only)",
+			func(c Config) string { return strconv.FormatBool(c.AttachInput) }},
 	}
+}
+
+// Keys returns metadata for every settable key, with the current value
+// already filled in from c. Listed in the same order users will meet
+// them. The Default column is rendered from Defaults() rather than
+// restated, so `cux config keys` cannot misreport a default.
+func Keys(c Config) []KeyInfo {
+	d := Defaults()
+	specs := keySpecs()
+	out := make([]KeyInfo, 0, len(specs))
+	for _, s := range specs {
+		out = append(out, KeyInfo{
+			Key:         s.key,
+			Default:     s.render(d),
+			Description: s.description,
+			Current:     s.render(c),
+		})
+	}
+	return out
 }
 
 // --- internals -----------------------------------------------------------

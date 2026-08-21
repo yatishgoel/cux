@@ -279,7 +279,7 @@ cux config set thresholds.five_hour 85
 cux config set strategy.kind balanced
 cux config set strategy.order alice@x,bob@x         # drain priority
 cux config set auto_message ""                      # silent resume
-cux config set update_check.enabled true            # opt in to update checks
+cux config set update_check.enabled false           # stop checking GitHub for releases
 ```
 
 | Key | Default | Description |
@@ -295,7 +295,7 @@ cux config set update_check.enabled true            # opt in to update checks
 | `auto_message`                | `Go continue.` | First user turn after auto-swap; `""` = silent |
 | `wait_for_reset`              | `true`         | When every account is exhausted, sleep until the earliest reset and resume |
 | `retry_on_api_error`          | `true`         | Relaunch and auto-continue after a non-rate-limit API failure (fibonacci backoff, capped at 2 min) |
-| `update_check.enabled`        | `false`        | Check GitHub for newer cux releases on startup |
+| `update_check.enabled`        | `true`         | Check GitHub for newer cux releases on startup, at most once per `cadence_hours`. Set `false` to stop all outbound calls from cux itself. |
 | `update_check.cadence_hours`  | `6`            | Minimum hours between update checks (cached locally) |
 
 Config file: `~/.config/cux/config.json` (XDG-aware).
