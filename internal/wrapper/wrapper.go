@@ -237,7 +237,7 @@ func Run(pctx provider.Context, rt Runtime, argv []string, w io.Writer) (int, er
 				e.Detail = ""
 			})
 		}
-		exitCode, sessionID, hadTurns, p, err := launch(rt, currentArgv, pid, &cfg, lastManualTarget, host, w)
+		exitCode, sessionID, hadTurns, p, err := launch(pctx, rt, currentArgv, pid, &cfg, lastManualTarget, host, w)
 		if err != nil {
 			return exitCode, err
 		}
@@ -574,7 +574,11 @@ func setManualSwitchState(email string) {
 // what "ask it to stop" means. What stays here is cux's own — the
 // CUX_WRAPPED / CUX_WRAPPER_PID contract that cux's hooks and /switch
 // read, and every decision the poll loop makes.
-func launch(rt Runtime, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
+//
+// pctx is still needed for one thing, and only one: the session-id
+// fallback below reads Claude's transcript layout, and has to be refused
+// for anyone else until #62 moves discovery behind a seam.
+func launch(pctx provider.Context, rt Runtime, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
 	env := append(os.Environ(),
 		envWrapped+"=1",
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),
@@ -633,9 +637,23 @@ func launch(rt Runtime, argv []string, wrapperPID int, cfg *config.Config, manua
 	finalSwap := swap
 	mu.Unlock()
 
-	if finalSessionID == "" {
+	if finalSessionID == "" && pctx.Provider == provider.Claude {
 		// Fall back to a filesystem scan for older Claude Code versions
 		// where the SessionStart hook may not have fired before exit.
+		//
+		// Gated on the provider, and gated fail-closed. The scan reads
+		// ~/.claude/projects/<cwd> and returns the newest transcript
+		// stem — a Claude session id, whoever ran. A provider with no
+		// hooks never populates sessionID at all, so for it this branch
+		// would fire on every attempt and adopt whatever Claude session
+		// the user last had in this directory: the registry would
+		// publish it, and the next relaunch would resume into it.
+		//
+		// A gate naming one provider inside the supervisor is not where
+		// this ends up. #62 moves session discovery behind its own seam
+		// and this goes with it; until then a provider-blind scan is a
+		// cross-provider leak, and refusing to run it for anyone else is
+		// the smaller wrong.
 		if cwd, err := os.Getwd(); err == nil {
 			finalSessionID = bestEffortSessionID(cwd)
 		}

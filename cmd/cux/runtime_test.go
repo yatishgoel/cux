@@ -1,12 +1,15 @@
 package main
 
 import (
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/providers/claude"
+	"github.com/inulute/cux/internal/wrapper"
 )
 
 // DISPATCH-010: runtime selection fails closed.
@@ -104,6 +107,34 @@ func TestMissingClaudeSaysHowToFixIt(t *testing.T) {
 	want := "`claude` not found on PATH — install Claude Code first, or set CUX_CLAUDE_BIN"
 	if err.Error() != want {
 		t.Errorf("error = %q, want %q", err, want)
+	}
+}
+
+// The start-failure message a user sees, reassembled across the seam:
+// the supervisor wraps with "wrapper: " and the adapter with
+// "start claude: ". Neither half pins the whole on its own, so an edit
+// to either could change the composed string silently — which is the
+// class of drift #60 shipped.
+func TestTheStartFailureMessageIsUnchangedAcrossTheSeam(t *testing.T) {
+	// Executable, so resolution succeeds and the failure lands at exec.
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	if err := os.WriteFile(bin, []byte("not a program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CUX_CLAUDE_BIN", bin)
+
+	pctx, _ := provider.NewContext(provider.Claude)
+	rt, err := runtimeFor(pctx, "/usr/bin/cux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = wrapper.Run(pctx, rt, nil, io.Discard)
+	if err == nil {
+		t.Fatal("running a non-program succeeded")
+	}
+	if !strings.HasPrefix(err.Error(), "wrapper: start claude: ") {
+		t.Errorf("error = %q, want it to start with \"wrapper: start claude: \"", err)
 	}
 }
 

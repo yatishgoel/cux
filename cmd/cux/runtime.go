@@ -22,6 +22,12 @@ import (
 // fall-through that launches Claude means a future Codex session would
 // silently run Claude against Claude's credentials. ARCH-001 is the test
 // that keeps this shape.
+// Validating the provider before resolving the binary reverses what
+// main.go did, where resolution came first and the context was checked
+// later inside wrapper.Run. Unreachable today — NewContext(Claude)
+// cannot fail — but the order is deliberate: refusing an unknown
+// provider must not depend on Claude being installed, or the message a
+// user gets for the wrong provider is "install Claude Code".
 func runtimeFor(pctx provider.Context, selfPath string) (wrapper.Runtime, error) {
 	if err := pctx.Valid(); err != nil {
 		return nil, err
@@ -50,6 +56,11 @@ func runtimeFor(pctx provider.Context, selfPath string) (wrapper.Runtime, error)
 // This is the right place for it. cmd/cux is the one package permitted
 // to know both an orchestrator and an adapter, so the conversion between
 // them belongs here and nowhere else.
+//
+// The load-bearing half is the nil guard in Start, not the conversion —
+// and the second adapter will be written by copying this one, at which
+// point the guard survives by luck. At N=2 this should become one
+// generic wrapper so the check exists once.
 type claudeRuntime struct{ rt *claude.Runtime }
 
 func (c claudeRuntime) Start(argv, env []string, host *ptyhost.Host) (wrapper.Session, error) {

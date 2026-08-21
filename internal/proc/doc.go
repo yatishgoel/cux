@@ -13,6 +13,13 @@
 // this package and is user-facing, so it was reproduced verbatim rather
 // than reworded. See PROC-002.
 //
+// Descendants and ReapStrays are for an adapter that forked the tree it
+// is reaping. They take a pid and kill everything under it, with no way
+// to express "only what I started" — so a runtime that attaches to a
+// process it did not create (a shared server, say) must not reach for
+// them: it would kill every other client on the machine. That they are
+// right here and obvious to copy is the hazard.
+//
 // Its only internal dependency is ptyhost, and ARCH-004 keeps it that
 // way. Not because any other import would cycle today — most would
 // compile — but because wrapper imports proc, the Claude adapter will
