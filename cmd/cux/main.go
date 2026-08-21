@@ -101,6 +101,7 @@ var knownSubcommands = map[string]bool{
 
 func main() {
 	initTerminalOutput()
+	installProviderServices()
 
 	if len(os.Args) < 2 {
 		runWrapper(nil)

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/providers/claude"
 	"github.com/inulute/cux/internal/ptyhost"
@@ -58,6 +59,45 @@ func sessionsFor(pctx provider.Context) (wrapper.Sessions, error) {
 		return claude.NewSessions(), nil
 	}
 	return nil, fmt.Errorf("cux: no session support for provider %q", pctx.Provider)
+}
+
+// usageSourceFor picks the usage source for a provider.
+//
+// Fail-closed like the others. A default arm here would poll Claude's
+// endpoint with whatever credential it was handed, for a provider whose
+// credentials are not Claude's — a live request, to a real API, with
+// somebody else's token.
+func usageSourceFor(pctx provider.Context) (monitor.UsageSource, error) {
+	if err := pctx.Valid(); err != nil {
+		return nil, err
+	}
+	switch pctx.Provider {
+	case provider.Claude:
+		return claude.NewUsageSource(), nil
+	}
+	return nil, fmt.Errorf("cux: no usage source for provider %q", pctx.Provider)
+}
+
+// installProviderServices wires the process-wide provider services.
+//
+// One call, at the top of main, because it covers every entry point: a
+// hook invocation, a slash command, `cux list`, and the wrapper are all
+// the same binary, and all of them can end up refreshing usage. The
+// provider does not change during a process's life.
+//
+// A failure here is not fatal. Nothing has been asked for yet, and the
+// services that were not installed refuse individually when something
+// does ask — which keeps `cux version` working on a machine where the
+// provider cannot be resolved, and keeps the refusal attached to the
+// operation that needed it.
+func installProviderServices() {
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		return
+	}
+	if src, err := usageSourceFor(pctx); err == nil {
+		monitor.SetUsageSource(src)
+	}
 }
 
 // claudeRuntime adapts *claude.Runtime to wrapper.Runtime.

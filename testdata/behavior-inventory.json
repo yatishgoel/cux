@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 230,
+    "INTENDED": 238,
     "UNRESOLVED": 5,
-    "LEGACY-CONTRACT": 5
+    "LEGACY-CONTRACT": 6
   },
   "behaviors": [
     {
@@ -1966,6 +1966,78 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestANonClaudeProviderGetsNoSessionSupport",
       "source": "sessionsFor",
+      "future_phase": 5
+    },
+    {
+      "id": "USAGESRC-001",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestPollConvertsTheSnapshotWithoutLosingTheExpiryMarker",
+      "source": "monitor.UsageSource",
+      "future_phase": 5
+    },
+    {
+      "id": "USAGESRC-002",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestPollConvertsTheSnapshotWithoutLosingTheExpiryMarker",
+      "source": "monitor.poll",
+      "future_phase": 5
+    },
+    {
+      "id": "USAGESRC-003",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestPollWithNoSourceInstalledRefuses",
+      "source": "monitor.usageSource",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDEUSAGE-001",
+      "area": "providers/claude",
+      "classification": "LEGACY-CONTRACT",
+      "test": "internal/providers/claude.TestPollSendsTheOAuthBetaRequest",
+      "source": "claude.UsageSource",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDEUSAGE-002",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestPollOn401ReturnsAStampedExpiredSnapshot",
+      "source": "claude.UsageSource.Poll",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDEUSAGE-003",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestPollDoesNotReadAnUnboundedBody",
+      "source": "claude.UsageSource.Poll",
+      "future_phase": 5
+    },
+    {
+      "id": "SAFETY-003",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestANonClaudeProviderGetsNoUsageSource",
+      "source": "usageSourceFor",
+      "future_phase": 5
+    },
+    {
+      "id": "USAGESRC-004",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestPollRefusesAReadingWhoseWindowsAreAllUnmodelled",
+      "source": "monitor.poll",
+      "future_phase": 5
+    },
+    {
+      "id": "USAGESRC-005",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestPollIgnoresAnAccountItDoesNotNeed",
+      "source": "provider.UsageRequest",
       "future_phase": 5
     },
     {

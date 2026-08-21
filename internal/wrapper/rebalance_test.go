@@ -1,15 +1,16 @@
 package wrapper
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"errors"
 	"github.com/inulute/cux/internal/config"
 	"github.com/inulute/cux/internal/history"
+	"github.com/inulute/cux/internal/monitor"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/store"
 	"github.com/inulute/cux/internal/usage"
 )
@@ -41,13 +42,9 @@ func rebalanceFixture(t *testing.T, priorityFive float64) {
 		t.Fatal(err)
 	}
 
-	// RefreshAll runs inside the evaluator; point it at a dead endpoint so
-	// the seeded cache survives and the test stays hermetic.
-	apiDown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "down", http.StatusInternalServerError)
-	}))
-	t.Cleanup(apiDown.Close)
-	t.Setenv("CUX_USAGE_ENDPOINT", apiDown.URL)
+	// RefreshAll runs inside the evaluator; make it fail so the seeded
+	// cache survives and the test stays hermetic.
+	usageRefreshFails(t)
 
 	state := &store.State{
 		ActiveSlot: 2,
@@ -287,4 +284,25 @@ func TestRebalanceIsWiredIntoProduction(t *testing.T) {
 	if p.trigger != history.TriggerRebalance {
 		t.Fatalf("trigger = %q; TriggerRebalance is no longer emitted", p.trigger)
 	}
+}
+
+// usageRefreshFails installs a usage source that always errors, so a
+// test that only needs "the refresh did not succeed" says so directly.
+//
+// These call sites used to point CUX_USAGE_ENDPOINT at a dead httptest
+// server. That worked because internal/usage owned the HTTP client;
+// since #63 the endpoint belongs to internal/providers/claude, which an
+// orchestrator's tests have no business importing. A source that refuses
+// is what those tests actually wanted — it cannot accidentally succeed,
+// and it does not depend on an env var this package no longer owns.
+func usageRefreshFails(t *testing.T) {
+	t.Helper()
+	monitor.SetUsageSource(refusingUsageSource{})
+	t.Cleanup(func() { monitor.SetUsageSource(nil) })
+}
+
+type refusingUsageSource struct{}
+
+func (refusingUsageSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) {
+	return provider.UsageSnapshot{}, errors.New("usage endpoint unavailable in test")
 }
