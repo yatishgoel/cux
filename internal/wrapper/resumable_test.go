@@ -138,3 +138,45 @@ func (s *scriptedSessions) Discover(string) (provider.SessionRef, bool) {
 func (s *scriptedSessions) AwaitTranscript(string, provider.SessionRef, time.Duration) bool {
 	panic("resumableSession must not touch the filesystem")
 }
+
+// The policy over every shared case, for a session that has completed a
+// turn and one that has not.
+//
+// This is the other half of the resume split (#62), paired with
+// internal/providers/claude.TestClaudeGrammarProducesTheSharedSeamAnswers
+// through testdata/resume-cases.json. Together they restore what the
+// pre-split RESUME-001 asserted directly: that every syntactic form of
+// the resume flag reaches the same policy outcome. The table above pins
+// the interesting individual cases; this pins the whole set.
+func TestResumableSessionOverTheSharedCases(t *testing.T) {
+	for _, c := range loadResumeCases(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ss := &scriptedSessions{names: c.Seam.Names, named: c.Seam.Named, usable: c.Seam.Usable}
+
+			// No session reported and no completed turn: the argv is the
+			// only evidence a transcript exists, so a usable id resumes
+			// and nothing else does.
+			ref, ok := resumableSession(ss, "", c.Argv, true, false)
+			wantOK := c.Seam.Usable
+			if ok != wantOK {
+				t.Errorf("argv-only: resumableSession = (%q,%v), want ok=%v", ref.ID, ok, wantOK)
+			}
+			if ok && ref.ID != c.Seam.Named {
+				t.Errorf("argv-only: resumed %q, want %q", ref.ID, c.Seam.Named)
+			}
+
+			// A hook-reported session outranks the argv in every case,
+			// usable or not.
+			ref, ok = resumableSession(ss, "hook-sid", c.Argv, true, true)
+			if !ok || ref.ID != "hook-sid" {
+				t.Errorf("hook id should win: got (%q,%v)", ref.ID, ok)
+			}
+
+			// auto_resume off short-circuits every path, including an
+			// explicit resume argv (RESUME-003).
+			if _, ok := resumableSession(ss, "hook-sid", c.Argv, false, true); ok {
+				t.Error("auto_resume=false resumed anyway")
+			}
+		})
+	}
+}

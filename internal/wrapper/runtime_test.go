@@ -108,6 +108,29 @@ func TestRunRefusesANilRuntime(t *testing.T) {
 	}
 }
 
+// The same refusal for session support. Both guards catch the same
+// shape — a dispatch with no arm for this provider returning the zero
+// value — and a test for one is not a test for the other.
+func TestRunRefusesNilSessionSupport(t *testing.T) {
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := Run(pctx, &fakeRuntime{}, nil, nil, io.Discard)
+	if err == nil {
+		t.Fatal("the supervisor ran with no session support")
+	}
+	if code == 0 {
+		t.Errorf("exit code = %d, want non-zero", code)
+	}
+	if !strings.Contains(err.Error(), "no session support") {
+		t.Errorf("error = %q, want it to say there is no session support", err)
+	}
+	if !strings.Contains(err.Error(), string(provider.Claude)) {
+		t.Errorf("error = %q, want it to name the provider", err)
+	}
+}
+
 // RUNTIME-002: launch drives whatever runtime it is given, and asks it
 // for nothing Claude-specific.
 //

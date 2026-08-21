@@ -1,6 +1,10 @@
 package claude
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/inulute/cux/internal/provider"
+)
 
 // Characterization tests for cross-function invariants in Claude's argv
 // grammar.
@@ -145,34 +149,36 @@ func TestInlineValueIsNotSubjectToTheLeadingDashGuard(t *testing.T) {
 	}
 }
 
-// The argvs internal/wrapper.TestResumableSession states seam answers
-// for, checked against the real grammar. That table says what the policy
-// assumes; this says the assumption is true of Claude.
+// Claude's grammar produces exactly the seam answers the policy table is
+// written against, for every shared case.
 //
-// Without this pair, moving the grammar behind the seam would have
-// turned one test of the whole into two tests of halves that never meet.
-func TestNamedSessionMatchesTheResumablePolicyCases(t *testing.T) {
-	cases := []struct {
-		argv   []string
-		names  bool
-		named  string
-		usable bool
-	}{
-		{[]string{"--verbose"}, false, "", false},
-		{[]string{"--resume", "sid-1"}, true, "sid-1", true},
-		{[]string{"--resume", "sid-1", "Go continue."}, true, "sid-1", true},
-		{[]string{"--resume", "sid-from-argv"}, true, "sid-from-argv", true},
-		{[]string{"--dangerously-skip-permissions", "--resume"}, true, "", false},
-		{[]string{"--resume", "--verbose"}, true, "--verbose", false},
-	}
+// This is one half of the resume split (#62). The other half —
+// internal/wrapper.TestResumableSessionOverTheSharedCases — asserts what
+// the policy does with those answers. Both read the same file, so a case
+// added to it obliges both packages; neither can drift into asserting
+// something the other never sees.
+//
+// It covers all four syntactic forms of the resume flag, which is what
+// RESUME-001 is for: before #9, --resume=abc123 silently skipped the
+// hard-limit preflight and lost the resumable-session fallback, and no
+// cux behavior may depend on which form the user typed.
+func TestClaudeGrammarProducesTheSharedSeamAnswers(t *testing.T) {
 	s := NewSessions()
-	for _, c := range cases {
-		if got := s.NamesSession(c.argv); got != c.names {
-			t.Errorf("NamesSession(%v) = %v, want %v", c.argv, got, c.names)
-		}
-		ref, usable := s.NamedSession(c.argv)
-		if ref.ID != c.named || usable != c.usable {
-			t.Errorf("NamedSession(%v) = (%q,%v), want (%q,%v)", c.argv, ref.ID, usable, c.named, c.usable)
-		}
+	for _, c := range loadResumeCases(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			if got := s.NamesSession(c.Argv); got != c.Seam.Names {
+				t.Errorf("NamesSession(%v) = %v, want %v", c.Argv, got, c.Seam.Names)
+			}
+			ref, usable := s.NamedSession(c.Argv)
+			if ref.ID != c.Seam.Named {
+				t.Errorf("NamedSession(%v) = %q, want %q", c.Argv, ref.ID, c.Seam.Named)
+			}
+			if usable != c.Seam.Usable {
+				t.Errorf("NamedSession(%v) usable = %v, want %v", c.Argv, usable, c.Seam.Usable)
+			}
+			if ref.ID != "" && ref.Provider != provider.Claude {
+				t.Errorf("NamedSession(%v) provider = %q, want claude", c.Argv, ref.Provider)
+			}
+		})
 	}
 }

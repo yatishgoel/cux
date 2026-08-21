@@ -1948,7 +1948,7 @@
       "id": "SESSION-004",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/wrapper.TestResumableSession",
+      "test": "internal/wrapper.TestResumableSessionOverTheSharedCases",
       "source": "wrapper.resumableSession",
       "future_phase": 5
     },

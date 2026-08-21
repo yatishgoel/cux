@@ -51,11 +51,13 @@ const (
 	envWrapped    = "CUX_WRAPPED"
 	envWrapperPID = "CUX_WRAPPER_PID"
 
-	pollInterval           = 100 * time.Millisecond
-	transcriptWaitTimeout  = 2 * time.Second
-	transcriptStableWindow = 200 * time.Millisecond
-	transcriptPollInterval = 50 * time.Millisecond
-	resumeRetryExtraWait   = 500 * time.Millisecond
+	pollInterval = 100 * time.Millisecond
+	// How long the supervisor is willing to wait for a conversation
+	// record to settle before relaunching. How the provider decides it
+	// HAS settled — the stability window and poll interval — went with
+	// the transcript layout in #62.
+	transcriptWaitTimeout = 2 * time.Second
+	resumeRetryExtraWait  = 500 * time.Millisecond
 )
 
 // crlfWriter translates \n to \r\n so wrapper narration renders

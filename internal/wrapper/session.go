@@ -60,6 +60,16 @@ type Sessions interface {
 	// It fails rather than guesses when ref belongs to another provider:
 	// building a continuation for a session this adapter does not own is
 	// how a Codex thread id ends up as a Claude --resume argument.
+	//
+	// Worth being precise about what that catches today, because the
+	// guard reads stronger than it is: every ref the supervisor holds
+	// came from this same seam, and Ref stamps its own provider onto
+	// whatever id it is given, so no production path can currently
+	// produce a foreign ref. The check is a boundary assertion for refs
+	// built elsewhere — and for when Ref goes away. The real hazard is
+	// upstream of it: Claude's hook transport reports a bare id that Ref
+	// labels without evidence. #64 replaces that transport, and until it
+	// does, the labelling is the weak link, not this.
 	ResumeArgv(argv []string, ref provider.SessionRef, message string) ([]string, error)
 
 	// Discover returns the session the agent most likely just used in
