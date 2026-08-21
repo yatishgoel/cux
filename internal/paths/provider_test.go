@@ -1,6 +1,7 @@
 package paths
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,6 +29,30 @@ func isolate(t *testing.T) {
 // them, because re-deriving would pass for any consistent change.
 func TestExistingPathsAreUnchanged(t *testing.T) {
 	isolate(t)
+
+	// BackupRoot is pinned first, independently. The earlier version
+	// derived every expectation from BackupRoot() and so was blind to
+	// BackupRoot itself moving — both sides would shift together and
+	// every case would still pass. That is the single most catastrophic
+	// path change possible: it orphans ALL state on EVERY installation,
+	// not one directory.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch Detect() {
+	case Linux:
+		want := filepath.Join(os.Getenv("XDG_DATA_HOME"), "cux")
+		if BackupRoot() != want {
+			t.Fatalf("BackupRoot = %q, want %q", BackupRoot(), want)
+		}
+	default:
+		want := filepath.Join(home, ".cux")
+		if BackupRoot() != want {
+			t.Fatalf("BackupRoot = %q, want %q", BackupRoot(), want)
+		}
+	}
+
 	root := BackupRoot()
 
 	cases := []struct {
@@ -46,6 +71,10 @@ func TestExistingPathsAreUnchanged(t *testing.T) {
 		{"ReplayFlagFile", ReplayFlagFile(42), filepath.Join(root, "runtime", "replay-42.flag")},
 		{"AccountDir", AccountDir(1, "a@x.test"), filepath.Join(root, "accounts", "01-a@x.test")},
 		{"AccountDir slot 12", AccountDir(12, "b@x.test"), filepath.Join(root, "accounts", "12-b@x.test")},
+		{"PendingFile", PendingFile(), filepath.Join(root, "runtime", "pending.json")},
+		{"ClaudeDir", ClaudeDir(), filepath.Join(home, ".claude")},
+		{"ClaudeCredentials", ClaudeCredentials(), filepath.Join(home, ".claude", ".credentials.json")},
+		{"ClaudeProjectsDir", ClaudeProjectsDir(), filepath.Join(home, ".claude", "projects")},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
@@ -221,7 +250,7 @@ func TestProviderTreeIsANewNamespace(t *testing.T) {
 	isolate(t)
 	root := BackupRoot()
 
-	if !strings.HasPrefix(ProvidersRoot(), root) {
+	if !strings.HasPrefix(ProvidersRoot(), root+string(filepath.Separator)) {
 		t.Errorf("the providers root %q is outside BackupRoot %q", ProvidersRoot(), root)
 	}
 	for name, existing := range map[string]string{
@@ -231,7 +260,7 @@ func TestProviderTreeIsANewNamespace(t *testing.T) {
 		"lock":     LockFile(),
 		"histlock": HistoryLockFile(),
 	} {
-		if strings.HasPrefix(existing, ProvidersRoot()) {
+		if strings.HasPrefix(existing, ProvidersRoot()+string(filepath.Separator)) {
 			t.Errorf("%s (%q) is inside the new providers tree; nothing should have moved", name, existing)
 		}
 	}
@@ -294,22 +323,79 @@ func TestAccountLocksAreDistinctPerProviderAndSlot(t *testing.T) {
 	}
 }
 
-// PROVIDERPATH-009: current synchronisation is not weakened.
+// PROVIDERPATH-009: no production code acquires the new locks.
 //
-// This slice adds primitives; it does not split a live lock. Splitting
-// one CHANGES A PATH, and two cux versions taking different lock files
-// no longer exclude each other — an older build would keep taking .lock
-// while a newer one took the provider lock, and both would write
-// state.json believing they held it. So nothing acquires the new locks,
-// and the global one still guards everything it did.
+// Splitting a live lock CHANGES A PATH, and two cux versions taking
+// different lock files no longer exclude each other — an older build
+// would keep taking .lock while a newer one took the provider lock, and
+// both would write state.json believing they held it. A live split is a
+// migration, not a primitive.
+//
+// The earlier version of this test asserted nothing about production
+// code: it re-checked LockFile() and HistoryLockFile(), two assertions
+// already made verbatim above, and would have passed unchanged the day
+// someone wired monitor.refreshAll to a provider lock. This scans the
+// tree instead.
 func TestNoProductionCodeTakesTheNewLocksYet(t *testing.T) {
-	isolate(t)
+	root := repoRoot(t)
 
-	// The global lock is still where every existing acquirer looks.
-	if LockFile() != filepath.Join(BackupRoot(), ".lock") {
-		t.Fatalf("the global lock moved to %q", LockFile())
+	var offenders []string
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			switch info.Name() {
+			case ".git", "node_modules", "testdata":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		// The declarations themselves live here.
+		if strings.HasSuffix(path, filepath.Join("internal", "paths", "provider.go")) {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, fn := range []string{"ProviderLockFile", "ProviderAccountLockFile"} {
+			if strings.Contains(string(b), fn) {
+				rel, _ := filepath.Rel(root, path)
+				offenders = append(offenders, rel+" references "+fn)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if HistoryLockFile() != filepath.Join(BackupRoot(), ".history.lock") {
-		t.Fatalf("the history lock moved to %q", HistoryLockFile())
+	if len(offenders) > 0 {
+		t.Fatalf("production code acquires a provider lock, which splits mutual exclusion across cux versions:\n  %s",
+			strings.Join(offenders, "\n  "))
 	}
+}
+
+// repoRoot walks up to the directory holding go.mod.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	t.Fatal("could not locate go.mod above the test working directory")
+	return ""
 }

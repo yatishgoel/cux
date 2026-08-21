@@ -1693,7 +1693,7 @@
       "area": "paths",
       "classification": "INTENDED",
       "test": "TestProviderIdentifiersCannotEscapeTheTree",
-      "source": "paths.checkProviderSegment",
+      "source": "provider.ID.Known",
       "future_phase": 4
     },
     {
@@ -1717,7 +1717,7 @@
       "area": "paths",
       "classification": "INTENDED",
       "test": "TestNoProductionCodeTakesTheNewLocksYet",
-      "source": "paths.LockFile",
+      "source": "paths.ProviderLockFile",
       "future_phase": 4
     }
   ]

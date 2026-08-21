@@ -3,7 +3,6 @@ package paths
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/inulute/cux/internal/provider"
 )
@@ -112,55 +111,73 @@ func ProviderAccountDir(id provider.ID, slot int, email string) (string, error) 
 	return filepath.Join(dir, formatSlot(slot)+"-"+sanitizeEmail(email)), nil
 }
 
-// ProviderAccountLockFile returns the lock guarding one account's
-// credential material under one provider.
+// ProviderAccountLockFile returns the lock excluding concurrent CUX
+// operations on one account's stored credentials.
 //
-// Finer than a per-provider lock because one provider genuinely needs
-// it. Codex's refresh tokens rotate and are single-use: a stored copy
-// dies the moment the live process refreshes, so two writers race and
-// the loser is permanently logged out. That is a per-ACCOUNT invariant —
-// one writer per refresh token — and a provider-wide lock would
-// serialise unrelated accounts to enforce it.
+// What this can and cannot do, stated precisely, because the obvious
+// justification for it is wrong.
 //
-// Claude has no such requirement; its tokens are re-refreshable. Nothing
-// takes this lock today.
+// It cannot enforce "one writer per refresh token". That invariant
+// matters — Codex's refresh tokens rotate and are single-use, so a stored
+// copy dies the moment the live process refreshes and the loser of a race
+// is permanently logged out — but the other writer is the PROVIDER'S OWN
+// PROCESS, which knows nothing about a lock file under cux's root. These
+// are advisory flocks; they exclude cooperating processes only.
+//
+// What it can do is let two cux processes work on different accounts at
+// once instead of serialising on one provider-wide lock. That is a real
+// but modest benefit, and it is the only claim made here.
+//
+// Note the key is the SLOT, which is cux's own recycled allocation index
+// rather than account identity: remove slot 3 and add a different login,
+// and this becomes that login's lock. Harmless for mutual exclusion,
+// wrong for anything that wanted to reason about an account over time —
+// provider.AccountRef.Key exists for that.
+//
+// Nothing takes this lock today.
 func ProviderAccountLockFile(id provider.ID, slot int) (string, error) {
-	dir, err := ProviderAccountsDir(id)
+	root, err := ProviderRoot(id)
 	if err != nil {
 		return "", err
 	}
 	if slot <= 0 {
 		return "", fmt.Errorf("paths: slot %d is not a valid account slot", slot)
 	}
-	return filepath.Join(dir, formatSlot(slot)+".lock"), nil
+	// A sibling directory rather than a file inside accounts/. Nothing
+	// enumerates accounts/ today, but Phase 5's migration is exactly the
+	// thing that will have to — and a scanner reading leading digits
+	// would take "01.lock" for slot 1. Every other lock in cux is a
+	// dotfile in a directory nobody lists; this keeps that property.
+	return filepath.Join(root, "locks", formatSlot(slot)+".lock"), nil
 }
 
 // checkProviderSegment rejects any provider that must not become a path
 // component.
 //
-// Known() is the real gate — the set is closed and its members are
-// compile-time constants, so no caller-supplied string reaches here. The
-// explicit character checks below are therefore unreachable today, and
-// deliberately kept: they are what makes this function still correct if
-// the provider set ever becomes configurable, and their cost is a few
-// comparisons on a path that is not hot.
+// The closed provider set IS the guard, and it is the whole guard. Its
+// members are compile-time constants matching [a-z]+, so no
+// caller-supplied string can reach a path here.
+//
+// An earlier version added explicit character checks below this one —
+// separators, NUL, "..", filepath.IsAbs — as future-proofing for a
+// configurable provider set. They were deleted, because they were
+// unreachable AND would not have been sufficient if they weren't:
+// filepath.IsAbs("C:") is false on Unix, and nothing there handles
+// Windows reserved device names (CON, PRN, AUX, COM1), trailing dots or
+// spaces that Windows silently strips, leading dots, or case variants
+// that collide on a case-insensitive volume. Unreachable code that
+// CLAIMS to be a guard is worse than no code: whoever makes the set
+// configurable would read it, believe the segment check is handled, and
+// ship a hole.
+//
+// So: if the provider set ever becomes configurable, a real segment
+// validator has to be written, and the list above is what it owes.
 func checkProviderSegment(id provider.ID) error {
-	if !id.Known() {
-		if id == provider.Unknown {
-			return fmt.Errorf("paths: no provider given")
-		}
-		return fmt.Errorf("paths: unknown provider %q", string(id))
+	if id.Known() {
+		return nil
 	}
-	s := string(id)
-	switch {
-	case s == "" || s == "." || s == "..":
-		return fmt.Errorf("paths: provider %q is not a usable path segment", s)
-	case strings.ContainsAny(s, `/\`):
-		return fmt.Errorf("paths: provider %q contains a path separator", s)
-	case strings.ContainsRune(s, 0):
-		return fmt.Errorf("paths: provider %q contains a NUL", s)
-	case filepath.IsAbs(s):
-		return fmt.Errorf("paths: provider %q is an absolute path", s)
+	if id == provider.Unknown {
+		return fmt.Errorf("paths: no provider given")
 	}
-	return nil
+	return fmt.Errorf("paths: unknown provider %q", string(id))
 }

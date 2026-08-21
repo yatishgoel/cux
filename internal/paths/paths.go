@@ -148,7 +148,7 @@ func AccountDir(slot int, email string) string {
 //
 // Extracted from AccountDir so the provider-scoped constructor uses the
 // same one rather than a copy that could drift. Its output is unchanged
-// — TestAccountDirIsUnchanged pins that, because the directory names it
+// — TestAccountDirSanitisingIsUnchanged pins that, because the directory names it
 // produces already exist on every installation.
 func sanitizeEmail(email string) string {
 	return strings.Map(func(r rune) rune {
