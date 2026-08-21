@@ -12,6 +12,7 @@ import (
 	"github.com/inulute/cux/internal/creds"
 	"github.com/inulute/cux/internal/paths"
 	"github.com/inulute/cux/internal/provider"
+	"github.com/inulute/cux/internal/usage"
 )
 
 func TestSyncLiveIfActiveWritesOnlyMatchingLiveAccount(t *testing.T) {
@@ -134,7 +135,7 @@ func TestPollConvertsTheSnapshotWithoutLosingTheExpiryMarker(t *testing.T) {
 	stamped := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	src := stubSource{snap: provider.UsageSnapshot{TokenExpired: true, PolledAt: stamped}, err: errors.New("expired")}
 
-	got, err := poll(src, "tok")
+	got, err := poll(src, provider.UsageRequest{Token: "tok"})
 	if err == nil {
 		t.Fatal("the source's error was swallowed")
 	}
@@ -151,4 +152,63 @@ type stubSource struct {
 	err  error
 }
 
-func (s stubSource) Poll(string) (provider.UsageSnapshot, error) { return s.snap, s.err }
+func (s stubSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) { return s.snap, s.err }
+
+// A reading whose windows cux does not model is a failure, not an empty
+// reading.
+//
+// FromSnapshot drops an unknown window id silently — that is how Claude
+// tolerates Anthropic adding windows. But a provider whose windows are
+// none of Claude's four converts to an AccountUsage with every window
+// nil, and nil means "no information", which every consumer reads as
+// room. With a stamped PolledAt it would look fresh, so a fully
+// exhausted account would report capacity with no error and no log line.
+func TestPollRefusesAReadingWhoseWindowsAreAllUnmodelled(t *testing.T) {
+	src := stubSource{snap: provider.UsageSnapshot{
+		PolledAt: time.Now().UTC(),
+		Windows: []provider.UsageWindow{
+			{ID: "weekly", Role: provider.WindowDecisive, Utilization: 99},
+			{ID: "monthly", Role: provider.WindowDecisive, Utilization: 99},
+		},
+	}}
+
+	got, err := poll(src, provider.UsageRequest{Token: "tok"})
+	if err == nil {
+		t.Fatal("a reading cux models none of converted to an empty one and was accepted")
+	}
+	if !strings.Contains(err.Error(), "models none of them") {
+		t.Errorf("err = %q, want it to say the windows were not modelled", err)
+	}
+	if got != (usage.AccountUsage{}) {
+		t.Errorf("got %+v, want nothing rather than a fresh-looking empty reading", got)
+	}
+}
+
+// And it cannot fire for Claude, whose source builds its snapshot from
+// the same table FromSnapshot reads.
+func TestPollAcceptsAClaudeShapedReading(t *testing.T) {
+	reading := usage.AccountUsage{
+		FiveHour: &usage.Window{Utilization: 10},
+		SevenDay: &usage.Window{Utilization: 20},
+		PolledAt: time.Now().UTC(),
+	}
+	src := stubSource{snap: reading.Snapshot(provider.AccountRef{})}
+
+	got, err := poll(src, provider.UsageRequest{Token: "tok"})
+	if err != nil {
+		t.Fatalf("a Claude-shaped reading was refused: %v", err)
+	}
+	if got.FiveHour == nil || got.FiveHour.Utilization != 10 || got.SevenDay == nil || got.SevenDay.Utilization != 20 {
+		t.Errorf("converted = %+v, want the windows intact", got)
+	}
+}
+
+// A reading with no windows at all is not a modelling failure — it is an
+// account whose plan reports nothing, or an error path. It converts
+// quietly, as it always has.
+func TestPollAcceptsAReadingWithNoWindows(t *testing.T) {
+	src := stubSource{snap: provider.UsageSnapshot{PolledAt: time.Now().UTC()}}
+	if _, err := poll(src, provider.UsageRequest{Token: "tok"}); err != nil {
+		t.Fatalf("an empty reading was refused: %v", err)
+	}
+}

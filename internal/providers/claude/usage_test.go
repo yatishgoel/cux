@@ -48,7 +48,7 @@ func TestPollSendsTheOAuthBetaRequest(t *testing.T) {
 		fmt.Fprint(w, goodBody)
 	})
 
-	if _, err := NewUsageSource().Poll("tok-123"); err != nil {
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{Token: "tok-123"}); err != nil {
 		t.Fatal(err)
 	}
 	if got.Method != http.MethodGet {
@@ -65,7 +65,7 @@ func TestPollSendsTheOAuthBetaRequest(t *testing.T) {
 	}
 
 	t.Setenv(envBetaHeader, "oauth-2099-01-01")
-	if _, err := NewUsageSource().Poll("tok-123"); err != nil {
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{Token: "tok-123"}); err != nil {
 		t.Fatal(err)
 	}
 	if h := got.Header.Get("anthropic-beta"); h != "oauth-2099-01-01" {
@@ -78,7 +78,7 @@ func TestPollSendsTheOAuthBetaRequest(t *testing.T) {
 func TestPollProducesRoleAnnotatedWindows(t *testing.T) {
 	serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, goodBody) })
 
-	snap, err := NewUsageSource().Poll("tok")
+	snap, err := NewUsageSource().Poll(provider.UsageRequest{Token: "tok"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestPollOn401ReturnsAStampedExpiredSnapshot(t *testing.T) {
 	})
 
 	before := time.Now().UTC().Add(-time.Second)
-	snap, err := NewUsageSource().Poll("stale")
+	snap, err := NewUsageSource().Poll(provider.UsageRequest{Token: "stale"})
 	if !errors.Is(err, ErrTokenExpired) {
 		t.Fatalf("err = %v, want ErrTokenExpired", err)
 	}
@@ -151,7 +151,7 @@ func TestPollOnAnotherErrorStatusReportsIt(t *testing.T) {
 		http.Error(w, "upstream is unwell", http.StatusInternalServerError)
 	})
 
-	snap, err := NewUsageSource().Poll("tok")
+	snap, err := NewUsageSource().Poll(provider.UsageRequest{Token: "tok"})
 	if err == nil {
 		t.Fatal("a 500 succeeded")
 	}
@@ -170,7 +170,7 @@ func TestPollRejectsAnEmptyToken(t *testing.T) {
 	called := false
 	serve(t, func(w http.ResponseWriter, _ *http.Request) { called = true })
 
-	if _, err := NewUsageSource().Poll(""); err == nil {
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{Token: ""}); err == nil {
 		t.Fatal("polled with no token")
 	}
 	if called {
@@ -181,7 +181,7 @@ func TestPollRejectsAnEmptyToken(t *testing.T) {
 func TestPollReportsAnUndecodableBody(t *testing.T) {
 	serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "not json") })
 
-	if _, err := NewUsageSource().Poll("tok"); err == nil || !strings.Contains(err.Error(), "parse") {
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{Token: "tok"}); err == nil || !strings.Contains(err.Error(), "parse") {
 		t.Fatalf("err = %v, want a parse failure quoting the body", err)
 	}
 }
@@ -202,7 +202,7 @@ func TestPollDoesNotReadAnUnboundedBody(t *testing.T) {
 		fmt.Fprint(w, `"}`)
 	})
 
-	if _, err := NewUsageSource().Poll("tok"); err == nil {
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{Token: "tok"}); err == nil {
 		t.Fatal("read past the body limit and decoded anyway")
 	}
 }
@@ -213,11 +213,27 @@ func TestPollDoesNotReadAnUnboundedBody(t *testing.T) {
 func TestPollDoesNotInventAnAccount(t *testing.T) {
 	serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, goodBody) })
 
-	snap, err := NewUsageSource().Poll("tok")
+	snap, err := NewUsageSource().Poll(provider.UsageRequest{Token: "tok"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if snap.Account != (provider.AccountRef{}) {
 		t.Errorf("Account = %+v, want the zero ref", snap.Account)
+	}
+}
+
+// The request carries an account the source is free to ignore. Claude's
+// endpoint identifies the account from the bearer token, so the field is
+// not used — but a source must not fail because it was told more than it
+// needs.
+func TestPollIgnoresAnAccountItDoesNotNeed(t *testing.T) {
+	serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, goodBody) })
+
+	req := provider.UsageRequest{
+		Token:   "tok",
+		Account: provider.AccountRef{Provider: provider.Claude, Email: "a@x.test"},
+	}
+	if _, err := NewUsageSource().Poll(req); err != nil {
+		t.Fatalf("a request carrying an account was refused: %v", err)
 	}
 }

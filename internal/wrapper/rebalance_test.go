@@ -303,6 +303,6 @@ func usageRefreshFails(t *testing.T) {
 
 type refusingUsageSource struct{}
 
-func (refusingUsageSource) Poll(string) (provider.UsageSnapshot, error) {
+func (refusingUsageSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) {
 	return provider.UsageSnapshot{}, errors.New("usage endpoint unavailable in test")
 }

@@ -2,6 +2,8 @@ package monitor
 
 import (
 	"errors"
+	"fmt"
+	"sync"
 
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/usage"
@@ -34,11 +36,16 @@ import (
 // a zero PolledAt does not read as "unknown", it reads as "polled at the
 // epoch", which is stale enough to open every staleness gate at once.
 type UsageSource interface {
-	// Poll reads current usage for the credential token identifies.
+	// Poll reads current usage for one credential.
 	//
-	// token is an opaque credential, not necessarily an OAuth bearer:
-	// what it is and how it is presented is the provider's business.
-	Poll(token string) (provider.UsageSnapshot, error)
+	// The request is a struct, and that is the point of it: arity is the
+	// assumption, not the type. A provider whose endpoint wants an
+	// account id alongside the credential has nowhere to put it
+	// otherwise, and both workarounds are silent-corruption shapes —
+	// packing a second value into a string documented as opaque, or
+	// holding it in the source at construction, which breaks the moment
+	// one process serves two accounts.
+	Poll(provider.UsageRequest) (provider.UsageSnapshot, error)
 }
 
 // The installed source, and why it is package state.
@@ -55,16 +62,35 @@ type UsageSource interface {
 // poll Claude's endpoint with whatever credential it was handed, which
 // is the failure the fail-closed dispatch exists to prevent — arriving
 // through an omission rather than a switch arm.
-var source UsageSource
+// Exactly one source may be live per process, and installing a second
+// silently retargets every in-flight refresh. That is a Phase 6
+// constraint, not a detail: two providers in one process is the shape
+// this cannot express.
+//
+// Guarded by a mutex because the read is not always on the installing
+// goroutine — the supervisor launches a detached refresh
+// (RefreshAllCoalesced) whose goroutine can outlive whatever installed
+// the source. The env-var mechanism this replaced was accidentally safe,
+// since os.Getenv locks internally; a bare package variable is not.
+var (
+	sourceMu sync.RWMutex
+	source   UsageSource
+)
 
 // SetUsageSource installs the source monitor polls through. Call once,
 // at process start, before anything refreshes.
-func SetUsageSource(s UsageSource) { source = s }
+func SetUsageSource(s UsageSource) {
+	sourceMu.Lock()
+	defer sourceMu.Unlock()
+	source = s
+}
 
 // errNoUsageSource is what a poll gets when nobody installed a source.
 var errNoUsageSource = errors.New("monitor: no usage source installed for this provider")
 
 func usageSource() (UsageSource, error) {
+	sourceMu.RLock()
+	defer sourceMu.RUnlock()
 	if source == nil {
 		return nil, errNoUsageSource
 	}
@@ -89,7 +115,29 @@ func usageSource() (UsageSource, error) {
 // window whose role does not match the field it would land in — so a
 // deprioritising model window cannot be laundered into a decisive one on
 // the way through.
-func poll(src UsageSource, token string) (usage.AccountUsage, error) {
-	snap, err := src.Poll(token)
-	return usage.FromSnapshot(snap), err
+func poll(src UsageSource, req provider.UsageRequest) (usage.AccountUsage, error) {
+	snap, err := src.Poll(req)
+	converted := usage.FromSnapshot(snap)
+	if err != nil {
+		return converted, err
+	}
+	// A reading whose windows cux cannot model is not an empty reading.
+	//
+	// FromSnapshot drops a window whose id it does not know, silently and
+	// correctly — that is how Claude tolerates Anthropic adding windows.
+	// But a provider whose windows are none of Claude's four converts to
+	// an AccountUsage with every window nil, and nil means "no
+	// information", which every consumer reads as room. With a stamped
+	// PolledAt the reading looks fresh, so a fully exhausted account
+	// would report capacity with no error and no log line.
+	//
+	// This cannot fire for Claude: its source builds the snapshot from
+	// the same table FromSnapshot reads. It fires for the second provider
+	// on its first poll, which is where the answer is cheap.
+	if len(snap.Windows) > 0 && !converted.HasAnyWindow() {
+		return usage.AccountUsage{}, fmt.Errorf(
+			"monitor: the reading has %d window(s) and cux models none of them; "+
+				"a provider's windows must map onto the usage cache before it can be polled", len(snap.Windows))
+	}
+	return converted, nil
 }

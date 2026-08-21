@@ -25,6 +25,7 @@ import (
 	"github.com/inulute/cux/internal/creds"
 	"github.com/inulute/cux/internal/lockfile"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/store"
 	"github.com/inulute/cux/internal/usage"
 )
@@ -237,7 +238,7 @@ func refreshOne(slot int, email, orgUUID string, others []store.Account) (usage.
 	if err != nil {
 		return usage.AccountUsage{}, err
 	}
-	u, err := poll(src, token)
+	u, err := poll(src, provider.UsageRequest{Token: token})
 	if err == nil {
 		if _, writeErr := syncLiveIfActive(email, orgUUID, blob); writeErr != nil {
 			return usage.AccountUsage{}, fmt.Errorf("monitor: save active live token: %w", writeErr)
@@ -268,7 +269,7 @@ func refreshOne(slot int, email, orgUUID string, others []store.Account) (usage.
 	if tokErr != nil {
 		return u, err
 	}
-	u2, err2 := poll(src, liveToken)
+	u2, err2 := poll(src, provider.UsageRequest{Token: liveToken})
 	if err2 != nil {
 		return u, err
 	}

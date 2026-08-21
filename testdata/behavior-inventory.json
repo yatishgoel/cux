@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 236,
+    "INTENDED": 238,
     "UNRESOLVED": 5,
     "LEGACY-CONTRACT": 6
   },
@@ -2022,6 +2022,22 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestANonClaudeProviderGetsNoUsageSource",
       "source": "usageSourceFor",
+      "future_phase": 5
+    },
+    {
+      "id": "USAGESRC-004",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestPollRefusesAReadingWhoseWindowsAreAllUnmodelled",
+      "source": "monitor.poll",
+      "future_phase": 5
+    },
+    {
+      "id": "USAGESRC-005",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestPollIgnoresAnAccountItDoesNotNeed",
+      "source": "provider.UsageRequest",
       "future_phase": 5
     },
     {

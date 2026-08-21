@@ -142,8 +142,8 @@ func TestHandleAutoSwitchPrompt_HardBlock_Threshold100(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// RefreshAll runs inside the hook, so point the usage API at a local
-	// server that always fails. The seeded cache below then survives the
+	// RefreshAll runs inside the hook; make it fail so the seeded cache
+	// survives. The seeded cache below then survives the
 	// refresh — refreshOne returns the fetch error without caching — which
 	// is what this test needs, and it stays hermetic.
 	//
@@ -452,6 +452,6 @@ func usageRefreshFails(t *testing.T) {
 
 type refusingUsageSource struct{}
 
-func (refusingUsageSource) Poll(string) (provider.UsageSnapshot, error) {
+func (refusingUsageSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) {
 	return provider.UsageSnapshot{}, errors.New("usage endpoint unavailable in test")
 }

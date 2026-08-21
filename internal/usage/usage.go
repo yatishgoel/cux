@@ -309,3 +309,13 @@ func IsOverThresholdAt(u AccountUsage, t Thresholds, now time.Time) (over bool, 
 func cachePath() string {
 	return filepath.Join(paths.RuntimeDir(), cacheFileName)
 }
+
+// HasAnyWindow reports whether this reading carries any window at all.
+//
+// The distinction it exists for is between "every window is at zero" and
+// "cux modelled none of what was reported". Both look like an
+// AccountUsage with four nil pointers, and nil reads as no information,
+// which reads as room.
+func (u AccountUsage) HasAnyWindow() bool {
+	return u.FiveHour != nil || u.SevenDay != nil || u.SevenDaySonnet != nil || u.SevenDayOpus != nil
+}

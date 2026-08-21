@@ -65,7 +65,8 @@ type apiResponse struct {
 // The snapshot carries no account. This source is given a credential,
 // not an identity, and inventing one here would be asserting something
 // it was never told — the caller knows which account it polled for.
-func (s *UsageSource) Poll(token string) (provider.UsageSnapshot, error) {
+func (s *UsageSource) Poll(want provider.UsageRequest) (provider.UsageSnapshot, error) {
+	token := want.Token
 	if token == "" {
 		return provider.UsageSnapshot{}, fmt.Errorf("usage: empty access token")
 	}
