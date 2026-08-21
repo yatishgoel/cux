@@ -2171,7 +2171,8 @@ USAGE
   cux run [claude-args...]                same, explicit
   cux add [--slot N] [--alias NAME] [--no-alias] [--force]
                                           add the currently logged-in account
-  cux list                                list managed accounts
+  cux list [--refresh]                    list managed accounts (--refresh fetches
+                                          fresh usage first)
   cux alias <slot|email|alias> <name>     set a short alias (e.g. work, personal)
   cux project create <name> [--dir PATH]  scope a directory to its own seat pool
   cux project assign <name> <seat> [...]  add seats to a project (seats can be shared)
@@ -2183,9 +2184,13 @@ USAGE
                                           restart unless run from /switch inside)
   cux force-switch [slot|email|alias]     emergency swap for an active cux session
                                           when Claude will not run /switch
+                                          (alias: cux rescue-switch)
   cux remove [--force] <slot|email|alias> remove an account from cux
-  cux status                              show live login + cux state
+  cux status [--no-refresh]               show live login + cux state (--no-refresh
+                                          uses the cached usage without fetching)
   cux sessions                            list running cux sessions (heartbeat registry)
+  cux attach [pid]                        mirror a running cux session into this
+                                          terminal (needs attach enabled; Ctrl+\ detaches)
   cux support                             show support URL
   cux docs                                show documentation URL
   cux setup                               install /switch, /cux:* + Claude Code hooks

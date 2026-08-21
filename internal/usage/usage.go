@@ -59,7 +59,9 @@ type AccountUsage struct {
 	TokenExpired   bool      `json:"token_expired,omitempty"`
 }
 
-// Cache is the on-disk usage cache, keyed by account email.
+// Cache is the on-disk usage cache, keyed by Account.CacheKey() —
+// "uuid|org", so each organization seat gets its own entry. Lookup
+// falls back to the bare email for caches written before seat keying.
 type Cache map[string]AccountUsage
 
 // StaleAfter is how long a cached reading may stand in for a live one.
