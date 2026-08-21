@@ -9,7 +9,7 @@
 // dependency tree; we exit 0 so peers don't blow up. The bin shim
 // detects a missing binary at runtime and prints a clear error.
 
-import { createWriteStream, existsSync, mkdirSync, chmodSync, createReadStream, readFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, chmodSync, createReadStream, readFileSync, rmSync } from "node:fs";
 import { delimiter, dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -108,6 +108,27 @@ async function sha256(path) {
   return hash.digest("hex");
 }
 
+// parseChecksumSidecar extracts the expected digest from a .sha256 body.
+// The release workflow writes `sha256sum` output ("<64 hex>  <name>"),
+// but a bare digest is accepted too.
+//
+// Deliberately strict, mirroring updater.parseChecksumSidecar in Go:
+// anything that is not a well-formed SHA-256 digest throws rather than
+// silently disabling verification.
+function parseChecksumSidecar(body) {
+  const fields = String(body).trim().split(/\s+/).filter(Boolean);
+  if (fields.length === 0) {
+    throw new Error("checksum sidecar is empty");
+  }
+  const want = fields[0].toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(want)) {
+    throw new Error(
+      `checksum sidecar is malformed: expected a 64-character SHA-256 digest, got ${want.length} characters`,
+    );
+  }
+  return want;
+}
+
 function pathEnvValue() {
   return process.env.PATH || process.env.Path || process.env.path || "";
 }
@@ -171,22 +192,30 @@ async function main() {
   console.error(`cux: downloading ${asset} from ${binURL}`);
   await download(binURL, binPath);
 
-  // The release workflow publishes a sibling .sha256. Verifying it is
-  // a cheap defence against transport corruption and a basic supply-chain
-  // sanity check; if the sidecar is missing we still proceed (older
-  // releases may not have it) but warn.
+  // Verify the sibling .sha256 before the binary is usable. This is a
+  // hard gate, matching internal/updater/selfupdate.go: an unverifiable
+  // download is never left in place.
+  //
+  // This used to fail open in three separate ways — any fetch or read
+  // error skipped verification entirely, an empty sidecar made `expected`
+  // falsy so the comparison was skipped, and a genuine mismatch exited 0
+  // leaving the binary on disk. On Windows no chmod is required, so that
+  // mismatched binary was simply the one the bin shim resolved.
   try {
     await download(sumURL, sumPath);
-    const expected = readFileSync(sumPath, "utf8").trim().split(/\s+/)[0];
+    const expected = parseChecksumSidecar(readFileSync(sumPath, "utf8"));
     const actual = await sha256(binPath);
-    if (expected && actual !== expected) {
-      console.error(
-        `cux: SHA256 mismatch on downloaded binary (expected ${expected}, got ${actual}).`,
+    if (actual !== expected) {
+      throw new Error(
+        `SHA256 mismatch: expected ${expected}, got ${actual}`,
       );
-      process.exit(0); // soft-fail; bin shim will surface a clearer error
     }
   } catch (e) {
-    console.error(`cux: skipping checksum verification (${e.message})`);
+    // Remove the unverified binary so the bin shim cannot resolve it.
+    rmSync(binPath, { force: true });
+    console.error(`cux: refusing to install ${version}: ${e.message || e}`);
+    console.error("cux: the downloaded binary could not be verified and has been discarded.");
+    process.exit(1);
   }
 
   if (process.platform !== "win32") {

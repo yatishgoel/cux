@@ -71,16 +71,18 @@ func TestVerifyChecksumAcceptsAValidSidecar(t *testing.T) {
 func TestVerifyChecksumToleratesWhitespace(t *testing.T) {
 	path, digest := writePayload(t, "payload")
 
-	for _, body := range []string{
-		"  " + digest + "  cux\n",
-		"\n\t" + digest + "\n",
-		digest + "\r\n",
-		digest + " *cux-linux-amd64\n", // binary-mode marker
+	for _, c := range []struct{ name, body string }{
+		{"leading and trailing", "  " + digest + "  cux\n"},
+		{"newline and tab", "\n\t" + digest + "\n"},
+		{"crlf", digest + "\r\n"},
+		{"binary-mode marker", digest + " *cux-linux-amd64\n"},
 	} {
-		url := sidecarServer(t, http.StatusOK, body)
-		if err := verifyChecksum(path, url); err != nil {
-			t.Errorf("whitespace variant %q rejected: %v", body, err)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			url := sidecarServer(t, http.StatusOK, c.body)
+			if err := verifyChecksum(path, url); err != nil {
+				t.Errorf("whitespace variant %q rejected: %v", c.body, err)
+			}
+		})
 	}
 }
 
@@ -105,10 +107,11 @@ func TestVerifyChecksumRejectsMismatch(t *testing.T) {
 func TestVerifyChecksumRejectsEmptySidecarWithoutPanicking(t *testing.T) {
 	path, _ := writePayload(t, "payload")
 
-	for name, body := range map[string]string{
-		"empty":      "",
-		"whitespace": "   \n\t\r\n  ",
+	for _, c := range []struct{ name, body string }{
+		{"empty", ""},
+		{"whitespace", "   \n\t\r\n  "},
 	} {
+		name, body := c.name, c.body
 		t.Run(name, func(t *testing.T) {
 			url := sidecarServer(t, http.StatusOK, body)
 			err := verifyChecksum(path, url) // must not panic
@@ -128,15 +131,17 @@ func TestVerifyChecksumRejectsEmptySidecarWithoutPanicking(t *testing.T) {
 func TestVerifyChecksumRejectsMalformedSidecar(t *testing.T) {
 	path, _ := writePayload(t, "payload")
 
-	cases := map[string]string{
-		"too short":          "abc123",
-		"too long":           strings.Repeat("a", 65),
-		"not hex":            strings.Repeat("z", 64),
-		"html error page":    "<!doctype html><html><body>404</body></html>",
-		"truncated download": strings.Repeat("a", 63),
+	cases := []struct{ name, body string }{
+		{"too short", "abc123"},
+		{"too long", strings.Repeat("a", 65)},
+		{"not hex", strings.Repeat("z", 64)},
+		{"html error page", "<!doctype html><html><body>404</body></html>"},
+		{"truncated download", strings.Repeat("a", 63)},
+		{"invalid utf-8", strings.Repeat("\xff", 64)},
 	}
 
-	for name, body := range cases {
+	for _, c := range cases {
+		name, body := c.name, c.body
 		t.Run(name, func(t *testing.T) {
 			url := sidecarServer(t, http.StatusOK, body)
 			err := verifyChecksum(path, url)
@@ -170,13 +175,10 @@ func TestVerifyChecksumRejectsMissingSidecar(t *testing.T) {
 func TestVerifyChecksumRejectsUnreachableSidecar(t *testing.T) {
 	path, _ := writePayload(t, "payload")
 
-	// A server that is closed immediately, so the URL is well-formed but
-	// nothing is listening.
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	url := srv.URL + "/sum"
-	srv.Close()
-
-	err := verifyChecksum(path, url)
+	// Port 1 is not bindable by an unprivileged process, so this URL is
+	// well-formed and reliably unreachable. Reusing a just-closed
+	// httptest port would race anything else binding it.
+	err := verifyChecksum(path, "http://127.0.0.1:1/sum")
 	if err == nil {
 		t.Fatal("an unreachable sidecar skipped verification instead of failing")
 	}
@@ -217,6 +219,11 @@ func TestParseChecksumSidecar(t *testing.T) {
 		{"short", "abc", "", true},
 		{"long", valid + "ab", "", true},
 		{"non-hex", strings.Repeat("zz", 32), "", true},
+		// strings.ToLower replaces each invalid byte with U+FFFD, so a
+		// 64-byte non-UTF-8 field becomes 192 bytes and is caught by the
+		// length check. That ordering is load-bearing: checking length
+		// before lowercasing would let this reach hex.DecodeString.
+		{"invalid utf-8", strings.Repeat("\xff", 64), "", true},
 	}
 
 	for _, c := range cases {
@@ -238,17 +245,36 @@ func TestParseChecksumSidecar(t *testing.T) {
 	}
 }
 
-// UPD-010: fileSHA256 agrees with crypto/sha256 over the same bytes, so
-// a passing verification really does mean the bytes match.
+// UPD-010: fileSHA256 really computes SHA-256.
+//
+// The first assertion uses a published test vector rather than a digest
+// computed by the same stdlib call chain the implementation uses, so it
+// would catch a wrong algorithm — not merely wrong plumbing.
 func TestFileSHA256MatchesKnownDigest(t *testing.T) {
-	path, digest := writePayload(t, "cux release payload\n")
+	const (
+		vector    = "abc"
+		vectorSHA = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	)
+	fixed := filepath.Join(t.TempDir(), "vector")
+	if err := os.WriteFile(fixed, []byte(vector), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := fileSHA256(fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != vectorSHA {
+		t.Fatalf("fileSHA256(%q) = %s, want the published vector %s", vector, got, vectorSHA)
+	}
 
-	got, err := fileSHA256(path)
+	// And that it streams a larger file correctly.
+	path, digest := writePayload(t, strings.Repeat("cux release payload\n", 4096))
+	got, err = fileSHA256(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != digest {
-		t.Fatalf("fileSHA256 = %s, want %s", got, digest)
+		t.Fatalf("fileSHA256 over a multi-block file = %s, want %s", got, digest)
 	}
 
 	if _, err := fileSHA256(filepath.Join(t.TempDir(), "nope")); err == nil {

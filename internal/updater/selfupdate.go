@@ -178,6 +178,10 @@ func downloadTo(url string, dst *os.File) error {
 // sha256HexLen is the length of a SHA-256 digest in lowercase hex.
 const sha256HexLen = 64
 
+// sumClient fetches the checksum sidecar. Bounded so a stalled server
+// cannot wedge an upgrade at the verification gate.
+var sumClient = &http.Client{Timeout: httpTimeout}
+
 // parseChecksumSidecar extracts the expected digest from a .sha256 sidecar
 // body. The release workflow writes `sha256sum` output, which is
 // "<64 hex chars>  <filename>", but a bare digest is also accepted.
@@ -227,7 +231,11 @@ func fileSHA256(path string) (string, error) {
 // anyway. Since cux replaces its own executable, that made a tampered or
 // truncated release asset arbitrary code execution.
 func verifyChecksum(path, sumURL string) error {
-	resp, err := http.Get(sumURL) //nolint:noctx
+	// The sidecar fetch is now a mandatory gate, so it must not be able to
+	// hang cux upgrade indefinitely. downloadTo deliberately keeps the
+	// default client: the binary is megabytes and this timeout is tuned
+	// for a few hundred bytes of sidecar.
+	resp, err := sumClient.Get(sumURL) //nolint:noctx
 	if err != nil {
 		return fmt.Errorf("fetching checksum: %w", err)
 	}

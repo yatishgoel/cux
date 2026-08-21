@@ -1,5 +1,5 @@
 {
-  "_comment": "Machine-readable companion to docs/behavior-inventory.md. Generated from that file's table at commit 105ca68 (cux v0.3.11). Not consumed by production code; exists so future phases can mechanically check which behavior IDs are still covered, which tests intentionally changed, and which represent known bugs.",
+  "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. Not consumed by production code.",
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
@@ -527,8 +527,9 @@
       "area": "updater",
       "classification": "INTENDED",
       "test": "TestVerifyChecksumRejectsMismatch, TestVerifyChecksumRejectsMissingSidecar, TestVerifyChecksumRejectsUnreachableSidecar, TestVerifyChecksumRejectsUnreadableDownload",
-      "source": "updater.verifyChecksum / SelfUpdate",
-      "future_phase": 2
+      "source": "updater.verifyChecksum",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "UPD-002",
@@ -536,7 +537,8 @@
       "classification": "INTENDED",
       "test": "TestVerifyChecksumRejectsEmptySidecarWithoutPanicking, TestVerifyChecksumRejectsMalformedSidecar, TestParseChecksumSidecar",
       "source": "updater.parseChecksumSidecar",
-      "future_phase": 2
+      "future_phase": 2,
+      "resolved_in": 2
     }
   ]
 }

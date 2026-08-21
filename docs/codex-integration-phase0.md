@@ -574,7 +574,7 @@ New states needed: `NOBIN` (provider CLI not installed) and `UNSUP` (installed b
 12. **Sockets stay 0600 and local.** Codex's `ws://` refuses non-loopback without auth and 403s any `Origin` — do not weaken either. cux ships no remote bridge.
 13. **Per-provider locks.** One global 10 s lock plus a Codex usage sweep would make Claude swaps time out. Split the lock by provider; keep a separate one for shared state.
 
-**Existing hazards worth fixing regardless:** `hookinstall.isCuxEntry` is a raw-JSON substring test that will delete a third-party hook merely *mentioning* cux; `updater.SelfUpdate` treats a checksum mismatch as a warning and installs anyway, and `verifyChecksum` panics on an empty sidecar; `main.go`'s loop guard checks only the `/cux` suffix with no `CUX_WRAPPED` re-entry check.
+**Existing hazards worth fixing regardless:** `hookinstall.isCuxEntry` is a raw-JSON substring test that will delete a third-party hook merely *mentioning* cux; `updater.SelfUpdate` treated a checksum mismatch as a warning and installed anyway, and `verifyChecksum` panicked on an empty sidecar (both fixed in #4 — see `UPD-001`/`UPD-002`); `main.go`'s loop guard checks only the `/cux` suffix with no `CUX_WRAPPED` re-entry check.
 
 ---
 
