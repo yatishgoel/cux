@@ -36,6 +36,7 @@ import (
 	"github.com/inulute/cux/internal/lockfile"
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/registry"
 	"github.com/inulute/cux/internal/store"
 	"github.com/inulute/cux/internal/switcher"
@@ -1557,6 +1558,33 @@ func runWrapper(argv []string) {
 	updateDone := startUpdateCheck()
 	printCachedUpdateNotice()
 	warnIfSetupMissing()
+
+	// The wrapper's provider boundary.
+	//
+	// This is where a wrapper execution acquires its provider, because
+	// this is where cux decides what it is about to run. Bare `cux` and
+	// `cux <claude args>` run Claude Code, so they are a Claude
+	// execution — stated explicitly rather than assumed downstream.
+	//
+	// It is NOT the only provider boundary in cux, and reading it that
+	// way is how the next slice goes wrong: cmdSwitch, cmdForceSwitch,
+	// and cmdHook all reach the swap transaction without a Context,
+	// deriving their provider from store.Account.Ref instead. Those are
+	// the paths that write credentials.
+	//
+	// There is no flag and no environment override on purpose: provider
+	// selection is user-facing surface, and offering it before a second
+	// provider works would promise something that does not exist.
+	//
+	// The error branch is unreachable today, since the argument is a
+	// constant. It stays because the day this reads a flag or a config
+	// value is the day it must already be failing closed, and adding the
+	// check then means adding it under pressure.
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		fail(err)
+	}
+
 	bin := os.Getenv("CUX_CLAUDE_BIN")
 	if bin == "" {
 		resolved, err := exec.LookPath("claude")
@@ -1568,7 +1596,7 @@ func runWrapper(argv []string) {
 	if bin == os.Args[0] || strings.HasSuffix(bin, "/cux") {
 		fail(fmt.Errorf("refusing to launch cux as the claude binary (loop)"))
 	}
-	exitCode, err := wrapper.Run(bin, argv, os.Stderr)
+	exitCode, err := wrapper.Run(pctx, bin, argv, os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cux:", err)
 	}

@@ -1,0 +1,272 @@
+package inventory
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Architecture guards.
+//
+// These live here rather than in the package they describe: they scan
+// the whole tree, and a repo-wide test in a leaf package is an accident
+// of where its author happened to be working. This package already
+// exists to enforce cross-cutting agreements and already has the
+// walk-up-to-go.mod helper, so the previous copy of it is gone.
+
+// claudeish reports whether an identifier names Claude.
+//
+// Identifiers only — never string contents. That distinction is what
+// makes the check below a property rather than a list of exemptions:
+// returning a value produced by something called claude-anything is a
+// dispatch, while mentioning claude inside an error message is prose.
+func claudeish(name string) bool {
+	return strings.Contains(strings.ToLower(name), "claude")
+}
+
+// yieldsClaude reports whether an expression evaluates to something
+// Claude-specific.
+func yieldsClaude(e ast.Expr) bool {
+	switch v := e.(type) {
+	case *ast.Ident:
+		return claudeish(v.Name)
+	case *ast.SelectorExpr:
+		// provider.Claude, switcher.ClaudeVerifier, x.claudeThing
+		return claudeish(v.Sel.Name)
+	case *ast.CallExpr:
+		// claudeVerifierFor(), newClaudeRuntime(cfg) — the callee only.
+		// Arguments are deliberately NOT inspected: fmt.Errorf with a
+		// message mentioning claude is not a dispatch, and the previous
+		// version of this guard had to special-case exactly that.
+		return yieldsClaude(v.Fun)
+	case *ast.BasicLit:
+		// A bare string literal returned as a value. `return "claude"`
+		// IS a provider fallback — it is the natural way to interpret an
+		// empty stored provider — even though the same characters inside
+		// fmt.Errorf are not. Only a literal in RESULT position reaches
+		// here; one passed to a call is an argument and is skipped above.
+		return v.Kind == token.STRING && claudeish(v.Value)
+	case *ast.UnaryExpr:
+		return yieldsClaude(v.X)
+	case *ast.CompositeLit:
+		return yieldsClaude(v.Type)
+	}
+	return false
+}
+
+// ARCH-001: no provider dispatch falls back to Claude.
+//
+// The negative architecture test. Every guard cux has against a future
+// provider silently executing Claude behavior is a switch that errors on
+// its default arm, and the failure mode is a one-line edit by someone
+// who wants the build to work. It is invisible to every other test,
+// because Claude is the only provider — the fallback and the correct
+// answer are the same value today, and stop agreeing only on the day
+// nobody is looking at this code.
+//
+// # What this does and does not catch
+//
+// It parses each file and inspects the default clause of every switch,
+// so brace nesting, formatting, and comments cannot defeat it, and an
+// error message that merely mentions claude is not a false positive.
+// Both were real defects in the first version of this guard: it was a
+// text scan that matched only capital "Claude" — missing
+// claudeVerifierFor, the actual edit it guards against — and once
+// broadened it needed three substring exemptions, two of which admitted
+// genuine fallbacks (`return "claude"`, and log-an-error-then-fall-back).
+//
+// It does NOT catch a fallback behind an indirection: `default: return
+// defaultVerifier()` where defaultVerifier happens to be Claude's names
+// nothing claude-ish. No source-level check can, and pretending
+// otherwise is worse than saying so — that shape is a review
+// responsibility, and it is why VerifierFor's own doc spends thirty
+// lines on why a default is catastrophic rather than relying on a test.
+func TestNoProviderDispatchFallsBackToClaude(t *testing.T) {
+	var offenders []string
+
+	forEachGoFile(t, func(rel string, file *ast.File, fset *token.FileSet) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			var body []ast.Stmt
+			switch sw := n.(type) {
+			case *ast.SwitchStmt:
+				body = defaultClause(sw.Body)
+			case *ast.TypeSwitchStmt:
+				body = defaultClause(sw.Body)
+			default:
+				return true
+			}
+			for _, stmt := range body {
+				ret, ok := stmt.(*ast.ReturnStmt)
+				if !ok {
+					continue
+				}
+				for _, r := range ret.Results {
+					if yieldsClaude(r) {
+						offenders = append(offenders,
+							rel+":"+posLine(fset, r)+" default arm yields Claude")
+					}
+				}
+			}
+			return true
+		})
+	})
+
+	if len(offenders) > 0 {
+		t.Fatalf("a provider dispatch defaults to Claude — an unregistered provider must be an error, never a fallback:\n  %s",
+			strings.Join(offenders, "\n  "))
+	}
+}
+
+// ARCH-002: the neutral vocabulary package imports nothing internal.
+//
+// provider is a leaf with dependents below the orchestrators, so one
+// import out of it is an instant cycle — and several are one line away:
+// a runtime seam reaching for the supervisor, a verifier table reaching
+// for its adapter, a registry reaching for everything.
+//
+// go build catches a true cycle. This catches the step before it: an
+// import that is legal today and makes the next one fatal. Test files
+// are included, because an external test package can import upward
+// without the compiler objecting.
+func TestProviderPackageImportsNothingInternal(t *testing.T) {
+	root := repoRoot(t)
+	dir := filepath.Join(root, "internal", "provider")
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("%s: %v", e.Name(), err)
+		}
+		for _, imp := range f.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			if strings.Contains(path, "inulute/cux/internal/") {
+				t.Errorf("%s imports %s; provider must stay a leaf", e.Name(), path)
+			}
+		}
+	}
+}
+
+// ARCH-003: the layering rule holds.
+//
+//	provider          imports nothing internal
+//	providers/<id>    may import anything below the orchestrators,
+//	                  but never an orchestrator
+//	cmd/cux           the only package that may import both an adapter
+//	                  and an orchestrator
+//
+// Written now, while the adapter directory does not exist and the test
+// is vacuously true, because the three cycles it guards are each one
+// line away and every one of them looks reasonable at the moment
+// somebody writes it: a supervisor constructing its own runtime, a
+// verifier table returning its adapter's verifier, a store resolving a
+// provider by asking one.
+func TestAdapterPackagesNeverImportOrchestrators(t *testing.T) {
+	root := repoRoot(t)
+	orchestrators := map[string]bool{
+		"internal/wrapper":  true,
+		"internal/hooks":    true,
+		"internal/monitor":  true,
+		"internal/switcher": true,
+	}
+
+	adaptersDir := filepath.Join(root, "internal", "providers")
+	if _, err := os.Stat(adaptersDir); os.IsNotExist(err) {
+		t.Log("no internal/providers yet; the rule is vacuously true and this test is here to stay that way")
+		return
+	}
+
+	fset := token.NewFileSet()
+	err := filepath.Walk(adaptersDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		f, perr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if perr != nil {
+			return perr
+		}
+		rel, _ := filepath.Rel(root, path)
+		for _, imp := range f.Imports {
+			p := strings.Trim(imp.Path.Value, `"`)
+			short := strings.TrimPrefix(p, "github.com/inulute/cux/")
+			if orchestrators[short] {
+				t.Errorf("%s imports the orchestrator %s; an adapter may not depend on its consumer", rel, short)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func defaultClause(body *ast.BlockStmt) []ast.Stmt {
+	if body == nil {
+		return nil
+	}
+	for _, s := range body.List {
+		if cc, ok := s.(*ast.CaseClause); ok && cc.List == nil {
+			return cc.Body
+		}
+	}
+	return nil
+}
+
+func posLine(fset *token.FileSet, n ast.Node) string {
+	p := fset.Position(n.Pos())
+	return itoa(p.Line)
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	return string(b)
+}
+
+func forEachGoFile(t *testing.T, fn func(rel string, f *ast.File, fset *token.FileSet)) {
+	t.Helper()
+	root := repoRoot(t)
+	fset := token.NewFileSet()
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			switch info.Name() {
+			case ".git", "node_modules", "testdata", "docs", "dist", "assets":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, perr := parser.ParseFile(fset, path, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		rel, _ := filepath.Rel(root, path)
+		fn(rel, f, fset)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

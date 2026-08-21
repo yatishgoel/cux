@@ -38,6 +38,7 @@ import (
 	"github.com/inulute/cux/internal/history"
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/ptyhost"
 	"github.com/inulute/cux/internal/registry"
 	"github.com/inulute/cux/internal/signals"
@@ -94,7 +95,15 @@ type pending struct {
 // `--resume <session_id>` until a clean exit.
 //
 // claudeBin is the absolute path to the real `claude` binary.
-func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
+func Run(pctx provider.Context, claudeBin string, argv []string, w io.Writer) (int, error) {
+	// The provider arrives from the one boundary that establishes it and
+	// is validated again here rather than trusted. A zero Context is what
+	// a struct literal produces, and a supervisor that ran anyway would
+	// be running for nobody.
+	if err := pctx.Valid(); err != nil {
+		return 1, err
+	}
+
 	cfg, _ := config.Load() // garbage-config doesn't fail the wrapper; we just use defaults
 
 	pid := os.Getpid()
@@ -113,6 +122,10 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 	// Heartbeat: self-report what this wrapper is doing so that
 	// `cux sessions` (and remote surfaces reading the same registry)
 	// can show every concurrent session at a glance.
+	// Which provider this process is. Recorded before the first
+	// heartbeat so every registry write carries it, rather than relying
+	// on one stamp surviving a read-modify-write.
+	registry.SetProvider(pctx.Provider)
 	registry.UpdateSelf(func(e *registry.Entry) { e.State = registry.StateRunning })
 	defer registry.RemoveSelf()
 	// Sweep entries left by wrappers that crashed or were killed, so the
@@ -217,7 +230,7 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 				e.Detail = ""
 			})
 		}
-		exitCode, sessionID, hadTurns, p, err := launch(claudeBin, currentArgv, pid, &cfg, lastManualTarget, host, w)
+		exitCode, sessionID, hadTurns, p, err := launch(pctx, claudeBin, currentArgv, pid, &cfg, lastManualTarget, host, w)
 		if err != nil {
 			return exitCode, err
 		}
@@ -548,7 +561,14 @@ func setManualSwitchState(email string) {
 // Returns the child's exit code, the session_id we observed (if any),
 // whether at least one turn completed (Stop signal fired), and a non-nil
 // pending struct if the wrapper has decided to swap.
-func launch(claudeBin string, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
+// launch runs one attempt of the child and returns when it has finished.
+//
+// pctx is threaded through unused for now. That is deliberate: this
+// function and step are the two the runtime seam replaces, and giving
+// them the provider in the slice that introduces it makes that change a
+// body edit rather than a signature change across every call site and
+// test at the moment the seam actually lands.
+func launch(pctx provider.Context, claudeBin string, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
 	env := append(os.Environ(),
 		envWrapped+"=1",
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),

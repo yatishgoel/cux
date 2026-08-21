@@ -23,6 +23,7 @@ import (
 
 	"github.com/inulute/cux/internal/atomicfile"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/provider"
 )
 
 // States a wrapper can report.
@@ -35,15 +36,34 @@ const (
 
 // Entry is one running wrapper's self-reported status.
 type Entry struct {
-	PID        int       `json:"pid"`
-	CWD        string    `json:"cwd"`
-	SessionID  string    `json:"sessionId,omitempty"`
-	Seat       string    `json:"seat,omitempty"` // email claude was last launched on
-	State      string    `json:"state"`
-	Attachable bool      `json:"attachable,omitempty"` // wrapper serves an attach socket
-	Detail     string    `json:"detail,omitempty"`     // human hint: "reset in 1h23m", "attempt 3"
-	StartedAt  time.Time `json:"startedAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	PID int    `json:"pid"`
+	CWD string `json:"cwd"`
+	// Provider names which runtime this session is. Written by the
+	// wrapper from the execution context.
+	//
+	// A session id is only meaningful alongside it: two providers mint
+	// ids independently and nothing stops the strings from colliding, so
+	// "session abc" is not an answer to "which session" until it says
+	// whose. Recorded now, before a second provider exists, because a
+	// registry that accumulated bare ids would have to be reinterpreted
+	// later with no way to tell which entries were which.
+	//
+	// A provider.ID rather than a string: the edge costs nothing (this
+	// package already imports paths, which imports provider), and the
+	// zero value models "written before this field existed" exactly,
+	// so a reader has Known() to hand instead of comparing to a literal.
+	//
+	// Empty on entries written before this field existed, and on entries
+	// an older cux rewrites — each wrapper owns only its own file, so the
+	// loss is scoped to that process rather than the registry.
+	Provider   provider.ID `json:"provider,omitempty"`
+	SessionID  string      `json:"sessionId,omitempty"`
+	Seat       string      `json:"seat,omitempty"` // email claude was last launched on
+	State      string      `json:"state"`
+	Attachable bool        `json:"attachable,omitempty"` // wrapper serves an attach socket
+	Detail     string      `json:"detail,omitempty"`     // human hint: "reset in 1h23m", "attempt 3"
+	StartedAt  time.Time   `json:"startedAt"`
+	UpdatedAt  time.Time   `json:"updatedAt"`
 }
 
 func dir() string { return filepath.Join(paths.RuntimeDir(), "sessions") }
@@ -52,11 +72,29 @@ func file(pid int) string { return filepath.Join(dir(), strconv.Itoa(pid)+".json
 
 // UpdateSelf mutates (or creates) the calling process's entry. Errors
 // are swallowed on purpose: the heartbeat must never break a swap.
+// selfProvider is which provider this process is running, set once at
+// startup and applied to every write.
+//
+// Not a field the caller mutates, because UpdateSelf rebuilds a fresh
+// Entry whenever the read fails — so a stamp applied at one call site
+// and carried by read-modify-write is lost permanently on the first
+// transient read error, and every later heartbeat then writes it empty.
+// The provider does not change during a process's life, so it belongs
+// where that is expressed.
+var selfProvider provider.ID
+
+// SetProvider records which provider this process is running. Call once,
+// before the first heartbeat.
+func SetProvider(id provider.ID) { selfProvider = id }
+
 func UpdateSelf(mutate func(*Entry)) {
 	pid := os.Getpid()
 	e := Entry{PID: pid, StartedAt: time.Now().UTC()}
 	if b, err := os.ReadFile(file(pid)); err == nil {
 		_ = json.Unmarshal(b, &e)
+	}
+	if selfProvider != provider.Unknown {
+		e.Provider = selfProvider
 	}
 	if e.CWD == "" {
 		if cwd, err := os.Getwd(); err == nil {
