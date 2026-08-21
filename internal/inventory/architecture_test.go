@@ -158,6 +158,87 @@ func TestProviderPackageImportsNothingInternal(t *testing.T) {
 	}
 }
 
+// ARCH-004: the launch primitives stay below the supervisor.
+//
+// proc holds the only code that starts an agent process and reaps what
+// it leaves behind, so the adapter that owns the launch semantics has to
+// import it. wrapper imports proc. So the day proc imports wrapper —
+// most plausibly for a constant or a helper that "obviously belongs
+// together" — that is a compile error, and the fix under pressure is
+// either duplicating the reaping logic or hoisting the supervisor.
+//
+// The rule is deliberately stricter than "no cycle". An import of, say,
+// config would compile today and cycle only once config grows a
+// dependency nobody was thinking about proc when they added. Keeping the
+// permitted set to exactly ptyhost — Start needs a slave to hand the
+// child — means proc's position cannot drift by accident.
+//
+// Checked transitively, because a direct-imports-only test would stay
+// green if ptyhost picked up the upward import instead, and the cycle
+// through proc would be identical. Checked as an import property rather
+// than by the functional tests in proc, which keep passing either way.
+func TestProcPackageImportsOnlyPTYHost(t *testing.T) {
+	root := repoRoot(t)
+	allowed := "internal/ptyhost"
+
+	// Walk the transitive internal closure of proc, breadth-first.
+	closure := map[string]bool{"internal/proc": true}
+	queue := []string{"internal/proc"}
+	files := 0
+	for len(queue) > 0 {
+		pkg := queue[0]
+		queue = queue[1:]
+
+		found := 0
+		fset := token.NewFileSet()
+		// filepath.Walk, not os.ReadDir: a subpackage under proc is part
+		// of proc's layer, and a version of this test that skipped
+		// directories would pass vacuously the day the code moved into
+		// one.
+		err := filepath.Walk(filepath.Join(root, filepath.FromSlash(pkg)),
+			func(path string, info os.FileInfo, err error) error {
+				if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
+					return err
+				}
+				found++
+				f, perr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+				if perr != nil {
+					return perr
+				}
+				rel, _ := filepath.Rel(root, path)
+				for _, imp := range f.Imports {
+					p := strings.Trim(imp.Path.Value, `"`)
+					short := strings.TrimPrefix(p, "github.com/inulute/cux/")
+					if short == p { // stdlib or third party
+						continue
+					}
+					if short != allowed && !strings.HasPrefix(short, "internal/proc") {
+						t.Errorf("%s imports %s; proc's layer may reach only %s", rel, short, allowed)
+						continue
+					}
+					if !closure[short] {
+						closure[short] = true
+						queue = append(queue, short)
+					}
+				}
+				return nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		files += found
+	}
+
+	// Without this the whole test passes on an empty or renamed
+	// directory, which is the failure mode it exists to prevent.
+	if files < 5 {
+		t.Fatalf("walked only %d .go files across %v; the guard has lost its subject", files, closure)
+	}
+	if !closure[allowed] {
+		t.Errorf("proc no longer reaches %s; if Start stopped needing a PTY slave this test needs rewriting, not deleting", allowed)
+	}
+}
+
 // ARCH-003: the layering rule holds.
 //
 //	provider          imports nothing internal

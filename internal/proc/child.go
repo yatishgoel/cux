@@ -1,15 +1,15 @@
-package wrapper
+package proc
 
 import (
 	"os"
 	"os/exec"
 )
 
-// child is the running claude process as launch() needs to drive it. It
-// exists so the Windows ConPTY path — which can't go through os/exec —
-// can plug in beside the Unix os/exec path without the swap/poll/wait
-// logic knowing which one it's talking to.
-type child interface {
+// Child is the running agent process as the supervisor needs to drive
+// it. It exists so the Windows ConPTY path — which can't go through
+// os/exec — can plug in beside the Unix os/exec path without the
+// swap/poll/wait logic knowing which one it's talking to.
+type Child interface {
 	// Pid is the OS process id (0 before start / after reap).
 	Pid() int
 	// Signal asks the process to exit (os.Interrupt for a graceful stop).

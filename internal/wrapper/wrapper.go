@@ -38,6 +38,7 @@ import (
 	"github.com/inulute/cux/internal/history"
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/paths"
+	"github.com/inulute/cux/internal/proc"
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/ptyhost"
 	"github.com/inulute/cux/internal/registry"
@@ -573,10 +574,10 @@ func launch(pctx provider.Context, claudeBin string, argv []string, wrapperPID i
 		envWrapped+"=1",
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),
 	)
-	// startChild is platform-specific: Unix runs claude on a PTY slave
-	// (see start_other.go), Windows on a ConPTY (start_windows.go). The
-	// swap/poll/wait logic below drives it through the `child` interface.
-	ch, err := startChild(claudeBin, argv, env, host)
+	// proc.Start is platform-specific: Unix runs the child on a PTY slave
+	// (proc/start_other.go), Windows on a ConPTY (proc/start_windows.go). The
+	// swap/poll/wait logic below drives it through the proc.Child interface.
+	ch, err := proc.Start(claudeBin, argv, env, host)
 	if err != nil {
 		return 1, "", false, nil, fmt.Errorf("wrapper: start claude: %w", err)
 	}
@@ -660,7 +661,7 @@ func step(
 	stopRequested *atomic.Bool,
 	hadTurns *atomic.Bool,
 	act *activity,
-	ch child,
+	ch proc.Child,
 	w io.Writer,
 ) {
 	// 1. Capture session-started if we haven't yet.
@@ -1619,7 +1620,7 @@ func shortDuration(d time.Duration) string {
 // transcript is usually flushed. Rate-limit and manual /switch paths
 // may interrupt mid-turn; Run waits for the transcript file to settle
 // before relaunching with --resume.
-func gracefulExit(ch child, w io.Writer) {
+func gracefulExit(ch proc.Child, w io.Writer) {
 	pid := ch.Pid()
 	if pid == 0 {
 		return
@@ -1630,7 +1631,7 @@ func gracefulExit(ch child, w io.Writer) {
 	// dying shell does not forward it — grandchildren would survive,
 	// stay attached to the terminal, and fight the relaunched claude
 	// for stdin.
-	strays := descendantPIDs(pid)
+	strays := proc.Descendants(pid)
 	_ = ch.Signal(os.Interrupt)
 
 	deadline := time.NewTimer(gracefulExitWait)
@@ -1643,11 +1644,11 @@ func gracefulExit(ch child, w io.Writer) {
 		case <-deadline.C:
 			fmt.Fprintln(w, "cux: claude did not exit cleanly, terminating…")
 			_ = ch.Kill()
-			reapStrays(strays, w)
+			proc.ReapStrays(strays, w)
 			return
 		case <-tick.C:
 			if ch.Exited() {
-				reapStrays(strays, w)
+				proc.ReapStrays(strays, w)
 				return
 			}
 		}

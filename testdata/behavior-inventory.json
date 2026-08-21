@@ -3,8 +3,8 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 211,
-    "UNRESOLVED": 3,
+    "INTENDED": 213,
+    "UNRESOLVED": 4,
     "LEGACY-CONTRACT": 2
   },
   "behaviors": [
@@ -1798,6 +1798,30 @@
       "classification": "INTENDED",
       "test": "TestAdapterPackagesNeverImportOrchestrators",
       "source": "internal/providers",
+      "future_phase": 5
+    },
+    {
+      "id": "ARCH-004",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "TestProcPackageImportsOnlyPTYHost",
+      "source": "internal/proc",
+      "future_phase": 5
+    },
+    {
+      "id": "PROC-001",
+      "area": "proc",
+      "classification": "INTENDED",
+      "test": "TestReapStraysKillsOrphanedGrandchildren",
+      "source": "proc.ReapStrays",
+      "future_phase": 5
+    },
+    {
+      "id": "PROC-002",
+      "area": "proc",
+      "classification": "UNRESOLVED",
+      "test": "TestReapStraysAnnouncesWhatItReaped",
+      "source": "proc.ReapStrays",
       "future_phase": 5
     }
   ]
