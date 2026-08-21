@@ -45,6 +45,8 @@ var (
 	// reported as naming a test that does not exist.
 	testFnRE   = regexp.MustCompile(`(?m)^func ((?:Test|Fuzz)[A-Za-z0-9_]+)`)
 	nearMissRE = regexp.MustCompile(`^[A-Z]{2,}-[0-9A-Za-z]+$`)
+	// The function-name half of a package-qualified citation.
+	testNameRE = regexp.MustCompile(`^(?:Test|Fuzz)[A-Za-z0-9_]+$`)
 )
 
 // looksLikeBehaviorID spots a near-miss ID: uppercase letters, a hyphen,
@@ -249,16 +251,62 @@ func TestJSONMirrorsMarkdown(t *testing.T) {
 	}
 }
 
-// INV-004: every test named by a behavior row actually exists. A row may
-// cite several comma-separated tests; all must resolve.
+// INV-004: every test named by a behavior row actually exists, in the
+// package the row names.
 //
 // This is the check that catches a fix which quietly deletes the
 // characterization coverage instead of evolving it.
+//
+// Citations are package-qualified — `internal/proc.TestFoo`, not
+// `TestFoo`. Before #69 this collected test names into one flat set with
+// no package identity, so a row could cite any test anywhere in the tree
+// and be considered satisfied. That is not hypothetical: #60 shipped a
+// row whose source was `proc.Start` and whose test was a `registry` test
+// of an unrelated unexported helper. Nothing objected, and reverting the
+// behavior the row described would have left the suite green.
+//
+// The qualifier is the directory, not the Go package name, because a
+// file in `internal/foo` declaring `package foo_test` is still testing
+// `foo` and must be able to satisfy `foo`'s rows.
+//
+// There is deliberately no fallback to bare-name lookup: an unqualified
+// citation is an error, not a slower path. A fallback would let the
+// defect back in one row at a time.
 func TestEveryNamedTestExists(t *testing.T) {
 	root := repoRoot(t)
 	rows := parseMarkdown(t, root)
 
-	have := map[string]bool{}
+	index, err := indexTestFuncs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Guard the guard: if the walk ever finds nothing, every citation
+	// below would fail rather than pass, but a future refactor that
+	// narrows the walk should say so here first.
+	if len(index) < 10 {
+		t.Fatalf("indexed test functions in only %d packages; the walk has lost its subject", len(index))
+	}
+
+	var problems []string
+	for _, r := range rows {
+		problems = append(problems, resolveCitations(index, r.ID, r.Test)...)
+	}
+	sort.Strings(problems)
+	if len(problems) != 0 {
+		t.Fatalf("%d unresolvable behavior-row citation(s):\n  %s",
+			len(problems), strings.Join(problems, "\n  "))
+	}
+}
+
+// testIndex maps a package directory (slash-separated, relative to the
+// repo root) to the set of test, fuzz, example and benchmark functions
+// declared in it.
+type testIndex map[string]map[string]bool
+
+// indexTestFuncs walks the tree once and records where every test
+// function is declared.
+func indexTestFuncs(root string) (testIndex, error) {
+	index := testIndex{}
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -276,30 +324,83 @@ func TestEveryNamedTestExists(t *testing.T) {
 		if readErr != nil {
 			return readErr
 		}
+		dir, derr := filepath.Rel(root, filepath.Dir(path))
+		if derr != nil {
+			return derr
+		}
+		dir = filepath.ToSlash(dir)
 		for _, m := range testFnRE.FindAllStringSubmatch(string(b), -1) {
-			have[m[1]] = true
+			if index[dir] == nil {
+				index[dir] = map[string]bool{}
+			}
+			index[dir][m[1]] = true
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	return index, err
+}
 
-	var missing []string
-	for _, r := range rows {
-		for _, name := range strings.Split(r.Test, ",") {
-			name = strings.TrimSpace(name)
-			if name == "" || name == "—" {
-				continue
-			}
-			if !have[name] {
-				missing = append(missing, r.ID+" → "+name)
-			}
+// resolveCitations checks one row's Test cell against the index and
+// returns a human-readable problem per citation that does not resolve.
+// Pure, so the resolver itself can be tested against synthetic indexes
+// rather than only against whatever the repo happens to contain.
+func resolveCitations(index testIndex, id, cell string) []string {
+	var problems []string
+	for _, raw := range strings.Split(cell, ",") {
+		c := strings.TrimSpace(raw)
+		if c == "" || c == "—" {
+			continue
+		}
+		dir, name, ok := splitCitation(c)
+		if !ok {
+			problems = append(problems, id+" → "+c+
+				": not package-qualified; write it as <package dir>.<TestName>, e.g. internal/proc.TestFoo")
+			continue
+		}
+		pkg, known := index[dir]
+		if !known {
+			problems = append(problems, id+" → "+c+
+				": no package directory "+dir+" declares any test")
+			continue
+		}
+		if !pkg[name] {
+			problems = append(problems, id+" → "+c+
+				": "+dir+" declares no "+name+elsewhere(index, dir, name))
 		}
 	}
-	sort.Strings(missing)
-	if len(missing) != 0 {
-		t.Fatalf("behavior rows name %d test(s) that do not exist:\n  %s",
-			len(missing), strings.Join(missing, "\n  "))
+	return problems
+}
+
+// elsewhere makes the failure legible in the case the qualification
+// exists to catch: the name is real, but it lives somewhere else.
+func elsewhere(index testIndex, dir, name string) string {
+	var found []string
+	for d, names := range index {
+		if d != dir && names[name] {
+			found = append(found, d)
+		}
 	}
+	if len(found) == 0 {
+		return ""
+	}
+	sort.Strings(found)
+	return " (it is declared in " + strings.Join(found, ", ") + "; a row is not satisfied by a same-named test in another package)"
+}
+
+// splitCitation splits `internal/proc.TestFoo` into its directory and
+// its function name. The separator is the last dot, which is
+// unambiguous however the directory is named: a Go function name
+// contains no dot, so everything after the final one is the name and
+// everything before it is the path — `internal/v1.2/pkg.TestFoo`
+// included.
+func splitCitation(c string) (dir, name string, ok bool) {
+	i := strings.LastIndex(c, ".")
+	if i <= 0 || i == len(c)-1 {
+		return "", "", false
+	}
+	dir, name = c[:i], c[i+1:]
+	if !testNameRE.MatchString(name) {
+		return "", "", false
+	}
+	return dir, name, true
 }

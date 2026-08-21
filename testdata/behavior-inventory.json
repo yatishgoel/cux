@@ -1,5 +1,5 @@
 {
-  "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. Not consumed by production code.",
+  "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
@@ -12,7 +12,7 @@
       "id": "SIG-001",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestSignalPathIsPIDPrefixedName",
+      "test": "internal/signals.TestSignalPathIsPIDPrefixedName",
       "source": "signals.Path",
       "future_phase": 9
     },
@@ -20,7 +20,7 @@
       "id": "SIG-002",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestWriteReadConsumeRoundTrip",
+      "test": "internal/signals.TestWriteReadConsumeRoundTrip",
       "source": "signals.Write/Read/Consume",
       "future_phase": 9
     },
@@ -28,7 +28,7 @@
       "id": "SIG-003",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestConsumeIsIdempotent",
+      "test": "internal/signals.TestConsumeIsIdempotent",
       "source": "signals.Consume",
       "future_phase": 9
     },
@@ -36,7 +36,7 @@
       "id": "SIG-004",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestNilPayloadWritesAPresentMarker",
+      "test": "internal/signals.TestNilPayloadWritesAPresentMarker",
       "source": "signals.Write",
       "future_phase": 9
     },
@@ -44,7 +44,7 @@
       "id": "SIG-005",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestSignalFileModeIs0600",
+      "test": "internal/signals.TestSignalFileModeIs0600",
       "source": "signals.Write",
       "future_phase": 15
     },
@@ -52,7 +52,7 @@
       "id": "SIG-006",
       "area": "signals",
       "classification": "UNRESOLVED",
-      "test": "TestSecondWriteOverwritesRatherThanQueues",
+      "test": "internal/signals.TestSecondWriteOverwritesRatherThanQueues",
       "source": "signals.Write",
       "future_phase": 9
     },
@@ -60,7 +60,7 @@
       "id": "SIG-007",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestSignalsArePIDNamespaced",
+      "test": "internal/signals.TestSignalsArePIDNamespaced",
       "source": "signals.Path",
       "future_phase": 9
     },
@@ -68,7 +68,7 @@
       "id": "SIG-008",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestCleanupForPIDIsPrefixBoundarySafe",
+      "test": "internal/signals.TestCleanupForPIDIsPrefixBoundarySafe",
       "source": "signals.CleanupForPID",
       "future_phase": 9
     },
@@ -76,7 +76,7 @@
       "id": "SIG-009",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestCleanupForPIDToleratesMissingDir",
+      "test": "internal/signals.TestCleanupForPIDToleratesMissingDir",
       "source": "signals.CleanupForPID",
       "future_phase": 9
     },
@@ -84,7 +84,7 @@
       "id": "SIG-010",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestAllPayloadShapesRoundTrip",
+      "test": "internal/signals.TestAllPayloadShapesRoundTrip",
       "source": "signals.Decode*",
       "future_phase": 9
     },
@@ -92,7 +92,7 @@
       "id": "SIG-011",
       "area": "signals",
       "classification": "LEGACY-CONTRACT",
-      "test": "TestSignalNameSetIsStable",
+      "test": "internal/signals.TestSignalNameSetIsStable",
       "source": "signals.Name consts",
       "future_phase": 9
     },
@@ -100,7 +100,7 @@
       "id": "HOOK-001",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestInstallIntoEmptyConfigRegistersAllSixEvents",
+      "test": "internal/hookinstall.TestInstallIntoEmptyConfigRegistersAllSixEvents",
       "source": "hookinstall.Install",
       "future_phase": 5
     },
@@ -108,7 +108,7 @@
       "id": "HOOK-002",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestReinstallReportsNoChangesWhenConfigAlreadyMatches",
+      "test": "internal/hookinstall.TestReinstallReportsNoChangesWhenConfigAlreadyMatches",
       "source": "hookinstall.upsertHook / sameJSON",
       "future_phase": 2,
       "resolved_in": 2
@@ -117,7 +117,7 @@
       "id": "HOOK-012",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestReinstallReportsRealChanges",
+      "test": "internal/hookinstall.TestReinstallReportsRealChanges",
       "source": "hookinstall.upsertHook",
       "future_phase": 2,
       "resolved_in": 2
@@ -126,7 +126,7 @@
       "id": "HOOK-013",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestReinstallCollapsesDuplicateCuxEntries",
+      "test": "internal/hookinstall.TestReinstallCollapsesDuplicateCuxEntries",
       "source": "hookinstall.upsertHook",
       "future_phase": 2,
       "resolved_in": 2
@@ -135,7 +135,7 @@
       "id": "HOOK-003",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestInstallPreservesForeignHooksUnderTheSameEvent",
+      "test": "internal/hookinstall.TestInstallPreservesForeignHooksUnderTheSameEvent",
       "source": "hookinstall.upsertHook",
       "future_phase": 5
     },
@@ -143,7 +143,7 @@
       "id": "HOOK-004",
       "area": "hookinstall",
       "classification": "UNRESOLVED",
-      "test": "TestInstallPreservesUnrelatedKeysSemanticallyButReformatsThem",
+      "test": "internal/hookinstall.TestInstallPreservesUnrelatedKeysSemanticallyButReformatsThem",
       "source": "hookinstall.writeSettings",
       "future_phase": 2
     },
@@ -151,7 +151,7 @@
       "id": "HOOK-005",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestUninstallRemovesOnlyCuxEntries",
+      "test": "internal/hookinstall.TestUninstallRemovesOnlyCuxEntries",
       "source": "hookinstall.removeHook",
       "future_phase": 5
     },
@@ -159,7 +159,7 @@
       "id": "HOOK-006",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestForeignHookIsNeverClaimedByIncidentalCuxText",
+      "test": "internal/hookinstall.TestForeignHookIsNeverClaimedByIncidentalCuxText",
       "source": "hookinstall.isCuxEntry",
       "future_phase": 2,
       "resolved_in": 2
@@ -168,7 +168,7 @@
       "id": "HOOK-010",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestCuxOwnEntriesAreStillRecognised",
+      "test": "internal/hookinstall.TestCuxOwnEntriesAreStillRecognised",
       "source": "hookinstall.isCuxCommand",
       "future_phase": 2,
       "resolved_in": 2
@@ -177,7 +177,7 @@
       "id": "HOOK-011",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestUnparseableEntryIsNotClaimed",
+      "test": "internal/hookinstall.TestUnparseableEntryIsNotClaimed",
       "source": "hookinstall.isCuxEntry",
       "future_phase": 2,
       "resolved_in": 2
@@ -186,7 +186,7 @@
       "id": "HOOK-007",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestForeignHookWithoutCuxTokenIsPreserved",
+      "test": "internal/hookinstall.TestForeignHookWithoutCuxTokenIsPreserved",
       "source": "hookinstall.isCuxEntry",
       "future_phase": 2
     },
@@ -194,7 +194,7 @@
       "id": "HOOK-008",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestInstalledToleratesAnOlderCuxEntryShape",
+      "test": "internal/hookinstall.TestInstalledToleratesAnOlderCuxEntryShape",
       "source": "hookinstall.Installed",
       "future_phase": 5
     },
@@ -202,7 +202,7 @@
       "id": "HOOK-009",
       "area": "hookinstall",
       "classification": "INTENDED",
-      "test": "TestInstalledOnMissingSettingsIsFalseNotError",
+      "test": "internal/hookinstall.TestInstalledOnMissingSettingsIsFalseNotError",
       "source": "hookinstall.Installed",
       "future_phase": 5
     },
@@ -210,7 +210,7 @@
       "id": "ID-001",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestResolveNumericIsSlotOnlyAndDoesNotFallThrough",
+      "test": "internal/store.TestResolveNumericIsSlotOnlyAndDoesNotFallThrough",
       "source": "store.State.Resolve",
       "future_phase": 10
     },
@@ -218,7 +218,7 @@
       "id": "ID-002",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestResolveAliasBeatsEmailValidation",
+      "test": "internal/store.TestResolveAliasBeatsEmailValidation",
       "source": "store.State.Resolve",
       "future_phase": 10
     },
@@ -226,7 +226,7 @@
       "id": "ID-003",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestResolveAliasIsCaseInsensitive",
+      "test": "internal/store.TestResolveAliasIsCaseInsensitive",
       "source": "store.FindByAlias",
       "future_phase": 10
     },
@@ -234,7 +234,7 @@
       "id": "ID-004",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestResolveRejectsUnknownNonEmailIdentifier",
+      "test": "internal/store.TestResolveRejectsUnknownNonEmailIdentifier",
       "source": "store.State.Resolve",
       "future_phase": 10
     },
@@ -242,7 +242,7 @@
       "id": "ID-005",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestResolveUnknownEmailIsAccountMissing",
+      "test": "internal/store.TestResolveUnknownEmailIsAccountMissing",
       "source": "store.State.Resolve",
       "future_phase": 10
     },
@@ -250,7 +250,7 @@
       "id": "ID-006",
       "area": "store",
       "classification": "UNRESOLVED",
-      "test": "TestResolveSharedEmailIsAmbiguousAcrossSeats",
+      "test": "internal/store.TestResolveSharedEmailIsAmbiguousAcrossSeats",
       "source": "store.FindByEmail",
       "future_phase": 10
     },
@@ -258,7 +258,7 @@
       "id": "ID-007",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestSortedSlotsUsesSequenceWhenLengthsAgree",
+      "test": "internal/store.TestSortedSlotsUsesSequenceWhenLengthsAgree",
       "source": "store.State.SortedSlots",
       "future_phase": 10
     },
@@ -266,7 +266,7 @@
       "id": "ID-008",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestSortedSlotsFallsBackToNumericOnLengthDrift",
+      "test": "internal/store.TestSortedSlotsFallsBackToNumericOnLengthDrift",
       "source": "store.State.SortedSlots",
       "future_phase": 10
     },
@@ -274,7 +274,7 @@
       "id": "ID-009",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestSortedSlotsRequiresSequenceToBeAPermutation",
+      "test": "internal/store.TestSortedSlotsRequiresSequenceToBeAPermutation",
       "source": "store.State.sequenceIsPermutation",
       "future_phase": 2,
       "resolved_in": 2
@@ -283,7 +283,7 @@
       "id": "ID-012",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestSortedSlotsAlwaysCoversEveryAccountExactlyOnce",
+      "test": "internal/store.TestSortedSlotsAlwaysCoversEveryAccountExactlyOnce",
       "source": "store.State.SortedSlots",
       "future_phase": 2,
       "resolved_in": 2
@@ -292,7 +292,7 @@
       "id": "ID-010",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestSortedSlotsEmptyPool",
+      "test": "internal/store.TestSortedSlotsEmptyPool",
       "source": "store.State.SortedSlots",
       "future_phase": 10
     },
@@ -300,7 +300,7 @@
       "id": "ID-011",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestCacheKeyPrecedenceAndSeatSeparation",
+      "test": "internal/store.TestCacheKeyPrecedenceAndSeatSeparation",
       "source": "store.Account.CacheKey",
       "future_phase": 10
     },
@@ -308,7 +308,7 @@
       "id": "CLASS-001",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestClassifyFailureTierBoundaries",
+      "test": "internal/hooks.TestClassifyFailureTierBoundaries",
       "source": "hooks.classifyRateLimit",
       "future_phase": 9
     },
@@ -316,7 +316,7 @@
       "id": "CLASS-002",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestClassifyFailureMessagePreferenceDiffersByTier",
+      "test": "internal/hooks.TestClassifyFailureMessagePreferenceDiffersByTier",
       "source": "hooks.classifyFailure",
       "future_phase": 9
     },
@@ -324,7 +324,7 @@
       "id": "CLASS-003",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestClassifyFailureAcceptsObjectShapedErrors",
+      "test": "internal/hooks.TestClassifyFailureAcceptsObjectShapedErrors",
       "source": "hooks.extractErrorText",
       "future_phase": 9
     },
@@ -332,7 +332,7 @@
       "id": "CLASS-004",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestRateLimitClassifiesFromAnyPopulatedField",
+      "test": "internal/hooks.TestRateLimitClassifiesFromAnyPopulatedField",
       "source": "hooks.RateLimit",
       "future_phase": 2,
       "resolved_in": 2
@@ -341,7 +341,7 @@
       "id": "CLASS-014",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestRemovingThePreFilterDoesNotWeakenIssue39Protections",
+      "test": "internal/hooks.TestRemovingThePreFilterDoesNotWeakenIssue39Protections",
       "source": "hooks.classifyRateLimit",
       "future_phase": 2,
       "resolved_in": 2
@@ -350,7 +350,7 @@
       "id": "CLASS-005",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestRateLimitEmptyStringErrorStillClassifies",
+      "test": "internal/hooks.TestRateLimitEmptyStringErrorStillClassifies",
       "source": "hooks.RateLimit",
       "future_phase": 2
     },
@@ -358,7 +358,7 @@
       "id": "CLASS-006",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestRateLimitWritesNoSignalForUnclassifiedFailure",
+      "test": "internal/hooks.TestRateLimitWritesNoSignalForUnclassifiedFailure",
       "source": "hooks.RateLimit",
       "future_phase": 9
     },
@@ -366,7 +366,7 @@
       "id": "CLASS-007",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestRateLimitWritesTurnFailedForTransientAPIError",
+      "test": "internal/hooks.TestRateLimitWritesTurnFailedForTransientAPIError",
       "source": "hooks.RateLimit",
       "future_phase": 9
     },
@@ -374,7 +374,7 @@
       "id": "CLASS-008",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestRateLimitIsInertWhenUnwrapped",
+      "test": "internal/hooks.TestRateLimitIsInertWhenUnwrapped",
       "source": "hooks.isWrapped",
       "future_phase": 5
     },
@@ -382,7 +382,7 @@
       "id": "CLASS-009",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestPermanentConditionsAreNeverRetriedOrSwapped",
+      "test": "internal/hooks.TestPermanentConditionsAreNeverRetriedOrSwapped",
       "source": "hooks.isPermanentCondition",
       "future_phase": 2,
       "resolved_in": 2
@@ -391,7 +391,7 @@
       "id": "CLASS-015",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestGenuineFailuresStillClassifyAfterTheGuardHoist",
+      "test": "internal/hooks.TestGenuineFailuresStillClassifyAfterTheGuardHoist",
       "source": "hooks.classifyFailure",
       "future_phase": 2,
       "resolved_in": 2
@@ -400,7 +400,7 @@
       "id": "CLASS-010",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestThresholdSwapIsRecordedInHistory",
+      "test": "internal/hooks.TestThresholdSwapIsRecordedInHistory",
       "source": "hooks.thresholdSwapEntry",
       "future_phase": 2,
       "resolved_in": 2
@@ -409,7 +409,7 @@
       "id": "CLASS-016",
       "area": "hooks",
       "classification": "INTENDED",
-      "test": "TestThresholdSwapEntryUsesCanonicalSeatKeys",
+      "test": "internal/hooks.TestThresholdSwapEntryUsesCanonicalSeatKeys",
       "source": "hooks.thresholdSwapEntry",
       "future_phase": 2,
       "resolved_in": 2
@@ -418,7 +418,7 @@
       "id": "STATE-001",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestMutatePersistsTheChange",
+      "test": "internal/store.TestMutatePersistsTheChange",
       "source": "store.Mutate",
       "future_phase": 2,
       "resolved_in": 2
@@ -427,7 +427,7 @@
       "id": "STATE-002",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestMutateDoesNotSaveWhenFnFails",
+      "test": "internal/store.TestMutateDoesNotSaveWhenFnFails",
       "source": "store.Mutate",
       "future_phase": 2,
       "resolved_in": 2
@@ -436,7 +436,7 @@
       "id": "STATE-003",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestConcurrentMutationsDoNotLoseUpdates",
+      "test": "internal/store.TestConcurrentMutationsDoNotLoseUpdates",
       "source": "store.Mutate",
       "future_phase": 2,
       "resolved_in": 2
@@ -445,7 +445,7 @@
       "id": "STATE-004",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestMutateSerializesAgainstOtherMutators",
+      "test": "internal/store.TestMutateSerializesAgainstOtherMutators",
       "source": "store.Mutate",
       "future_phase": 2,
       "resolved_in": 2
@@ -454,7 +454,7 @@
       "id": "HISTLOCK-001",
       "area": "history",
       "classification": "INTENDED",
-      "test": "TestConcurrentAppendsAllSurvive",
+      "test": "internal/history.TestConcurrentAppendsAllSurvive",
       "source": "history.Append",
       "future_phase": 3,
       "resolved_in": 3
@@ -463,7 +463,7 @@
       "id": "HISTLOCK-002",
       "area": "history",
       "classification": "INTENDED",
-      "test": "TestConcurrentAppendsRespectTheCap",
+      "test": "internal/history.TestConcurrentAppendsRespectTheCap",
       "source": "history.Append",
       "future_phase": 3,
       "resolved_in": 3
@@ -472,7 +472,7 @@
       "id": "HISTLOCK-003",
       "area": "history",
       "classification": "INTENDED",
-      "test": "TestClearRacingAppendsNeverResurrectsEntries",
+      "test": "internal/history.TestClearRacingAppendsNeverResurrectsEntries",
       "source": "history.Clear",
       "future_phase": 3,
       "resolved_in": 3
@@ -481,7 +481,7 @@
       "id": "HISTLOCK-004",
       "area": "history",
       "classification": "INTENDED",
-      "test": "TestTailDoesNotBlockBehindAWriter",
+      "test": "internal/history.TestTailDoesNotBlockBehindAWriter",
       "source": "history.Tail",
       "future_phase": 3,
       "resolved_in": 3
@@ -490,7 +490,7 @@
       "id": "HISTLOCK-005",
       "area": "history",
       "classification": "INTENDED",
-      "test": "TestAppendStillValidatesAndReleasesTheLock",
+      "test": "internal/history.TestAppendStillValidatesAndReleasesTheLock",
       "source": "history.Append",
       "future_phase": 3,
       "resolved_in": 3
@@ -499,7 +499,7 @@
       "id": "HISTLOCK-006",
       "area": "history",
       "classification": "INTENDED",
-      "test": "TestAppendDoesNotBlockBehindTheGlobalLock",
+      "test": "internal/history.TestAppendDoesNotBlockBehindTheGlobalLock",
       "source": "paths.HistoryLockFile",
       "future_phase": 3,
       "resolved_in": 3
@@ -508,7 +508,7 @@
       "id": "HISTLOCK-007",
       "area": "atomicfile",
       "classification": "INTENDED",
-      "test": "TestConcurrentAppendsAllSurvive",
+      "test": "internal/history.TestConcurrentAppendsAllSurvive",
       "source": "atomicfile.renameWithRetry",
       "future_phase": 3,
       "resolved_in": 3
@@ -517,7 +517,7 @@
       "id": "SWITCH-001",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToVerifiesApplicationBeforeReportingSuccess",
+      "test": "internal/switcher.TestSwitchToVerifiesApplicationBeforeReportingSuccess",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -526,7 +526,7 @@
       "id": "SWAP-001",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwapDoesNotReportAppliedWhenRuntimeStillUsesOldAccount",
+      "test": "internal/switcher.TestSwapDoesNotReportAppliedWhenRuntimeStillUsesOldAccount",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -535,7 +535,7 @@
       "id": "SWAP-002",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwapReportsNeedsRestartWithoutClaimingApplied",
+      "test": "internal/switcher.TestSwapReportsNeedsRestartWithoutClaimingApplied",
       "source": "switcher.SwapNeedsRestart",
       "future_phase": 3,
       "resolved_in": 3
@@ -544,7 +544,7 @@
       "id": "SWAP-003",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwapDistinguishesVerifierFailureFromWrongAccount",
+      "test": "internal/switcher.TestSwapDistinguishesVerifierFailureFromWrongAccount",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -553,7 +553,7 @@
       "id": "SWAP-004",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwapAppliedThroughTheClaudeVerifier",
+      "test": "internal/switcher.TestSwapAppliedThroughTheClaudeVerifier",
       "source": "switcher.ClaudeVerifier",
       "future_phase": 3,
       "resolved_in": 3
@@ -562,7 +562,7 @@
       "id": "SWAP-005",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestClaudeVerifierCatchesDivergentCredentialStore",
+      "test": "internal/switcher.TestClaudeVerifierCatchesDivergentCredentialStore",
       "source": "switcher.ClaudeVerifier",
       "future_phase": 3,
       "resolved_in": 3
@@ -571,7 +571,7 @@
       "id": "SWAP-006",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestClaudeVerifierUsesSeatIdentityNotEmail",
+      "test": "internal/switcher.TestClaudeVerifierUsesSeatIdentityNotEmail",
       "source": "switcher.ClaudeVerifier",
       "future_phase": 3,
       "resolved_in": 3
@@ -580,7 +580,7 @@
       "id": "SWAP-007",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwapUnknownTargetFailsBeforeWriting",
+      "test": "internal/switcher.TestSwapUnknownTargetFailsBeforeWriting",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -589,7 +589,7 @@
       "id": "SWAP-008",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwapTokenlessTargetNeverReachesTheVerifier",
+      "test": "internal/switcher.TestSwapTokenlessTargetNeverReachesTheVerifier",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -598,7 +598,7 @@
       "id": "SWAP-009",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestConcurrentSwitchesRemainSerialised",
+      "test": "internal/switcher.TestConcurrentSwitchesRemainSerialised",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -607,7 +607,7 @@
       "id": "SWAP-010",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwapResultCarriesAccountsOnFailure",
+      "test": "internal/switcher.TestSwapResultCarriesAccountsOnFailure",
       "source": "switcher.SwapResult",
       "future_phase": 3,
       "resolved_in": 3
@@ -616,7 +616,7 @@
       "id": "SWAP-011",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestZeroSwapResultIsNotApplied",
+      "test": "internal/switcher.TestZeroSwapResultIsNotApplied",
       "source": "switcher.SwapResult",
       "future_phase": 3,
       "resolved_in": 3
@@ -625,7 +625,7 @@
       "id": "SWAP-012",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestClaudeVerifierReportsNoDegradationForAFullSeat",
+      "test": "internal/switcher.TestClaudeVerifierReportsNoDegradationForAFullSeat",
       "source": "switcher.ClaudeVerifier",
       "future_phase": 3,
       "resolved_in": 3
@@ -634,7 +634,7 @@
       "id": "SWAP-013",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestForgetfulVerifierIsRefusedNotCommitted",
+      "test": "internal/switcher.TestForgetfulVerifierIsRefusedNotCommitted",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -643,7 +643,7 @@
       "id": "SWAP-014",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestVerifierClaimingAppliedWithNoEvidenceIsRefused",
+      "test": "internal/switcher.TestVerifierClaimingAppliedWithNoEvidenceIsRefused",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -652,7 +652,7 @@
       "id": "SWAP-015",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestVerifierVouchingDespiteMechanismFailureIsRefused",
+      "test": "internal/switcher.TestVerifierVouchingDespiteMechanismFailureIsRefused",
       "source": "switcher.SwitchTo",
       "future_phase": 3,
       "resolved_in": 3
@@ -661,7 +661,7 @@
       "id": "SWITCH-002",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState",
+      "test": "internal/switcher.TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState",
       "source": "switcher.SwitchTo",
       "future_phase": 3
     },
@@ -669,7 +669,7 @@
       "id": "SWITCH-003",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToRefusesTargetWithMissingBackup",
+      "test": "internal/switcher.TestSwitchToRefusesTargetWithMissingBackup",
       "source": "switcher.SwitchTo",
       "future_phase": 3
     },
@@ -677,7 +677,7 @@
       "id": "SWITCH-004",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToUnknownTargetIsAccountMissing",
+      "test": "internal/switcher.TestSwitchToUnknownTargetIsAccountMissing",
       "source": "switcher.SwitchTo",
       "future_phase": 3
     },
@@ -685,7 +685,7 @@
       "id": "SWITCH-005",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToSameSlotIsANoOpWriteNotARefusal",
+      "test": "internal/switcher.TestSwitchToSameSlotIsANoOpWriteNotARefusal",
       "source": "switcher.SwitchTo",
       "future_phase": 3
     },
@@ -693,7 +693,7 @@
       "id": "SWITCH-006",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToEmptyPoolIsEmptyState",
+      "test": "internal/switcher.TestSwitchToEmptyPoolIsEmptyState",
       "source": "switcher.SwitchTo",
       "future_phase": 3
     },
@@ -701,7 +701,7 @@
       "id": "SWITCH-007",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToRefreshesTheOutgoingAccountBackup",
+      "test": "internal/switcher.TestSwitchToRefreshesTheOutgoingAccountBackup",
       "source": "switcher.SwitchTo",
       "future_phase": 3
     },
@@ -709,7 +709,7 @@
       "id": "SWITCH-008",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSwitchToRoundTripIsStable",
+      "test": "internal/switcher.TestSwitchToRoundTripIsStable",
       "source": "switcher.SwitchTo",
       "future_phase": 3
     },
@@ -717,7 +717,7 @@
       "id": "RESUME-001",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestEveryResumeFlagFormIsTreatedIdentically",
+      "test": "internal/wrapper.TestEveryResumeFlagFormIsTreatedIdentically",
       "source": "wrapper.resumeFlag",
       "future_phase": 2,
       "resolved_in": 2
@@ -726,7 +726,7 @@
       "id": "RESUME-002",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestNonResumeArgvIsNotTreatedAsResume",
+      "test": "internal/wrapper.TestNonResumeArgvIsNotTreatedAsResume",
       "source": "wrapper.resumeFlag",
       "future_phase": 2,
       "resolved_in": 2
@@ -735,7 +735,7 @@
       "id": "RESUME-003",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestResumableSessionRespectsAutoResumeDisabled",
+      "test": "internal/wrapper.TestResumableSessionRespectsAutoResumeDisabled",
       "source": "wrapper.resumableSession",
       "future_phase": 5
     },
@@ -743,7 +743,7 @@
       "id": "RESUME-004",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller",
+      "test": "internal/wrapper.TestBareResumeIsNeverReEmittedButTheGuardIsInTheCaller",
       "source": "wrapper.resumeSessionID",
       "future_phase": 5,
       "resolved_in": 2
@@ -752,7 +752,7 @@
       "id": "RESUME-005",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestInlineValueIsNotSubjectToTheLeadingDashGuard",
+      "test": "internal/wrapper.TestInlineValueIsNotSubjectToTheLeadingDashGuard",
       "source": "wrapper.resumableSession",
       "future_phase": 2,
       "resolved_in": 2
@@ -761,7 +761,7 @@
       "id": "HIST-003",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestSwapHistoryEntryToleratesAMissingCacheEntry",
+      "test": "internal/wrapper.TestSwapHistoryEntryToleratesAMissingCacheEntry",
       "source": "wrapper.swapHistoryEntry",
       "future_phase": 2,
       "resolved_in": 2
@@ -770,7 +770,7 @@
       "id": "HIST-004",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestCacheLookupFallsBackToEmailOnlyForLegacyEntries",
+      "test": "internal/wrapper.TestCacheLookupFallsBackToEmailOnlyForLegacyEntries",
       "source": "usage.Cache.Lookup",
       "future_phase": 2,
       "resolved_in": 2
@@ -779,7 +779,7 @@
       "id": "HIST-002",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestSwapHistoryEmailLookupIsCorrectForLegacySeats",
+      "test": "internal/wrapper.TestSwapHistoryEmailLookupIsCorrectForLegacySeats",
       "source": "store.Account.CacheKey",
       "future_phase": 2
     },
@@ -787,7 +787,7 @@
       "id": "USAGE-001",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestThresholdComparisonIsInclusive",
+      "test": "internal/usage.TestThresholdComparisonIsInclusive",
       "source": "usage.IsOverThreshold",
       "future_phase": 4
     },
@@ -795,7 +795,7 @@
       "id": "USAGE-002",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestSevenDayReasonWinsWhenBothWindowsAreOver",
+      "test": "internal/usage.TestSevenDayReasonWinsWhenBothWindowsAreOver",
       "source": "usage.IsOverThreshold",
       "future_phase": 4
     },
@@ -803,7 +803,7 @@
       "id": "USAGE-003",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestHardLimitOutranksReactiveOnlyThresholds",
+      "test": "internal/usage.TestHardLimitOutranksReactiveOnlyThresholds",
       "source": "usage.IsOverThreshold",
       "future_phase": 4
     },
@@ -811,7 +811,7 @@
       "id": "USAGE-004",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestModelWindowsDoNotDriveThresholdDecisions",
+      "test": "internal/usage.TestModelWindowsDoNotDriveThresholdDecisions",
       "source": "usage.IsOverThreshold",
       "future_phase": 4
     },
@@ -819,7 +819,7 @@
       "id": "USAGE-005",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestSettledLeavesFutureWindowsAndNilWindowsAlone",
+      "test": "internal/usage.TestSettledLeavesFutureWindowsAndNilWindowsAlone",
       "source": "usage.AccountUsage.Settled",
       "future_phase": 4
     },
@@ -827,7 +827,7 @@
       "id": "USAGE-006",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestSettledDoesNotMutateTheReceiver",
+      "test": "internal/usage.TestSettledDoesNotMutateTheReceiver",
       "source": "usage.AccountUsage.Settled",
       "future_phase": 4
     },
@@ -835,7 +835,7 @@
       "id": "USAGE-007",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestNeverPolledIsUnknownNotStale",
+      "test": "internal/usage.TestNeverPolledIsUnknownNotStale",
       "source": "usage.AccountUsage.StaleReading",
       "future_phase": 4
     },
@@ -843,7 +843,7 @@
       "id": "REBAL-001",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceReturnsToARecoveredPriorityAccount",
+      "test": "internal/wrapper.TestRebalanceReturnsToARecoveredPriorityAccount",
       "source": "wrapper.evaluateRebalanceSwap",
       "future_phase": 2,
       "resolved_in": 2
@@ -852,7 +852,7 @@
       "id": "REBAL-002",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceIsWiredIntoProduction",
+      "test": "internal/wrapper.TestRebalanceIsWiredIntoProduction",
       "source": "strategy.ShouldRebalance",
       "future_phase": 2,
       "resolved_in": 2
@@ -861,7 +861,7 @@
       "id": "REBAL-003",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceIsOffByDefault",
+      "test": "internal/wrapper.TestRebalanceIsOffByDefault",
       "source": "config.Config.AutoRebalance",
       "future_phase": 2,
       "resolved_in": 2
@@ -870,7 +870,7 @@
       "id": "REBAL-004",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceOnlyAppliesToDrainStrategy",
+      "test": "internal/wrapper.TestRebalanceOnlyAppliesToDrainStrategy",
       "source": "wrapper.evaluateRebalanceSwap",
       "future_phase": 2,
       "resolved_in": 2
@@ -879,7 +879,7 @@
       "id": "REBAL-005",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceRespectsAManualSwitch",
+      "test": "internal/wrapper.TestRebalanceRespectsAManualSwitch",
       "source": "wrapper.evaluateRebalanceSwap",
       "future_phase": 2,
       "resolved_in": 2
@@ -888,7 +888,7 @@
       "id": "REBAL-006",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceDoesNotFlapWithinTheCooldown",
+      "test": "internal/wrapper.TestRebalanceDoesNotFlapWithinTheCooldown",
       "source": "wrapper.recentlyRebalanced",
       "future_phase": 2,
       "resolved_in": 2
@@ -897,7 +897,7 @@
       "id": "REBAL-007",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceCooldownOnlyCountsRebalances",
+      "test": "internal/wrapper.TestRebalanceCooldownOnlyCountsRebalances",
       "source": "wrapper.recentlyRebalanced",
       "future_phase": 2,
       "resolved_in": 2
@@ -906,7 +906,7 @@
       "id": "REBAL-008",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceDoesNothingWhenPriorityIsStillExhausted",
+      "test": "internal/wrapper.TestRebalanceDoesNothingWhenPriorityIsStillExhausted",
       "source": "wrapper.evaluateRebalanceSwap",
       "future_phase": 2,
       "resolved_in": 2
@@ -915,7 +915,7 @@
       "id": "REBAL-009",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceRefusesAStaleReading",
+      "test": "internal/wrapper.TestRebalanceRefusesAStaleReading",
       "source": "strategy.ShouldRebalance",
       "future_phase": 2,
       "resolved_in": 2
@@ -924,7 +924,7 @@
       "id": "REBAL-010",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRebalanceRespectsTheProjectPool",
+      "test": "internal/wrapper.TestRebalanceRespectsTheProjectPool",
       "source": "store.State.PoolForCwd",
       "future_phase": 2,
       "resolved_in": 2
@@ -933,7 +933,7 @@
       "id": "UPD-001",
       "area": "updater",
       "classification": "INTENDED",
-      "test": "TestVerifyChecksumRejectsMismatch, TestVerifyChecksumRejectsMissingSidecar, TestVerifyChecksumRejectsUnreachableSidecar, TestVerifyChecksumRejectsUnreadableDownload",
+      "test": "internal/updater.TestVerifyChecksumRejectsMismatch, internal/updater.TestVerifyChecksumRejectsMissingSidecar, internal/updater.TestVerifyChecksumRejectsUnreachableSidecar, internal/updater.TestVerifyChecksumRejectsUnreadableDownload",
       "source": "updater.verifyChecksum",
       "future_phase": 2,
       "resolved_in": 2
@@ -942,7 +942,7 @@
       "id": "UPD-002",
       "area": "updater",
       "classification": "INTENDED",
-      "test": "TestVerifyChecksumRejectsEmptySidecarWithoutPanicking, TestVerifyChecksumRejectsMalformedSidecar, TestParseChecksumSidecar",
+      "test": "internal/updater.TestVerifyChecksumRejectsEmptySidecarWithoutPanicking, internal/updater.TestVerifyChecksumRejectsMalformedSidecar, internal/updater.TestParseChecksumSidecar",
       "source": "updater.parseChecksumSidecar",
       "future_phase": 2,
       "resolved_in": 2
@@ -951,7 +951,7 @@
       "id": "CFGKEY-001",
       "area": "config",
       "classification": "INTENDED",
-      "test": "TestAdvertisedDefaultsMatchDefaults",
+      "test": "internal/config.TestAdvertisedDefaultsMatchDefaults",
       "source": "config.Keys",
       "future_phase": 4,
       "resolved_in": 4
@@ -960,7 +960,7 @@
       "id": "CFGKEY-002",
       "area": "config",
       "classification": "INTENDED",
-      "test": "TestPreviouslyDriftedDefaultsAreCorrect",
+      "test": "internal/config.TestPreviouslyDriftedDefaultsAreCorrect",
       "source": "config.Keys",
       "future_phase": 4,
       "resolved_in": 4
@@ -969,7 +969,7 @@
       "id": "CFGKEY-003",
       "area": "config",
       "classification": "INTENDED",
-      "test": "TestEachKeyReadsItsOwnField",
+      "test": "internal/config.TestEachKeyReadsItsOwnField",
       "source": "config.Keys",
       "future_phase": 4
     },
@@ -977,7 +977,7 @@
       "id": "CFGKEY-004",
       "area": "config",
       "classification": "INTENDED",
-      "test": "TestCatalogueIsWellFormedAndFullyCovered",
+      "test": "internal/config.TestCatalogueIsWellFormedAndFullyCovered",
       "source": "config.Keys",
       "future_phase": 4
     },
@@ -985,7 +985,7 @@
       "id": "SETUP-001",
       "area": "setup",
       "classification": "INTENDED",
-      "test": "TestVerifiedSlashCommandsMatchInstalledOnes",
+      "test": "cmd/cux.TestVerifiedSlashCommandsMatchInstalledOnes",
       "source": "main.slashCommands",
       "future_phase": 4,
       "resolved_in": 4
@@ -994,7 +994,7 @@
       "id": "SETUP-002",
       "area": "setup",
       "classification": "INTENDED",
-      "test": "TestSupportSlashCommandIsBothInstalledAndVerified",
+      "test": "cmd/cux.TestSupportSlashCommandIsBothInstalledAndVerified",
       "source": "main.setupSlashCommandPaths",
       "future_phase": 4,
       "resolved_in": 4
@@ -1003,7 +1003,7 @@
       "id": "SETUP-003",
       "area": "setup",
       "classification": "INTENDED",
-      "test": "TestSetupInstalledFailsWhenACommandIsRemoved",
+      "test": "cmd/cux.TestSetupInstalledFailsWhenACommandIsRemoved",
       "source": "main.setupInstalled",
       "future_phase": 4
     },
@@ -1011,7 +1011,7 @@
       "id": "SETUP-004",
       "area": "setup",
       "classification": "INTENDED",
-      "test": "TestSlashCommandsAreWellFormed",
+      "test": "cmd/cux.TestSlashCommandsAreWellFormed",
       "source": "main.slashCommands",
       "future_phase": 4
     },
@@ -1019,7 +1019,7 @@
       "id": "UPDCHK-001",
       "area": "updater",
       "classification": "INTENDED",
-      "test": "TestPreviouslyDriftedDefaultsAreCorrect",
+      "test": "internal/config.TestPreviouslyDriftedDefaultsAreCorrect",
       "source": "config.Defaults",
       "future_phase": 4,
       "resolved_in": 4
@@ -1028,7 +1028,7 @@
       "id": "PROVIDER-001",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestParseFailsClosedOnUnknownProvider",
+      "test": "internal/provider.TestParseFailsClosedOnUnknownProvider",
       "source": "provider.Parse",
       "future_phase": 4
     },
@@ -1036,7 +1036,7 @@
       "id": "PROVIDER-002",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestParseRejectsEmptyAsMissingNotUnknown",
+      "test": "internal/provider.TestParseRejectsEmptyAsMissingNotUnknown",
       "source": "provider.Parse",
       "future_phase": 4
     },
@@ -1044,7 +1044,7 @@
       "id": "PROVIDER-003",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestParseRoundTripsKnownProviders",
+      "test": "internal/provider.TestParseRoundTripsKnownProviders",
       "source": "provider.Parse",
       "future_phase": 4
     },
@@ -1052,7 +1052,7 @@
       "id": "PROVIDER-004",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestUnknownIsNotAProvider",
+      "test": "internal/provider.TestUnknownIsNotAProvider",
       "source": "provider.ID",
       "future_phase": 4
     },
@@ -1060,7 +1060,7 @@
       "id": "PROVIDER-005",
       "area": "provider",
       "classification": "LEGACY-CONTRACT",
-      "test": "TestProviderStringValuesAreStable",
+      "test": "internal/provider.TestProviderStringValuesAreStable",
       "source": "provider.ID consts",
       "future_phase": 4
     },
@@ -1068,7 +1068,7 @@
       "id": "ACCOUNTREF-001",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestSameAccountIDOnTwoProvidersIsDistinct",
+      "test": "internal/provider.TestSameAccountIDOnTwoProvidersIsDistinct",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1076,7 +1076,7 @@
       "id": "ACCOUNTREF-002",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestSameEmailInTwoWorkspacesIsDistinct",
+      "test": "internal/provider.TestSameEmailInTwoWorkspacesIsDistinct",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1084,7 +1084,7 @@
       "id": "ACCOUNTREF-003",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestTwoAccountsInOneWorkspaceAreDistinct",
+      "test": "internal/provider.TestTwoAccountsInOneWorkspaceAreDistinct",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1092,7 +1092,7 @@
       "id": "ACCOUNTREF-004",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestPersonalAccountKeysOnAccountIDNotEmail",
+      "test": "internal/provider.TestPersonalAccountKeysOnAccountIDNotEmail",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1100,7 +1100,7 @@
       "id": "ACCOUNTREF-005",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestEmailOnlyAccountIsDegradedButUsable",
+      "test": "internal/provider.TestEmailOnlyAccountIsDegradedButUsable",
       "source": "provider.AccountRef.Degraded",
       "future_phase": 4
     },
@@ -1108,7 +1108,7 @@
       "id": "ACCOUNTREF-006",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestAccountRefRejectsUnknownProvider",
+      "test": "internal/provider.TestAccountRefRejectsUnknownProvider",
       "source": "provider.AccountRef.Valid",
       "future_phase": 4
     },
@@ -1116,7 +1116,7 @@
       "id": "ACCOUNTREF-007",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestAccountRefRejectsNoIdentity",
+      "test": "internal/provider.TestAccountRefRejectsNoIdentity",
       "source": "provider.AccountRef.Valid",
       "future_phase": 4
     },
@@ -1124,7 +1124,7 @@
       "id": "ACCOUNTREF-008",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestKeysAreStable",
+      "test": "internal/provider.TestKeysAreStable",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1132,7 +1132,7 @@
       "id": "ACCOUNTREF-009",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestIdentifiersCannotForgeAnotherKey",
+      "test": "internal/provider.TestIdentifiersCannotForgeAnotherKey",
       "source": "provider.escapeField",
       "future_phase": 4
     },
@@ -1140,7 +1140,7 @@
       "id": "ACCOUNTREF-010",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestOrdinaryIdentifiersAreNotMangled",
+      "test": "internal/provider.TestOrdinaryIdentifiersAreNotMangled",
       "source": "provider.escapeField",
       "future_phase": 4
     },
@@ -1148,7 +1148,7 @@
       "id": "ACCOUNTREF-011",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestLegacyAccountResolvesToClaude",
+      "test": "internal/store.TestLegacyAccountResolvesToClaude",
       "source": "store.Account.Ref",
       "future_phase": 4
     },
@@ -1156,7 +1156,7 @@
       "id": "ACCOUNTREF-012",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestAbsentProviderIsOnlyResolvedAtTheStoreBoundary",
+      "test": "internal/store.TestAbsentProviderIsOnlyResolvedAtTheStoreBoundary",
       "source": "store.Account.Ref",
       "future_phase": 4
     },
@@ -1164,7 +1164,7 @@
       "id": "ACCOUNTREF-013",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestRefMapsStoredFieldsToTheRightPlaces",
+      "test": "internal/store.TestRefMapsStoredFieldsToTheRightPlaces",
       "source": "store.Account.Ref",
       "future_phase": 4
     },
@@ -1172,7 +1172,7 @@
       "id": "ACCOUNTREF-014",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestTwinSeatsProduceDistinctNeutralKeys",
+      "test": "internal/store.TestTwinSeatsProduceDistinctNeutralKeys",
       "source": "store.Account.Ref",
       "future_phase": 4
     },
@@ -1180,7 +1180,7 @@
       "id": "ACCOUNTREF-015",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestNeutralKeySeparatesAccountsTheLegacyKeyCollides",
+      "test": "internal/store.TestNeutralKeySeparatesAccountsTheLegacyKeyCollides",
       "source": "store.Account.Ref",
       "future_phase": 4
     },
@@ -1188,7 +1188,7 @@
       "id": "ACCOUNTREF-016",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestCacheKeyIsUnchangedByNeutralIdentity",
+      "test": "internal/store.TestCacheKeyIsUnchangedByNeutralIdentity",
       "source": "store.Account.CacheKey",
       "future_phase": 4
     },
@@ -1196,7 +1196,7 @@
       "id": "ACCOUNTREF-017",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestNeutralKeyIsNotTheLegacyCacheKey",
+      "test": "internal/store.TestNeutralKeyIsNotTheLegacyCacheKey",
       "source": "provider.AccountKey",
       "future_phase": 4
     },
@@ -1204,7 +1204,7 @@
       "id": "SESSIONREF-001",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestSameSessionIDOnTwoProvidersIsDistinct",
+      "test": "internal/provider.TestSameSessionIDOnTwoProvidersIsDistinct",
       "source": "provider.SessionRef.Key",
       "future_phase": 4
     },
@@ -1212,7 +1212,7 @@
       "id": "SESSIONREF-002",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestSessionRefRejectsIncompleteRefs",
+      "test": "internal/provider.TestSessionRefRejectsIncompleteRefs",
       "source": "provider.SessionRef.Valid",
       "future_phase": 4
     },
@@ -1220,7 +1220,7 @@
       "id": "SESSIONREF-003",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestSessionKeysNeverCollideWithAccountKeys",
+      "test": "internal/provider.TestSessionKeysNeverCollideWithAccountKeys",
       "source": "provider.SessionRef.Key",
       "future_phase": 4
     },
@@ -1228,7 +1228,7 @@
       "id": "SESSIONREF-004",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestSessionIDIsCarriedVerbatim",
+      "test": "internal/provider.TestSessionIDIsCarriedVerbatim",
       "source": "provider.SessionRef",
       "future_phase": 4
     },
@@ -1236,7 +1236,7 @@
       "id": "PROVIDER-006",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestAllMatchesKnown",
+      "test": "internal/provider.TestAllMatchesKnown",
       "source": "provider.All",
       "future_phase": 4
     },
@@ -1244,7 +1244,7 @@
       "id": "ACCOUNTREF-018",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestNeutralKeyNeverMergesWhatTheLegacyKeySeparates",
+      "test": "internal/store.TestNeutralKeyNeverMergesWhatTheLegacyKeySeparates",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1252,7 +1252,7 @@
       "id": "ACCOUNTREF-019",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestOrgOnlyAccountsStayDistinctUnderBothKeys",
+      "test": "internal/store.TestOrgOnlyAccountsStayDistinctUnderBothKeys",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1260,7 +1260,7 @@
       "id": "ACCOUNTREF-020",
       "area": "store",
       "classification": "INTENDED",
-      "test": "TestOneAccountUnderTwoEmailsIsOneAccount",
+      "test": "internal/store.TestOneAccountUnderTwoEmailsIsOneAccount",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1268,7 +1268,7 @@
       "id": "ACCOUNTREF-021",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestPredicatesRefuseRefsWithNoUsableProvider",
+      "test": "internal/provider.TestPredicatesRefuseRefsWithNoUsableProvider",
       "source": "provider.AccountRef.Identified",
       "future_phase": 4
     },
@@ -1276,7 +1276,7 @@
       "id": "ACCOUNTREF-022",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestDegradedRefKeepsItsWorkspace",
+      "test": "internal/provider.TestDegradedRefKeepsItsWorkspace",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1284,7 +1284,7 @@
       "id": "ACCOUNTREF-023",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "FuzzKeyInjectivity",
+      "test": "internal/provider.FuzzKeyInjectivity",
       "source": "provider.AccountRef.Key",
       "future_phase": 4
     },
@@ -1292,7 +1292,7 @@
       "id": "USAGENEUTRAL-001",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestRoundTripPreservesEveryThresholdDecision",
+      "test": "internal/usage.TestRoundTripPreservesEveryThresholdDecision",
       "source": "usage.AccountUsage.Snapshot",
       "future_phase": 4
     },
@@ -1300,7 +1300,7 @@
       "id": "USAGENEUTRAL-002",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestRoundTripPreservesStalenessAndSettling",
+      "test": "internal/usage.TestRoundTripPreservesStalenessAndSettling",
       "source": "usage.FromSnapshot",
       "future_phase": 4
     },
@@ -1308,7 +1308,7 @@
       "id": "USAGENEUTRAL-003",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestAbsentWindowsStayAbsent",
+      "test": "internal/usage.TestAbsentWindowsStayAbsent",
       "source": "usage.AccountUsage.Snapshot",
       "future_phase": 4
     },
@@ -1316,7 +1316,7 @@
       "id": "USAGENEUTRAL-004",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestModelWindowsAreDeprioritisingNotDecisive",
+      "test": "internal/usage.TestModelWindowsAreDeprioritisingNotDecisive",
       "source": "usage.windowSpecs",
       "future_phase": 4
     },
@@ -1324,7 +1324,7 @@
       "id": "USAGENEUTRAL-005",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestNaiveMaxOverAllWindowsWouldChangeBehavior",
+      "test": "internal/usage.TestNaiveMaxOverAllWindowsWouldChangeBehavior",
       "source": "provider.UsageSnapshot.WithRole",
       "future_phase": 4
     },
@@ -1332,7 +1332,7 @@
       "id": "USAGENEUTRAL-006",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestUnknownWindowIsCarriedButIgnored",
+      "test": "internal/usage.TestUnknownWindowIsCarriedButIgnored",
       "source": "provider.WindowRole",
       "future_phase": 4
     },
@@ -1340,7 +1340,7 @@
       "id": "USAGENEUTRAL-007",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestSnapshotCarriesItsAccount",
+      "test": "internal/usage.TestSnapshotCarriesItsAccount",
       "source": "usage.AccountUsage.Snapshot",
       "future_phase": 4
     },
@@ -1348,7 +1348,7 @@
       "id": "USAGENEUTRAL-008",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestHardLimitTieReportsTheFiveHourWindow",
+      "test": "internal/usage.TestHardLimitTieReportsTheFiveHourWindow",
       "source": "usage.IsOverThreshold",
       "future_phase": 4
     },
@@ -1356,7 +1356,7 @@
       "id": "USAGENEUTRAL-009",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestWindowLabelsAndDurationsAreCorrect",
+      "test": "internal/usage.TestWindowLabelsAndDurationsAreCorrect",
       "source": "usage.windowSpecs",
       "future_phase": 4
     },
@@ -1364,7 +1364,7 @@
       "id": "USAGENEUTRAL-010",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "TestRoleLaunderingIsRefused",
+      "test": "internal/usage.TestRoleLaunderingIsRefused",
       "source": "usage.FromSnapshot",
       "future_phase": 4
     },
@@ -1372,7 +1372,7 @@
       "id": "CAP-001",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestUnknownCapabilitiesAndProvidersAreFalse",
+      "test": "internal/provider.TestUnknownCapabilitiesAndProvidersAreFalse",
       "source": "provider.CapabilitySet.Has",
       "future_phase": 4
     },
@@ -1380,7 +1380,7 @@
       "id": "CAP-002",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestRuntimeProbedIsNotSupported",
+      "test": "internal/provider.TestRuntimeProbedIsNotSupported",
       "source": "provider.Support",
       "future_phase": 4
     },
@@ -1388,7 +1388,7 @@
       "id": "CAP-003",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestClaudeDeclarationIsCoherent",
+      "test": "internal/provider.TestClaudeDeclarationIsCoherent",
       "source": "provider.Capabilities",
       "future_phase": 4
     },
@@ -1396,7 +1396,7 @@
       "id": "CAP-004",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestClaudesMissingCapabilitiesAreAbsent",
+      "test": "internal/provider.TestClaudesMissingCapabilitiesAreAbsent",
       "source": "provider.Capabilities",
       "future_phase": 4
     },
@@ -1404,7 +1404,7 @@
       "id": "CAP-005",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestNoCapabilityConflatesTwoMechanisms",
+      "test": "internal/provider.TestNoCapabilityConflatesTwoMechanisms",
       "source": "provider.Capability consts",
       "future_phase": 4
     },
@@ -1412,7 +1412,7 @@
       "id": "CAP-006",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestCodexCapabilitiesAreProbedNotAsserted",
+      "test": "internal/provider.TestCodexCapabilitiesAreProbedNotAsserted",
       "source": "provider.Capabilities",
       "future_phase": 4
     },
@@ -1420,7 +1420,7 @@
       "id": "CAP-007",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestAllCapabilitiesIsComplete",
+      "test": "internal/provider.TestAllCapabilitiesIsComplete",
       "source": "provider.AllCapabilities",
       "future_phase": 4
     },
@@ -1428,7 +1428,7 @@
       "id": "CAPVERIFY-001",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestUnknownProviderCannotFallBackToClaudeVerifier",
+      "test": "internal/switcher.TestUnknownProviderCannotFallBackToClaudeVerifier",
       "source": "switcher.VerifierFor",
       "future_phase": 4
     },
@@ -1436,7 +1436,7 @@
       "id": "CAPVERIFY-002",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestZeroProviderDoesNotResolveToClaude",
+      "test": "internal/switcher.TestZeroProviderDoesNotResolveToClaude",
       "source": "switcher.VerifierFor",
       "future_phase": 4
     },
@@ -1444,7 +1444,7 @@
       "id": "CAPVERIFY-003",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestCodexIsRefusedWithAReason",
+      "test": "internal/switcher.TestCodexIsRefusedWithAReason",
       "source": "switcher.VerifierFor",
       "future_phase": 4
     },
@@ -1452,7 +1452,7 @@
       "id": "CAPVERIFY-004",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestProviderWithoutVerifierCannotReportApplied",
+      "test": "internal/switcher.TestProviderWithoutVerifierCannotReportApplied",
       "source": "switcher.switchToWith",
       "future_phase": 4
     },
@@ -1460,7 +1460,7 @@
       "id": "CAPVERIFY-005",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestProductionSelectorRoutesByTheTargetsProvider",
+      "test": "internal/switcher.TestProductionSelectorRoutesByTheTargetsProvider",
       "source": "switcher.verifierForAccount",
       "future_phase": 4
     },
@@ -1468,7 +1468,7 @@
       "id": "CAP-008",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestConfigGatedEntriesAreExactlyTheAttachOnes",
+      "test": "internal/provider.TestConfigGatedEntriesAreExactlyTheAttachOnes",
       "source": "provider.ConfigGated",
       "future_phase": 4
     },
@@ -1476,7 +1476,7 @@
       "id": "CAP-009",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestNoAmbiguousCapabilityNamesExist",
+      "test": "internal/provider.TestNoAmbiguousCapabilityNamesExist",
       "source": "provider.Capability consts",
       "future_phase": 4
     },
@@ -1484,7 +1484,7 @@
       "id": "CAP-010",
       "area": "config",
       "classification": "INTENDED",
-      "test": "TestAttachCapabilitiesMatchTheConfigDefaults",
+      "test": "internal/config.TestAttachCapabilitiesMatchTheConfigDefaults",
       "source": "config.Defaults",
       "future_phase": 4
     },
@@ -1492,7 +1492,7 @@
       "id": "CAP-011",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestNothingClaudeLacksIsDeclaredSupported",
+      "test": "internal/provider.TestNothingClaudeLacksIsDeclaredSupported",
       "source": "provider.Capabilities",
       "future_phase": 4
     },
@@ -1500,7 +1500,7 @@
       "id": "CAPVERIFY-006",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestNilVerifierIsRefusedBeforeAnyWrite",
+      "test": "internal/switcher.TestNilVerifierIsRefusedBeforeAnyWrite",
       "source": "switcher.switchToWith",
       "future_phase": 4
     },
@@ -1508,7 +1508,7 @@
       "id": "CAPVERIFY-007",
       "area": "switcher",
       "classification": "INTENDED",
-      "test": "TestSelectorAsksVerifierForWhateverRefAnswers",
+      "test": "internal/switcher.TestSelectorAsksVerifierForWhateverRefAnswers",
       "source": "switcher.verifierForAccount",
       "future_phase": 4
     },
@@ -1516,7 +1516,7 @@
       "id": "EVENT-001",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestClaudeCannotEmitTheEventsItHasNoSourceFor",
+      "test": "internal/provider.TestClaudeCannotEmitTheEventsItHasNoSourceFor",
       "source": "provider.Emits",
       "future_phase": 4
     },
@@ -1524,7 +1524,7 @@
       "id": "EVENT-002",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestNearMissesAreNotPromotedToRealEvents",
+      "test": "internal/provider.TestNearMissesAreNotPromotedToRealEvents",
       "source": "provider.Emits",
       "future_phase": 4
     },
@@ -1532,7 +1532,7 @@
       "id": "EVENT-003",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestJudgementsAreMarkedInferred",
+      "test": "internal/provider.TestJudgementsAreMarkedInferred",
       "source": "provider.Emission",
       "future_phase": 4
     },
@@ -1540,7 +1540,7 @@
       "id": "EVENT-004",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestUnknownProviderEmitsNothing",
+      "test": "internal/provider.TestUnknownProviderEmitsNothing",
       "source": "provider.Emits",
       "future_phase": 4
     },
@@ -1548,7 +1548,7 @@
       "id": "EVENT-005",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestFabricatedEventsAreRefused",
+      "test": "internal/provider.TestFabricatedEventsAreRefused",
       "source": "provider.Event.Valid",
       "future_phase": 4
     },
@@ -1556,7 +1556,7 @@
       "id": "EVENT-006",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestEventsAreProviderQualified",
+      "test": "internal/provider.TestEventsAreProviderQualified",
       "source": "provider.Event",
       "future_phase": 4
     },
@@ -1564,7 +1564,7 @@
       "id": "EVENT-007",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestCodexProducesNothingAndAgreesWithItsCapabilities",
+      "test": "internal/provider.TestCodexProducesNothingAndAgreesWithItsCapabilities",
       "source": "provider.Emits",
       "future_phase": 4
     },
@@ -1572,7 +1572,7 @@
       "id": "EVENT-008",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestClaudeEmitsExactlyWhatTheSignalBusDelivers",
+      "test": "internal/provider.TestClaudeEmitsExactlyWhatTheSignalBusDelivers",
       "source": "provider.Emits",
       "future_phase": 4
     },
@@ -1580,7 +1580,7 @@
       "id": "EVENT-009",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestAllEventKindsIsComplete",
+      "test": "internal/provider.TestAllEventKindsIsComplete",
       "source": "provider.AllEventKinds",
       "future_phase": 4
     },
@@ -1588,7 +1588,7 @@
       "id": "EVENTCONV-001",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestEverySignalConvertsToTheKindItMeans",
+      "test": "internal/signals.TestEverySignalConvertsToTheKindItMeans",
       "source": "signals.ToEvent",
       "future_phase": 4
     },
@@ -1596,7 +1596,7 @@
       "id": "EVENTCONV-002",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestStartsTurnDoesNotBecomeTurnStarted",
+      "test": "internal/signals.TestStartsTurnDoesNotBecomeTurnStarted",
       "source": "signals.ToEvent",
       "future_phase": 4
     },
@@ -1604,7 +1604,7 @@
       "id": "EVENTCONV-003",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestConversionCoversEverySignal",
+      "test": "internal/signals.TestConversionCoversEverySignal",
       "source": "signals.ToEvent",
       "future_phase": 4
     },
@@ -1612,7 +1612,7 @@
       "id": "EVENTCONV-004",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestSuppliedIdentityIsPreserved",
+      "test": "internal/signals.TestSuppliedIdentityIsPreserved",
       "source": "signals.EventContext",
       "future_phase": 4
     },
@@ -1620,7 +1620,7 @@
       "id": "EVENTCONV-005",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestHookTimestampIsCarriedNotTheReadTime",
+      "test": "internal/signals.TestHookTimestampIsCarriedNotTheReadTime",
       "source": "signals.ToEvent",
       "future_phase": 4
     },
@@ -1628,7 +1628,7 @@
       "id": "EVENTCONV-006",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestUnknownSignalDoesNotConvert",
+      "test": "internal/signals.TestUnknownSignalDoesNotConvert",
       "source": "signals.ToEvent",
       "future_phase": 4
     },
@@ -1636,7 +1636,7 @@
       "id": "EVENTCONV-007",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestLoadBearingPayloadFieldsAreCarried",
+      "test": "internal/signals.TestLoadBearingPayloadFieldsAreCarried",
       "source": "signals.ToEvent",
       "future_phase": 4
     },
@@ -1644,7 +1644,7 @@
       "id": "EVENTCONV-008",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent",
+      "test": "internal/signals.TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent",
       "source": "signals.ToEvent",
       "future_phase": 4
     },
@@ -1652,7 +1652,7 @@
       "id": "PROVIDERPATH-001",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestExistingPathsAreUnchanged",
+      "test": "internal/paths.TestExistingPathsAreUnchanged",
       "source": "paths constructors",
       "future_phase": 4
     },
@@ -1660,7 +1660,7 @@
       "id": "PROVIDERPATH-002",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestAccountDirSanitisingIsUnchanged",
+      "test": "internal/paths.TestAccountDirSanitisingIsUnchanged",
       "source": "paths.sanitizeEmail",
       "future_phase": 4
     },
@@ -1668,7 +1668,7 @@
       "id": "PROVIDERPATH-003",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestEachProviderHasItsOwnLock",
+      "test": "internal/paths.TestEachProviderHasItsOwnLock",
       "source": "paths.ProviderLockFile",
       "future_phase": 4
     },
@@ -1676,7 +1676,7 @@
       "id": "PROVIDERPATH-004",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestSameAccountOnTwoProvidersGetsTwoDirectories",
+      "test": "internal/paths.TestSameAccountOnTwoProvidersGetsTwoDirectories",
       "source": "paths.ProviderAccountDir",
       "future_phase": 4
     },
@@ -1684,7 +1684,7 @@
       "id": "PROVIDERPATH-005",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestUnknownProviderGetsNoPath",
+      "test": "internal/paths.TestUnknownProviderGetsNoPath",
       "source": "paths.ProviderRoot",
       "future_phase": 4
     },
@@ -1692,7 +1692,7 @@
       "id": "PROVIDERPATH-006",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestProviderIdentifiersCannotEscapeTheTree",
+      "test": "internal/paths.TestProviderIdentifiersCannotEscapeTheTree",
       "source": "provider.ID.Known",
       "future_phase": 4
     },
@@ -1700,7 +1700,7 @@
       "id": "PROVIDERPATH-007",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestProviderTreeIsANewNamespace",
+      "test": "internal/paths.TestProviderTreeIsANewNamespace",
       "source": "paths.ProvidersRoot",
       "future_phase": 4
     },
@@ -1708,7 +1708,7 @@
       "id": "PROVIDERPATH-008",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestAccountLocksAreDistinctPerProviderAndSlot",
+      "test": "internal/paths.TestAccountLocksAreDistinctPerProviderAndSlot",
       "source": "paths.ProviderAccountLockFile",
       "future_phase": 4
     },
@@ -1716,7 +1716,7 @@
       "id": "PROVIDERPATH-009",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "TestNoProductionCodeTakesTheNewLocksYet",
+      "test": "internal/paths.TestNoProductionCodeTakesTheNewLocksYet",
       "source": "paths.ProviderLockFile",
       "future_phase": 4
     },
@@ -1724,7 +1724,7 @@
       "id": "DISPATCH-001",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestContextFailsClosed",
+      "test": "internal/provider.TestContextFailsClosed",
       "source": "provider.NewContext",
       "future_phase": 5
     },
@@ -1732,7 +1732,7 @@
       "id": "DISPATCH-002",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestContextCarriesItsProvider",
+      "test": "internal/provider.TestContextCarriesItsProvider",
       "source": "provider.Context",
       "future_phase": 5
     },
@@ -1740,7 +1740,7 @@
       "id": "DISPATCH-003",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestContextHasExactlyOneField",
+      "test": "internal/provider.TestContextHasExactlyOneField",
       "source": "provider.Context",
       "future_phase": 5
     },
@@ -1748,7 +1748,7 @@
       "id": "DISPATCH-006",
       "area": "registry",
       "classification": "INTENDED",
-      "test": "TestSessionEntryRecordsItsProvider",
+      "test": "internal/registry.TestSessionEntryRecordsItsProvider",
       "source": "registry.Entry",
       "future_phase": 5
     },
@@ -1756,7 +1756,7 @@
       "id": "DISPATCH-007",
       "area": "registry",
       "classification": "INTENDED",
-      "test": "TestProviderSurvivesLaterHeartbeatsAndALostEntry",
+      "test": "internal/registry.TestProviderSurvivesLaterHeartbeatsAndALostEntry",
       "source": "registry.SetProvider",
       "future_phase": 5
     },
@@ -1764,7 +1764,7 @@
       "id": "DISPATCH-008",
       "area": "registry",
       "classification": "INTENDED",
-      "test": "TestLegacyEntryHasNoProviderRatherThanClaude",
+      "test": "internal/registry.TestLegacyEntryHasNoProviderRatherThanClaude",
       "source": "registry.Entry",
       "future_phase": 5
     },
@@ -1772,7 +1772,7 @@
       "id": "DISPATCH-009",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "TestRunRefusesAZeroProviderContext",
+      "test": "internal/wrapper.TestRunRefusesAZeroProviderContext",
       "source": "wrapper.Run",
       "future_phase": 5
     },
@@ -1780,7 +1780,7 @@
       "id": "ARCH-001",
       "area": "inventory",
       "classification": "INTENDED",
-      "test": "TestNoProviderDispatchFallsBackToClaude",
+      "test": "internal/inventory.TestNoProviderDispatchFallsBackToClaude",
       "source": "switcher.VerifierFor",
       "future_phase": 5
     },
@@ -1788,7 +1788,7 @@
       "id": "ARCH-002",
       "area": "inventory",
       "classification": "INTENDED",
-      "test": "TestProviderPackageImportsNothingInternal",
+      "test": "internal/inventory.TestProviderPackageImportsNothingInternal",
       "source": "internal/provider",
       "future_phase": 5
     },
@@ -1796,7 +1796,7 @@
       "id": "ARCH-003",
       "area": "inventory",
       "classification": "INTENDED",
-      "test": "TestAdapterPackagesNeverImportOrchestrators",
+      "test": "internal/inventory.TestAdapterPackagesNeverImportOrchestrators",
       "source": "internal/providers",
       "future_phase": 5
     },
@@ -1804,7 +1804,7 @@
       "id": "ARCH-004",
       "area": "inventory",
       "classification": "INTENDED",
-      "test": "TestProcPackageImportsOnlyPTYHost",
+      "test": "internal/inventory.TestProcPackageImportsOnlyPTYHost",
       "source": "internal/proc",
       "future_phase": 5
     },
@@ -1812,7 +1812,7 @@
       "id": "PROC-001",
       "area": "proc",
       "classification": "INTENDED",
-      "test": "TestReapStraysKillsOrphanedGrandchildren",
+      "test": "internal/proc.TestReapStraysKillsOrphanedGrandchildren",
       "source": "proc.ReapStrays",
       "future_phase": 5
     },
@@ -1820,7 +1820,7 @@
       "id": "PROC-002",
       "area": "proc",
       "classification": "UNRESOLVED",
-      "test": "TestReapStraysAnnouncesWhatItReaped",
+      "test": "internal/proc.TestReapStraysAnnouncesWhatItReaped",
       "source": "proc.ReapStrays",
       "future_phase": 5
     }
