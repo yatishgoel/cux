@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "BUG": 4,
+    "BUG": 3,
     "DEAD-CODE": 2,
-    "INTENDED": 61,
+    "INTENDED": 63,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 4
   },
@@ -333,10 +333,20 @@
     {
       "id": "CLASS-004",
       "area": "hooks",
-      "classification": "BUG",
-      "test": "TestRateLimitDropsDetailOnlyEventDespiteClassifierHandlingIt_BUG",
+      "classification": "INTENDED",
+      "test": "TestRateLimitClassifiesFromAnyPopulatedField",
       "source": "hooks.RateLimit",
-      "future_phase": 2
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "CLASS-014",
+      "area": "hooks",
+      "classification": "INTENDED",
+      "test": "TestRemovingThePreFilterDoesNotWeakenIssue39Protections",
+      "source": "hooks.classifyRateLimit",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "CLASS-005",

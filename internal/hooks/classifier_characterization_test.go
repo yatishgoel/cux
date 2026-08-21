@@ -247,50 +247,114 @@ func wrapRateLimitEnv(t *testing.T) int {
 	return pid
 }
 
-// CLASS-004 (BUG, defect H): RateLimit returns early when the top-level
-// `error` field is absent, so a genuine cap reported only in
-// `error_details` is silently dropped — even though classifyFailure
-// handles that input correctly.
+// CLASS-004: a cap is classified from whichever field carries the
+// wording. Claude Code does not guarantee that the top-level `error`
+// field is populated.
 //
-// The two halves are asserted together so the defect is unambiguous:
-// the classifier CAN reason about it; the hook never lets it.
+// This was a BUG until #10. RateLimit returned early when `error` was
+// absent, so a genuine cap reported only in `error_details` produced no
+// signal at all and the wrapper never swapped — even though
+// classifyFailure handled that input correctly.
 //
-// Pins CURRENT behavior. Phase 2 owns the fix.
-func TestRateLimitDropsDetailOnlyEventDespiteClassifierHandlingIt_BUG(t *testing.T) {
-	pid := wrapRateLimitEnv(t)
-
-	detailOnly := rateLimitHookInput{
-		HookEventName: "StopFailure",
-		ErrorDetails:  rawStr("You've hit your usage limit · resets 9pm"),
+// Evolved from
+// `TestRateLimitDropsDetailOnlyEventDespiteClassifierHandlingIt_BUG`.
+func TestRateLimitClassifiesFromAnyPopulatedField(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  signals.Name
+	}{
+		{
+			name:  "detail only",
+			input: `{"hook_event_name":"StopFailure","error_details":"You've hit your usage limit · resets 9pm"}`,
+			want:  signals.RateLimited,
+		},
+		{
+			name:  "assistant message only",
+			input: `{"hook_event_name":"StopFailure","last_assistant_message":"You've hit your usage limit · resets 9pm"}`,
+			want:  signals.RateLimited,
+		},
+		{
+			name:  "detail only, transient api failure",
+			input: `{"hook_event_name":"StopFailure","error_details":"api_error: 503 service unavailable"}`,
+			want:  signals.TurnFailed,
+		},
+		{
+			name:  "error field still works",
+			input: `{"hook_event_name":"StopFailure","error":"You've hit your usage limit"}`,
+			want:  signals.RateLimited,
+		},
 	}
 
-	// Half 1: the classifier itself handles a detail-only cap.
-	if got, _ := classifyFailure(detailOnly); got != signals.RateLimited {
-		t.Fatalf("classifyFailure on detail-only = %q, want rate-limited "+
-			"(if this changed, defect H's premise moved)", got)
-	}
-
-	// Half 2: but the hook never calls it — no signal is written.
-	input := `{
-		"hook_event_name": "StopFailure",
-		"error_details": "You've hit your usage limit · resets 9pm"
-	}`
-	if err := RateLimit(strings.NewReader(input)); err != nil {
-		t.Fatalf("RateLimit returned %v", err)
-	}
-
-	if _, present, _ := signals.Read(pid, signals.RateLimited); present {
-		t.Fatal("defect H appears fixed: a rate-limited signal was written. " +
-			"Update docs/behavior-inventory.md (CLASS-004) and this test together.")
-	}
-	if _, present, _ := signals.Read(pid, signals.TurnFailed); present {
-		t.Fatal("unexpected turn-failed signal for a detail-only cap")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pid := wrapRateLimitEnv(t)
+			if err := RateLimit(strings.NewReader(c.input)); err != nil {
+				t.Fatalf("RateLimit returned %v", err)
+			}
+			if _, present, _ := signals.Read(pid, c.want); !present {
+				t.Fatalf("no %s signal written for %s", c.want, c.name)
+			}
+		})
 	}
 }
 
-// CLASS-005: the boundary of defect H. An `error` present but EMPTY
-// (`""`) is 2 bytes of JSON, not zero, so it passes the length guard and
-// IS classified — the drop is specifically about an ABSENT key.
+// CLASS-014: removing the pre-filter must not weaken the issue #39
+// protections. A noisy tool failure still must not rotate the seat.
+//
+// These are the exact shapes that caused #39: a concurrency refusal and a
+// fetched page documenting its own rate limits. Both arrive with no
+// top-level `error` populated here, so they specifically exercise the
+// path the pre-filter used to short-circuit.
+func TestRemovingThePreFilterDoesNotWeakenIssue39Protections(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{
+			name: "concurrency refusal via error_details",
+			input: `{"hook_event_name":"PostToolUseFailure",
+			         "error_details":"Concurrent subagent limit reached. You can run 20 subagents at once. Do not retry."}`,
+		},
+		{
+			name: "fetched page documenting rate limits via error_details",
+			input: `{"hook_event_name":"PostToolUseFailure",
+			         "error_details":"Exit code 1\nURL: https://developers.example.com/apps/\nRate limits\n1000/day"}`,
+		},
+		{
+			name: "a tool's own stderr mentioning 429 via error_details",
+			input: `{"hook_event_name":"PostToolUseFailure",
+			         "error_details":"HTTP 429 Too Many Requests from api.github.com"}`,
+		},
+		{
+			name: "assistant discussing rate limits, nothing structured",
+			input: `{"hook_event_name":"StopFailure",
+			         "last_assistant_message":"I'll add a rate limit to the upload endpoint."}`,
+		},
+		{
+			name:  "entirely empty payload",
+			input: `{"hook_event_name":"StopFailure"}`,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pid := wrapRateLimitEnv(t)
+			if err := RateLimit(strings.NewReader(c.input)); err != nil {
+				t.Fatalf("RateLimit returned %v", err)
+			}
+			for _, n := range []signals.Name{signals.RateLimited, signals.TurnFailed} {
+				if _, present, _ := signals.Read(pid, n); present {
+					t.Fatalf("%s wrote a %s signal; the issue #39 guards weakened", c.name, n)
+				}
+			}
+		})
+	}
+}
+
+// CLASS-005: an `error` present but empty is classified from the other
+// fields, exactly like an absent one. Before #10 these two inputs behaved
+// differently, which is what made the defect so easy to miss.
 func TestRateLimitEmptyStringErrorStillClassifies(t *testing.T) {
 	pid := wrapRateLimitEnv(t)
 

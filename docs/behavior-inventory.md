@@ -74,8 +74,9 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | CLASS-001 | hooks | Classifier tier boundaries: strong prose is event-agnostic; error-type and generic tiers are StopFailure-gated; generic needs a context word | INTENDED | `hooks.classifyRateLimit` | `TestClassifyFailureTierBoundaries` | 9 | Issue #39 shaped these guards |
 | CLASS-002 | hooks | Rate-limit messages prefer assistant prose; turn-failure messages prefer the structured error | INTENDED | `hooks.classifyFailure` | `TestClassifyFailureMessagePreferenceDiffersByTier` | 9 | Opposite preference order in the two tiers |
 | CLASS-003 | hooks | Both wire shapes accepted: bare string and `{type,message}` object | INTENDED | `hooks.extractErrorText` | `TestClassifyFailureAcceptsObjectShapedErrors` | 9 | |
-| CLASS-004 | hooks | `RateLimit` **drops** an event whose top-level `error` key is absent, even when `error_details` carries a real cap the classifier handles | BUG | `hooks.RateLimit` | `TestRateLimitDropsDetailOnlyEventDespiteClassifierHandlingIt_BUG` | 2 | Phase 0 defect **H**. Both halves asserted: the classifier can reason about it, the hook never lets it. |
-| CLASS-005 | hooks | An `error` present but empty (`""`) is 2 bytes, passes the guard, and **is** classified | INTENDED | `hooks.RateLimit` | `TestRateLimitEmptyStringErrorStillClassifies` | 2 | The boundary of CLASS-004: the drop is about an *absent* key |
+| CLASS-004 | hooks | A cap is classified from **whichever field carries the wording** — `error`, `error_details`, or `last_assistant_message` | INTENDED | `hooks.RateLimit` | `TestRateLimitClassifiesFromAnyPopulatedField` | 2 | Fixed in #10. Was a BUG (Phase 0 defect **H**): `RateLimit` returned early when `error` was absent, so a real cap reported only in `error_details` produced no signal and the wrapper never swapped. |
+| CLASS-014 | hooks | Removing the pre-filter does **not** weaken the issue #39 protections — a noisy tool failure still never rotates the seat | INTENDED | `hooks.classifyRateLimit` | `TestRemovingThePreFilterDoesNotWeakenIssue39Protections` | 2 | Added in #10. Exercises the exact #39 shapes (concurrency refusal, fetched page documenting rate limits, tool stderr with a 429) via the field that used to be short-circuited. |
+| CLASS-005 | hooks | An `error` present but empty is classified from the other fields, identically to an absent one | INTENDED | `hooks.RateLimit` | `TestRateLimitEmptyStringErrorStillClassifies` | 2 | Before #10 these two inputs behaved differently, which is what made CLASS-004 easy to miss. |
 | CLASS-006 | hooks | An unclassified failure writes no signal at all | INTENDED | `hooks.RateLimit` | `TestRateLimitWritesNoSignalForUnclassifiedFailure` | 9 | |
 | CLASS-007 | hooks | A transient API error writes `turn-failed`, not `rate-limited` | INTENDED | `hooks.RateLimit` | `TestRateLimitWritesTurnFailedForTransientAPIError` | 9 | The backoff-vs-swap decision |
 | CLASS-008 | hooks | Every hook is inert when `CUX_WRAPPED` is unset | INTENDED | `hooks.isWrapped` | `TestRateLimitIsInertWhenUnwrapped` | 5 | Why installed hooks are harmless under bare `claude` |
@@ -114,12 +115,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 61 |
+| INTENDED | 63 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 4 |
+| BUG | 3 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 4 |
-| **Total** | **72** |
+| **Total** | **73** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
