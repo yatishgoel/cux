@@ -8,9 +8,10 @@
 // Hooks write a signal as a JSON document (atomically, mode 0600).
 // The wrapper polls every 100 ms (wrapper.pollInterval), reading each
 // signal by its exact path rather than scanning the directory; the
-// *presence* of a file is the event, not its mtime. The wrapper deletes the file when
-// it consumes the event, so a second occurrence within the same turn
-// is recorded as another file write — never coalesced.
+// *presence* of a file is the event, not its mtime. The wrapper
+// deletes the file when it consumes the event, so a second occurrence
+// within the same turn is recorded as another file write — never
+// coalesced.
 //
 // The PID-namespaced filename means two wrappers running in different
 // terminals never observe each other's signals.
