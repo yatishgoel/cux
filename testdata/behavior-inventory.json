@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 2,
   "counts": {
-    "BUG": 9,
+    "BUG": 8,
     "DEAD-CODE": 2,
-    "INTENDED": 49,
+    "INTENDED": 52,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 5
   },
@@ -141,10 +141,29 @@
     {
       "id": "HOOK-006",
       "area": "hookinstall",
-      "classification": "BUG",
-      "test": "TestIsCuxEntryMisclassifiesForeignHookMentioningCux_BUG",
+      "classification": "INTENDED",
+      "test": "TestForeignHookIsNeverClaimedByIncidentalCuxText",
       "source": "hookinstall.isCuxEntry",
-      "future_phase": 2
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "HOOK-010",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestCuxOwnEntriesAreStillRecognised",
+      "source": "hookinstall.isCuxCommand",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "HOOK-011",
+      "area": "hookinstall",
+      "classification": "INTENDED",
+      "test": "TestUnparseableEntryIsNotClaimed",
+      "source": "hookinstall.isCuxEntry",
+      "future_phase": 2,
+      "resolved_in": 2
     },
     {
       "id": "HOOK-007",

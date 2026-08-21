@@ -51,7 +51,9 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | HOOK-003 | hookinstall | A foreign hook under a cux-owned event is preserved; cux appends after it | INTENDED | `hookinstall.upsertHook` | `TestInstallPreservesForeignHooksUnderTheSameEvent` | 5 | |
 | HOOK-004 | hookinstall | Unrelated top-level keys survive **semantically**, but the file is reformatted | UNRESOLVED | `hookinstall.writeSettings` | `TestInstallPreservesUnrelatedKeysSemanticallyButReformatsThem` | 2 | Keys re-sorted, values re-indented. Noisy in VCS; cux holds no lock while Claude Code may write the same file. |
 | HOOK-005 | hookinstall | Uninstall removes only cux entries; deletes the event key only when empty | INTENDED | `hookinstall.removeHook` | `TestUninstallRemovesOnlyCuxEntries` | 5 | |
-| HOOK-006 | hookinstall | A foreign hook whose **any** string value starts with `cux ` is classified as cux-owned and destroyed | BUG | `hookinstall.isCuxEntry` | `TestIsCuxEntryMisclassifiesForeignHookMentioningCux_BUG` | 2 | Phase 0 defect **D**. Raw-JSON substring test over the whole entry, not a command-field lookup. |
+| HOOK-006 | hookinstall | Ownership is decided **structurally** — by decoding the entry and inspecting its command field — never by incidental text elsewhere in the entry | INTENDED | `hookinstall.isCuxEntry` | `TestForeignHookIsNeverClaimedByIncidentalCuxText` | 2 | Fixed in #6. Was a BUG (Phase 0 defect **D**): a raw-JSON substring test for `"cux ` / `/cux ` over the whole serialized entry, so a third-party hook whose *any* string value began with `cux ` was destroyed. Test evolved from `TestIsCuxEntryMisclassifiesForeignHookMentioningCux_BUG`. |
+| HOOK-010 | hookinstall | cux's own entries are still recognised and replaced in place across bare, absolute, and Windows command forms | INTENDED | `hookinstall.isCuxCommand` | `TestCuxOwnEntriesAreStillRecognised` | 2 | Added in #6. The other half of the contract: a fix that stopped claiming foreign hooks by also failing to claim its own would be useless. |
+| HOOK-011 | hookinstall | An entry that does not decode to the expected shape is not claimed | INTENDED | `hookinstall.isCuxEntry` | `TestUnparseableEntryIsNotClaimed` | 2 | Added in #6. A malformed entry is left alone rather than treated as a stale cux entry to replace. |
 | HOOK-007 | hookinstall | A foreign hook with no `"cux ` token is correctly preserved | INTENDED | `hookinstall.isCuxEntry` | `TestForeignHookWithoutCuxTokenIsPreserved` | 2 | Control case proving HOOK-006 is a substring bug, not a blanket clobber |
 | HOOK-008 | hookinstall | `Installed()` accepts an older cux entry shape | INTENDED | `hookinstall.Installed` | `TestInstalledToleratesAnOlderCuxEntryShape` | 5 | Deliberate tolerance across cux versions |
 | HOOK-009 | hookinstall | `Installed()` on a missing settings file is `false`, not an error | INTENDED | `hookinstall.Installed` | `TestInstalledOnMissingSettingsIsFalseNotError` | 5 | |
@@ -108,12 +110,12 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 49 |
+| INTENDED | 52 |
 | LEGACY-CONTRACT | 1 |
-| BUG | 9 |
+| BUG | 8 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 5 |
-| **Total** | **66** |
+| **Total** | **68** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
