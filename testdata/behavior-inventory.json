@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 4,
   "counts": {
-    "INTENDED": 115,
+    "INTENDED": 140,
     "UNRESOLVED": 3,
-    "LEGACY-CONTRACT": 1
+    "LEGACY-CONTRACT": 2
   },
   "behaviors": [
     {
@@ -1023,6 +1023,214 @@
       "source": "config.Defaults",
       "future_phase": 4,
       "resolved_in": 4
+    },
+    {
+      "id": "PROVIDER-001",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestParseFailsClosedOnUnknownProvider",
+      "source": "provider.Parse",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDER-002",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestParseRejectsEmptyAsMissingNotUnknown",
+      "source": "provider.Parse",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDER-003",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestParseRoundTripsKnownProviders",
+      "source": "provider.Parse",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDER-004",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestUnknownIsNotAProvider",
+      "source": "provider.ID",
+      "future_phase": 4
+    },
+    {
+      "id": "PROVIDER-005",
+      "area": "provider",
+      "classification": "LEGACY-CONTRACT",
+      "test": "TestProviderStringValuesAreStable",
+      "source": "provider.ID consts",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-001",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestSameAccountIDOnTwoProvidersIsDistinct",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-002",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestSameEmailInTwoWorkspacesIsDistinct",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-003",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestTwoAccountsInOneWorkspaceAreDistinct",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-004",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestPersonalAccountKeysOnAccountIDNotEmail",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-005",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestEmailOnlyAccountIsDegradedButUsable",
+      "source": "provider.AccountRef.Degraded",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-006",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestAccountRefRejectsUnknownProvider",
+      "source": "provider.AccountRef.Valid",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-007",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestAccountRefRejectsNoIdentity",
+      "source": "provider.AccountRef.Valid",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-008",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestKeysAreStable",
+      "source": "provider.AccountRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-009",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestIdentifiersCannotForgeAnotherKey",
+      "source": "provider.escapeField",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-010",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestOrdinaryIdentifiersAreNotMangled",
+      "source": "provider.escapeField",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-011",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestLegacyAccountResolvesToClaude",
+      "source": "store.Account.Ref",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-012",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestAbsentProviderIsOnlyResolvedAtTheStoreBoundary",
+      "source": "store.Account.Ref",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-013",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestRefMapsStoredFieldsToTheRightPlaces",
+      "source": "store.Account.Ref",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-014",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestTwinSeatsProduceDistinctNeutralKeys",
+      "source": "store.Account.Ref",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-015",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestNeutralKeySeparatesAccountsTheLegacyKeyCollides",
+      "source": "store.Account.Ref",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-016",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestCacheKeyIsUnchangedByNeutralIdentity",
+      "source": "store.Account.CacheKey",
+      "future_phase": 4
+    },
+    {
+      "id": "ACCOUNTREF-017",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestNeutralKeyIsNotTheLegacyCacheKey",
+      "source": "provider.AccountKey",
+      "future_phase": 4
+    },
+    {
+      "id": "SESSIONREF-001",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestSameSessionIDOnTwoProvidersIsDistinct",
+      "source": "provider.SessionRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "SESSIONREF-002",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestSessionRefRejectsIncompleteRefs",
+      "source": "provider.SessionRef.Valid",
+      "future_phase": 4
+    },
+    {
+      "id": "SESSIONREF-003",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestSessionKeysNeverCollideWithAccountKeys",
+      "source": "provider.SessionRef.Key",
+      "future_phase": 4
+    },
+    {
+      "id": "SESSIONREF-004",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestSessionIDIsCarriedVerbatim",
+      "source": "provider.SessionRef",
+      "future_phase": 4
     }
   ]
 }
