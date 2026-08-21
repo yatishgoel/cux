@@ -38,10 +38,17 @@ type inventoryFile struct {
 }
 
 var (
-	idRE     = regexp.MustCompile(`^[A-Z]+-\d+$`)
-	allowed  = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
-	testFnRE = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)`)
+	idRE       = regexp.MustCompile(`^[A-Z]+-\d+$`)
+	allowed    = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
+	testFnRE   = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)`)
+	nearMissRE = regexp.MustCompile(`^[A-Z]{2,}-[0-9A-Za-z]+$`)
 )
+
+// looksLikeBehaviorID spots a near-miss ID: uppercase letters, a hyphen,
+// then something that is not purely digits.
+func looksLikeBehaviorID(s string) bool {
+	return nearMissRE.MatchString(s)
+}
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -91,6 +98,12 @@ func parseMarkdown(t *testing.T, root string) []row {
 		}
 		id := strings.TrimSpace(cells[0])
 		if !idRE.MatchString(id) {
+			// A row shaped like a behavior row but with an unparseable ID
+			// is almost certainly a typo (e.g. "HOOK-006b"), and would be
+			// silently dropped by every consumer. Fail loudly instead.
+			if looksLikeBehaviorID(id) {
+				t.Errorf("row ID %q does not match the required PREFIX-NNN form; it would be silently ignored", id)
+			}
 			continue
 		}
 		phase, err := strconv.Atoi(clean(cells[6]))

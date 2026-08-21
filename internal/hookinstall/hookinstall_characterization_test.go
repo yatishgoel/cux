@@ -275,54 +275,139 @@ func TestUninstallRemovesOnlyCuxEntries(t *testing.T) {
 	}
 }
 
-// HOOK-006 (BUG, defect D): isCuxEntry is a raw-JSON substring test for
-// `"cux ` or `/cux ` anywhere in the serialized entry — not a lookup of
-// the command field. A foreign hook whose *any* string value begins with
-// "cux " is therefore classified as cux-owned and silently destroyed on
-// the next install.
+// HOOK-006: ownership is decided STRUCTURALLY — by decoding the entry
+// and inspecting its command field — never by incidental text anywhere
+// else in the entry.
 //
-// This test pins the CURRENT (wrong) behavior. Do not "fix" it here —
-// Phase 2 owns the fix, and this test is expected to be updated then.
-func TestIsCuxEntryMisclassifiesForeignHookMentioningCux_BUG(t *testing.T) {
-	home := isolateHooks(t)
+// This was a BUG until #6. `isCuxEntry` was a raw-JSON substring test for
+// `"cux ` / `/cux ` over the whole serialized entry, so a third-party
+// hook whose *any* string value began with "cux " was classified as
+// cux-owned and silently destroyed. settings.json is a user-owned file
+// that other tools write to.
+//
+// Evolved from `TestIsCuxEntryMisclassifiesForeignHookMentioningCux_BUG`,
+// which pinned the defect.
+func TestForeignHookIsNeverClaimedByIncidentalCuxText(t *testing.T) {
+	cases := []struct {
+		name   string
+		entry  string
+		marker string
+	}{
+		{
+			name:   "cux in a description",
+			marker: "notify-me",
+			entry: `{"matcher": ".*",
+			         "description": "cux companion notifier",
+			         "hooks": [{"type": "command", "command": "/usr/bin/notify-me"}]}`,
+		},
+		{
+			name:   "cux in a matcher",
+			marker: "notify-me",
+			entry: `{"matcher": "cux .*",
+			         "hooks": [{"type": "command", "command": "/usr/bin/notify-me"}]}`,
+		},
+		{
+			name:   "cux as an argument to another tool",
+			marker: "wrapper --label",
+			entry: `{"matcher": ".*",
+			         "hooks": [{"type": "command", "command": "/usr/bin/wrapper --label /cux run"}]}`,
+		},
+		{
+			name:   "a hook that invokes cux for its own reasons, not cux's hook subcommand",
+			marker: "cux list",
+			entry: `{"matcher": ".*",
+			         "hooks": [{"type": "command", "command": "cux list --refresh"}]}`,
+		},
+		{
+			name:   "an unknown future field mentioning cux",
+			marker: "someFutureKey",
+			entry: `{"matcher": ".*",
+			         "someFutureKey": "cux compatible",
+			         "hooks": [{"type": "command", "command": "/usr/bin/notify-me"}]}`,
+		},
+	}
 
-	// A third-party hook that merely describes itself as cux-related.
-	// Its command is not cux and it is not owned by cux.
-	writeSettingsFile(t, home, `{
-	  "hooks": {
-	    "Stop": [
-	      {"matcher": ".*",
-	       "description": "cux companion notifier",
-	       "hooks": [{"type": "command", "command": "/usr/bin/notify-me"}]}
-	    ]
-	  }
-	}`)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := isolateHooks(t)
+			writeSettingsFile(t, home, `{"hooks": {"Stop": [`+c.entry+`]}}`)
+
+			if _, err := Install(); err != nil {
+				t.Fatal(err)
+			}
+
+			entries := hooksMap(t, home)["Stop"]
+			if len(entries) != 2 {
+				t.Fatalf("Stop has %d entries, want 2 (foreign preserved + cux added): %s", len(entries), entries)
+			}
+			if contains2(string(entries[1]), "cux hook stop") == false {
+				t.Errorf("cux's own entry was not appended: %s", entries[1])
+			}
+			// The foreign entry must survive, in first position, and must
+			// not have been replaced by cux's own.
+			if contains2(string(entries[0]), "cux hook stop") {
+				t.Errorf("foreign entry was replaced by cux's own: %s", entries[0])
+			}
+			if !contains2(string(entries[0]), c.marker) {
+				t.Errorf("foreign entry lost its content (want %q): %s", c.marker, entries[0])
+			}
+		})
+	}
+}
+
+// HOOK-006b: the other half of the contract — cux's OWN entries are still
+// recognised, replaced on reinstall rather than duplicated, and removed by
+// Uninstall. A fix that stopped claiming foreign hooks by also stopping
+// claiming its own would pass the test above and be useless.
+func TestCuxOwnEntriesAreStillRecognised(t *testing.T) {
+	shapes := []struct {
+		name    string
+		command string
+	}{
+		{"bare binary name", "cux hook stop"},
+		{"absolute path", "/usr/local/bin/cux hook stop"},
+		{"windows path", `C:\\Program Files\\cux\\cux.exe hook stop`}, // doubled: embedded into JSON below
+		{"windows exe bare", "cux.exe hook stop"},
+	}
+
+	for _, sh := range shapes {
+		t.Run(sh.name, func(t *testing.T) {
+			home := isolateHooks(t)
+			entry := `{"matcher": ".*", "hooks": [{"type": "command", "command": "` + sh.command + `"}]}`
+			writeSettingsFile(t, home, `{"hooks": {"Stop": [`+entry+`]}}`)
+
+			if _, err := Install(); err != nil {
+				t.Fatal(err)
+			}
+
+			entries := hooksMap(t, home)["Stop"]
+			if len(entries) != 1 {
+				t.Fatalf("Stop has %d entries, want 1 (cux's entry replaced in place): %s", len(entries), entries)
+			}
+			if !contains2(string(entries[0]), "cux hook stop") {
+				t.Errorf("surviving entry is not cux's: %s", entries[0])
+			}
+		})
+	}
+}
+
+// HOOK-006c: a malformed entry is not ours and is left alone rather than
+// treated as a stale cux entry to be replaced.
+func TestUnparseableEntryIsNotClaimed(t *testing.T) {
+	home := isolateHooks(t)
+	// A string where an object is expected — valid JSON, wrong shape.
+	writeSettingsFile(t, home, `{"hooks": {"Stop": ["cux hook stop"]}}`)
 
 	if _, err := Install(); err != nil {
 		t.Fatal(err)
 	}
 
 	entries := hooksMap(t, home)["Stop"]
-
-	foreignSurvived := false
-	for _, e := range entries {
-		if contains2(string(e), "notify-me") {
-			foreignSurvived = true
-		}
-	}
-
-	// CURRENT BEHAVIOR: the foreign entry is treated as cux's own stale
-	// entry, dropped, and replaced. Asserting the defect keeps Phase 2
-	// honest about what it is changing.
-	if foreignSurvived {
-		t.Fatal("defect D appears fixed: the foreign hook survived. " +
-			"Update docs/behavior-inventory.md (HOOK-006) and this test together.")
-	}
-	if len(entries) != 1 {
-		t.Fatalf("Stop has %d entries, want 1 (only cux's replacement)", len(entries))
+	if len(entries) != 2 {
+		t.Fatalf("Stop has %d entries, want 2 (unparseable preserved + cux added): %s", len(entries), entries)
 	}
 	if !contains2(string(entries[0]), "cux hook stop") {
-		t.Fatalf("surviving entry is not cux's: %s", entries[0])
+		t.Errorf("the unparseable entry was not preserved: %s", entries[0])
 	}
 }
 

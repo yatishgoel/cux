@@ -267,12 +267,63 @@ func buildHookEntry(s hookSpec) map[string]interface{} {
 	}
 }
 
-// isCuxEntry returns true if the JSON-encoded entry contains "cux "
-// (with trailing space) or "/cux " — the two literal forms the
-// command field can take.
+// hookEntry is the narrow shape we need to decide ownership. Everything
+// else in an entry — matcher, description, arbitrary future keys — is
+// irrelevant to who owns it and is preserved untouched.
+type hookEntry struct {
+	Hooks []struct {
+		Command string `json:"command"`
+	} `json:"hooks"`
+}
+
+// commandBase returns the executable name from a command token, without
+// directory or a Windows .exe suffix. It splits on both separators so a
+// Windows-style path is handled on any host.
+func commandBase(tok string) string {
+	if i := strings.LastIndexAny(tok, `/\`); i >= 0 {
+		tok = tok[i+1:]
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(tok, ".exe"), ".EXE")
+}
+
+// isCuxCommand reports whether a command string invokes cux's hook
+// subcommand — the only shape cux has ever installed (see buildHookEntry).
+// Matching the subcommand as well as the binary means a user's own hook
+// that happens to call `cux list` is not claimed as cux-installed.
+func isCuxCommand(cmd string) bool {
+	fields := strings.Fields(cmd)
+	for i, f := range fields {
+		if commandBase(f) != CuxBinary {
+			continue
+		}
+		if i+1 < len(fields) && fields[i+1] == "hook" {
+			return true
+		}
+	}
+	return false
+}
+
+// isCuxEntry reports whether a settings.json hook entry is one cux
+// installed, by decoding it and inspecting the command field.
+//
+// It used to be a raw-JSON substring test for `"cux ` / `/cux ` over the
+// whole serialized entry, so a third-party hook whose *any* string value
+// began with "cux " — a description, a matcher — was classified as
+// cux-owned and destroyed on the next install. settings.json is a
+// user-owned file that other tools write to, so ownership must be
+// decided structurally and never by incidental text.
 func isCuxEntry(e json.RawMessage) bool {
-	s := string(e)
-	return strings.Contains(s, `"`+CuxBinary+` `) || strings.Contains(s, `/`+CuxBinary+` `)
+	var entry hookEntry
+	if err := json.Unmarshal(e, &entry); err != nil {
+		// Unparseable entries are not ours; leave them alone.
+		return false
+	}
+	for _, h := range entry.Hooks {
+		if isCuxCommand(h.Command) {
+			return true
+		}
+	}
+	return false
 }
 
 func mustJSON(v interface{}) json.RawMessage {
