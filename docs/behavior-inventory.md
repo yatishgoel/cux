@@ -177,6 +177,17 @@ production code was changed during Phase 1 to make any of these testable.**
 
 ---
 
+## Package removals
+
+Recorded here because a removed package has no behavior row, but its
+absence is still a fact about the codebase.
+
+| Package | Removed in | Justification | Follow-up |
+|---|---|---|---|
+| `internal/session` | #5 | Zero import statements anywhere in the module, test files included. Duplicated `wrapper.bestEffortSessionID` and re-implemented `paths.ProjectTranscriptDir` privately. No behavior change: nothing executed it. | #20 — the deleted code preferred `$CLAUDE_SESSION_ID` over an mtime scan, which the live path does not. Tracked as a capability gap rather than smuggled into the deletion. |
+
+---
+
 ## What this inventory does NOT claim
 
 - It does not claim every `INTENDED` behavior is good design.
