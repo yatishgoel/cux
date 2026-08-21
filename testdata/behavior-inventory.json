@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 2,
+  "phase": 3,
   "counts": {
-    "INTENDED": 83,
+    "INTENDED": 90,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 4
   },
@@ -449,6 +449,69 @@
       "source": "store.Mutate",
       "future_phase": 2,
       "resolved_in": 2
+    },
+    {
+      "id": "HISTLOCK-001",
+      "area": "history",
+      "classification": "INTENDED",
+      "test": "TestConcurrentAppendsAllSurvive",
+      "source": "history.Append",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "HISTLOCK-002",
+      "area": "history",
+      "classification": "INTENDED",
+      "test": "TestConcurrentAppendsRespectTheCap",
+      "source": "history.Append",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "HISTLOCK-003",
+      "area": "history",
+      "classification": "INTENDED",
+      "test": "TestClearRacingAppendsNeverResurrectsEntries",
+      "source": "history.Clear",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "HISTLOCK-004",
+      "area": "history",
+      "classification": "INTENDED",
+      "test": "TestTailDoesNotBlockBehindAWriter",
+      "source": "history.Tail",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "HISTLOCK-005",
+      "area": "history",
+      "classification": "INTENDED",
+      "test": "TestAppendStillValidatesAndReleasesTheLock",
+      "source": "history.Append",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "HISTLOCK-006",
+      "area": "history",
+      "classification": "INTENDED",
+      "test": "TestAppendDoesNotBlockBehindTheGlobalLock",
+      "source": "paths.HistoryLockFile",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "HISTLOCK-007",
+      "area": "atomicfile",
+      "classification": "INTENDED",
+      "test": "TestConcurrentAppendsAllSurvive",
+      "source": "atomicfile.renameWithRetry",
+      "future_phase": 3,
+      "resolved_in": 3
     },
     {
       "id": "SWITCH-001",

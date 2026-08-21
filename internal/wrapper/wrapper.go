@@ -371,8 +371,17 @@ func Run(claudeBin string, argv []string, w io.Writer) (int, error) {
 
 				// Append swap to the history log. Best-effort — a failure
 				// here doesn't unwind the swap.
+				//
+				// Except for a rebalance, which is not merely a record:
+				// recentlyRebalanced reads these entries to enforce the
+				// drain-recovery cooldown, so a lost one silently disables
+				// the anti-flap guard. Say so rather than hiding it.
 				toUsageCache, _ := usage.LoadCache()
-				_ = history.Append(swapHistoryEntry(from, to, p, sessionID, cwd, toUsageCache))
+				if err := history.Append(swapHistoryEntry(from, to, p, sessionID, cwd, toUsageCache)); err != nil &&
+					p.trigger == history.TriggerRebalance {
+					fmt.Fprintf(w, "cux: could not record this recovery in swap history (%v) — "+
+						"the anti-flap cooldown may not apply to the next one\n", err)
+				}
 
 				// Refresh both accounts' caches. The "from" entry now
 				// represents the freshest reading we have; the "to" entry

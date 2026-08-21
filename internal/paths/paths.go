@@ -114,6 +114,19 @@ func AttachSock(pid int) string { return filepath.Join(AttachDir(), fmt.Sprintf(
 func PendingFile() string       { return filepath.Join(RuntimeDir(), "pending.json") }
 func LockFile() string          { return filepath.Join(BackupRoot(), ".lock") }
 
+// HistoryLockFile guards swap-history.json.
+//
+// Deliberately NOT the global LockFile. Two reasons:
+//
+//   - monitor.refreshAll holds the global lock across every HTTP
+//     round-trip, so sharing it would make a history append queue behind
+//     a usage sweep — on a path that runs right after a swap.
+//   - lockfile.Acquire opens a fresh descriptor each call, so it is not
+//     reentrant. A future caller that appends while already holding the
+//     global lock would deadlock against itself. A separate lock keeps
+//     that mistake impossible rather than merely unlikely.
+func HistoryLockFile() string { return filepath.Join(BackupRoot(), ".history.lock") }
+
 // ReplayFlagFile is a one-shot file written by the wrapper before it relaunches
 // Claude with a replayed prompt. The UserPromptSubmit hook reads and deletes it
 // so the replayed prompt is never re-evaluated for threshold switching.

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Write writes data to path with the given mode, atomically.
@@ -58,9 +59,39 @@ func Write(path string, data []byte, mode os.FileMode) error {
 		cleanup()
 		return fmt.Errorf("atomicfile: chmod: %w", err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := renameWithRetry(tmpName, path); err != nil {
 		cleanup()
 		return fmt.Errorf("atomicfile: rename: %w", err)
 	}
 	return nil
+}
+
+// renameRetries and renameBackoff bound the Windows sharing-violation
+// retry below.
+const (
+	renameRetries = 4
+	renameBackoff = 15 * time.Millisecond
+)
+
+// renameWithRetry replaces dst with src, retrying briefly on Windows.
+//
+// On Unix the rename is atomic and a concurrent reader cannot block it,
+// so this is a single call. On Windows os.ReadFile opens without
+// FILE_SHARE_DELETE, so a reader holding the destination open makes
+// MoveFileEx fail with a sharing violation. Readers here are short —
+// history.Tail runs at every turn boundary — so a few tens of
+// milliseconds of backoff clears it.
+//
+// The Go toolchain ships cmd/internal/robustio for exactly this; that
+// package is not importable, so this is the same idea at the one call
+// site that needs it.
+func renameWithRetry(src, dst string) error {
+	var err error
+	for attempt := 0; attempt < renameRetries; attempt++ {
+		if err = os.Rename(src, dst); err == nil || !isSharingViolation(err) {
+			return err
+		}
+		time.Sleep(time.Duration(attempt+1) * renameBackoff)
+	}
+	return err
 }

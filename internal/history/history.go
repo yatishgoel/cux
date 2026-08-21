@@ -3,9 +3,14 @@
 // runtime directory. The file is capped at MaxEntries; appending past
 // the cap drops the oldest entries to keep the file size bounded.
 //
-// The log is for the user's benefit — `cux history` shows it — and
-// for postmortems when something goes wrong. It is not consulted by
-// the swap or strategy logic.
+// The log is primarily for the user's benefit — `cux history` shows it —
+// and for postmortems when something goes wrong.
+//
+// One trigger class is NOT merely informational: wrapper.recentlyRebalanced
+// reads TriggerRebalance entries to enforce the drain-recovery cooldown, so
+// a lost rebalance entry disables an anti-flap guard. Callers that record a
+// rebalance should surface a write failure rather than discarding it; the
+// rest remain best-effort.
 package history
 
 import (
@@ -17,8 +22,12 @@ import (
 	"time"
 
 	"github.com/inulute/cux/internal/atomicfile"
+	"github.com/inulute/cux/internal/lockfile"
 	"github.com/inulute/cux/internal/paths"
 )
+
+// lockTimeout matches every other lock user in the tree.
+const lockTimeout = 10 * time.Second
 
 // MaxEntries is the cap. Older entries are dropped on append.
 const MaxEntries = 1000
@@ -55,6 +64,23 @@ type Entry struct {
 	ToUsage7d   float64 `json:"toUsage7d,omitempty"`
 }
 
+// acquireLock serialises a history mutation.
+//
+// The backup root is created first: lockfile.Acquire opens the lock file
+// with O_CREATE, which still fails if the parent directory is absent — as
+// it is on a first run, before anything has written state. monitor does
+// the same thing for the same reason (see TestRefreshAllCreatesDataDirBeforeLock).
+func acquireLock() (*lockfile.Lock, error) {
+	if err := os.MkdirAll(filepath.Dir(paths.HistoryLockFile()), 0o700); err != nil {
+		return nil, fmt.Errorf("history: mkdir data dir: %w", err)
+	}
+	lk, err := lockfile.Acquire(paths.HistoryLockFile(), lockTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("history: acquire lock: %w", err)
+	}
+	return lk, nil
+}
+
 // Append writes one entry, dropping the oldest entries if the file
 // has hit MaxEntries. Atomic — readers never see a partial file.
 func Append(e Entry) error {
@@ -64,6 +90,19 @@ func Append(e Entry) error {
 	if e.Trigger == "" {
 		return errors.New("history: empty trigger")
 	}
+
+	// Serialised: load-append-truncate-save is a read-modify-write, and
+	// two terminals swapping at once would otherwise each load the same
+	// file and the second save would discard the first's entry.
+	//
+	// The lock is history's own, not paths.LockFile(). See
+	// paths.HistoryLockFile for why sharing the global one would be both
+	// slower and deadlock-prone.
+	lk, err := acquireLock()
+	if err != nil {
+		return err
+	}
+	defer lk.Unlock() //nolint:errcheck
 
 	entries, err := load()
 	if err != nil {
@@ -78,6 +117,16 @@ func Append(e Entry) error {
 
 // Tail returns the most recent n entries (oldest first). n <= 0
 // returns every entry on disk.
+//
+// Deliberately NOT locked. save() writes through atomicfile, so a reader
+// always sees either the whole previous file or the whole new one, never
+// a torn write. Locking reads would put wrapper.recentlyRebalanced —
+// which runs at every turn boundary — behind any in-flight append.
+//
+// One caveat, handled in atomicfile rather than here: on Windows
+// os.ReadFile opens without FILE_SHARE_DELETE, so a reader holding this
+// file open can make a concurrent replace-rename fail with a sharing
+// violation. atomicfile.Write retries briefly for exactly that reason.
 func Tail(n int) ([]Entry, error) {
 	entries, err := load()
 	if err != nil {
@@ -92,6 +141,15 @@ func Tail(n int) ([]Entry, error) {
 // Clear deletes every recorded entry. Idempotent — clearing an empty
 // or non-existent log is fine.
 func Clear() error {
+	// Locked for the same reason Append is: a clear racing an append must
+	// not resurrect the removed file from the appender's stale in-memory
+	// copy.
+	lk, err := acquireLock()
+	if err != nil {
+		return err
+	}
+	defer lk.Unlock() //nolint:errcheck
+
 	if err := os.Remove(filePath()); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("history: remove: %w", err)
 	}
