@@ -16,8 +16,39 @@ import (
 	"time"
 
 	"github.com/inulute/cux/internal/atomicfile"
+	"github.com/inulute/cux/internal/lockfile"
 	"github.com/inulute/cux/internal/paths"
 )
+
+// MutateTimeout is how long a state mutation waits for the shared lock.
+// Matches every other lock user (switcher, monitor, the CLI).
+const MutateTimeout = 10 * time.Second
+
+// Mutate performs a locked read-modify-write of state.json.
+//
+// Every mutation of shared state must go through this. Loading, mutating
+// and saving without the lock loses updates: a concurrent SwitchTo does
+// its own load-modify-save under the lock, and whichever write lands
+// second silently discards the other's changes — ActiveSlot rolled back,
+// a freshly added account or alias gone.
+//
+// fn must not perform I/O of its own; it runs while the lock is held.
+func Mutate(fn func(*State) error) error {
+	lk, err := lockfile.Acquire(paths.LockFile(), MutateTimeout)
+	if err != nil {
+		return fmt.Errorf("store: acquire lock: %w", err)
+	}
+	defer lk.Unlock() //nolint:errcheck
+
+	state, err := Load()
+	if err != nil {
+		return err
+	}
+	if err := fn(state); err != nil {
+		return err
+	}
+	return state.Save()
+}
 
 const stateVersion = 1
 

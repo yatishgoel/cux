@@ -4,7 +4,7 @@
   "phase": 2,
   "counts": {
     "DEAD-CODE": 2,
-    "INTENDED": 69,
+    "INTENDED": 73,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 4
   },
@@ -412,6 +412,42 @@
       "classification": "INTENDED",
       "test": "TestThresholdSwapEntryUsesCanonicalSeatKeys",
       "source": "hooks.thresholdSwapEntry",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "STATE-001",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestMutatePersistsTheChange",
+      "source": "store.Mutate",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "STATE-002",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestMutateDoesNotSaveWhenFnFails",
+      "source": "store.Mutate",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "STATE-003",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestConcurrentMutationsDoNotLoseUpdates",
+      "source": "store.Mutate",
+      "future_phase": 2,
+      "resolved_in": 2
+    },
+    {
+      "id": "STATE-004",
+      "area": "store",
+      "classification": "INTENDED",
+      "test": "TestMutateSerializesAgainstOtherMutators",
+      "source": "store.Mutate",
       "future_phase": 2,
       "resolved_in": 2
     },

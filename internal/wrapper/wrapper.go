@@ -487,17 +487,25 @@ func cleanupWrapperPID(pid int) {
 // so that other running wrapper instances can also respect the user's choice.
 // email="" clears the guard (called after rate-limit or threshold switches).
 func setManualSwitchState(email string) {
-	st, err := store.Load()
-	if err != nil {
-		return
-	}
-	st.ManualSwitchEmail = email
-	if email != "" {
-		st.ManualSwitchAt = time.Now().UTC()
-	} else {
-		st.ManualSwitchAt = time.Time{}
-	}
-	_ = st.Save()
+	// Locked, like every other mutation of state.json. This used to be an
+	// unlocked load-modify-save, so a concurrent SwitchTo — which does its
+	// own load-modify-save under the lock — could have its write silently
+	// discarded, rolling back ActiveSlot or losing a freshly added account
+	// or alias.
+	//
+	// Best-effort by design: the manual-switch guard is a courtesy to other
+	// sessions, and failing to record it must never break the swap that
+	// just succeeded. A lock timeout therefore degrades to "guard not
+	// recorded" rather than an error.
+	_ = store.Mutate(func(st *store.State) error {
+		st.ManualSwitchEmail = email
+		if email != "" {
+			st.ManualSwitchAt = time.Now().UTC()
+		} else {
+			st.ManualSwitchAt = time.Time{}
+		}
+		return nil
+	})
 }
 
 // launch runs claude once, polling for signals until the child exits.
