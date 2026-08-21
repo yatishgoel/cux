@@ -35,8 +35,12 @@ import (
 //     permission denial or an escape keypress and never corrected.
 //   - RateLimited is a classification of prose in an error message, not
 //     a report from Claude that a limit was hit. It becomes
-//     CapacityExhausted with EmitInferred, so a consumer knows it is
-//     being told a judgement.
+//     CapacityExhausted with EmitInferred, and carries the prose it was
+//     read from — a consumer told "this is a judgement" and denied the
+//     evidence cannot weigh it.
+//   - SwitchRequested is cux writing to itself from five different code
+//     paths, one of them a separate process. It is EmitOriginated, not
+//     observed: Claude has no part in it.
 //   - Stopped covers only the success half of a turn's outcome space. It
 //     is TurnCompleted and nothing else; a failed turn arrives through a
 //     different signal and an aborted one through none.
@@ -89,43 +93,82 @@ func ToEvent(name Name, body []byte, ctx EventContext) (provider.Event, bool) {
 		return provider.Event{}, false
 	}
 
-	at, _ := timestampOf(name, body)
-	e, err := provider.NewEvent(provider.Claude, kind, at, "signal:"+string(name))
-	if err != nil {
-		// Only reachable if the Claude emission table and this mapping
-		// disagree about what Claude can produce, which a test pins.
+	at, fields, ok := decode(name, body)
+	if !ok {
+		// A payload that will not decode is not converted. The earlier
+		// version discarded this and fell through with a zero time,
+		// which is the year 1 — any consumer computing an age from it
+		// gets two millennia and fires every staleness and idle
+		// threshold at once. The codebase's rule elsewhere is that an
+		// unverifiable reading means do nothing.
 		return provider.Event{}, false
 	}
+
+	e, err := provider.NewEvent(provider.Claude, kind, at, "signal:"+string(name))
+	if err != nil {
+		return provider.Event{}, false
+	}
+	e.Target = fields.target
+	e.Detail = fields.detail
+	e.Resumed = fields.resumed
+	e.Dispatched = fields.dispatched
 	return e.WithSession(ctx.Session).WithAccount(ctx.Account), true
 }
 
-// timestampOf pulls the hook's own timestamp out of a payload.
-func timestampOf(name Name, body []byte) (t time.Time, ok bool) {
+// payloadFields is what a signal carries beyond its timestamp that the
+// neutral event needs.
+//
+// Deliberately not everything. CWD is dropped because the consumer knows
+// its own working directory and the payload's is never read;
+// ResumeMessage is dropped because it is a cux-minted string chosen at
+// consumption time rather than a property of the event. Both are
+// recorded here so the omission is a decision rather than an oversight.
+type payloadFields struct {
+	target     string
+	detail     string
+	resumed    bool
+	dispatched bool
+}
+
+// decode reads one payload, returning false if it will not parse.
+func decode(name Name, body []byte) (at time.Time, f payloadFields, ok bool) {
 	switch name {
 	case SessionStarted:
-		if p, err := DecodeSessionStarted(body); err == nil {
-			return p.Timestamp, true
+		p, err := DecodeSessionStarted(body)
+		if err != nil {
+			return at, f, false
 		}
+		return p.Timestamp, payloadFields{resumed: p.Source == "resume"}, true
 	case Stopped:
-		if p, err := DecodeStopped(body); err == nil {
-			return p.Timestamp, true
+		p, err := DecodeStopped(body)
+		if err != nil {
+			return at, f, false
 		}
+		return p.Timestamp, f, true
 	case RateLimited:
-		if p, err := DecodeRateLimited(body); err == nil {
-			return p.Timestamp, true
+		p, err := DecodeRateLimited(body)
+		if err != nil {
+			return at, f, false
 		}
+		return p.Timestamp, payloadFields{detail: p.Message}, true
 	case SwitchRequested:
-		if p, err := DecodeSwitchRequested(body); err == nil {
-			return p.Timestamp, true
+		p, err := DecodeSwitchRequested(body)
+		if err != nil {
+			return at, f, false
 		}
+		return p.Timestamp, payloadFields{target: p.Target}, true
 	case TurnFailed:
-		if p, err := DecodeTurnFailed(body); err == nil {
-			return p.Timestamp, true
+		p, err := DecodeTurnFailed(body)
+		if err != nil {
+			return at, f, false
 		}
+		return p.Timestamp, payloadFields{detail: p.Message}, true
 	case PromptSubmitted:
-		if p, err := DecodePromptSubmitted(body); err == nil {
-			return p.Timestamp, true
+		p, err := DecodePromptSubmitted(body)
+		if err != nil {
+			return at, f, false
 		}
+		return p.Timestamp, payloadFields{dispatched: p.StartsTurn}, true
 	}
-	return t, false
+	return at, f, false
 }

@@ -87,17 +87,44 @@ func TestStartsTurnDoesNotBecomeTurnStarted(t *testing.T) {
 	}
 }
 
-// EVENTCONV-003: the conversion never produces an event Claude cannot
-// emit.
+// EVENTCONV-003: the conversion covers every signal, and only kinds
+// Claude is recorded as producing.
 //
-// The mapping table and the emission table are separate declarations and
-// could disagree. If they did, ToEvent would silently return ok=false
-// and a signal would vanish.
-func TestConversionAndEmissionTableAgree(t *testing.T) {
-	for name, kind := range eventKindFor {
-		if got := provider.Emits(provider.Claude, kind); got == provider.EmitNever {
-			t.Errorf("signal %s maps to %s, which Claude is recorded as unable to emit", name, kind)
+// The earlier version asserted only that each mapped kind was not
+// EmitNever — satisfied by ANY mapping into Claude's non-never kinds, so
+// Stopped -> SessionStarted would have passed. It also never checked the
+// converse, so deleting a row made a live signal silently stop
+// converting while the test stayed green.
+//
+// Both directions now. The signal name set is the coupling: it is
+// defined by what cux actually writes, so a signal added without a
+// mapping fails here rather than vanishing at runtime.
+func TestConversionCoversEverySignal(t *testing.T) {
+	all := []Name{SessionStarted, Stopped, RateLimited, SwitchRequested, TurnFailed, PromptSubmitted}
+
+	for _, name := range all {
+		kind, ok := eventKindFor[name]
+		if !ok {
+			t.Errorf("signal %s has no neutral kind; it would silently stop converting", name)
+			continue
 		}
+		if provider.Emits(provider.Claude, kind) == provider.EmitNever {
+			t.Errorf("signal %s maps to %s, which Claude is recorded as unable to produce", name, kind)
+		}
+	}
+	if len(eventKindFor) != len(all) {
+		t.Errorf("the mapping has %d entries for %d signals", len(eventKindFor), len(all))
+	}
+
+	// No two signals may collapse onto one kind: that would make the
+	// events indistinguishable at exactly the point a consumer acts.
+	seen := map[provider.EventKind]Name{}
+	for _, name := range all {
+		kind := eventKindFor[name]
+		if prev, dup := seen[kind]; dup {
+			t.Errorf("%s and %s both map to %s", prev, name, kind)
+		}
+		seen[kind] = name
 	}
 }
 
@@ -161,4 +188,80 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// EVENTCONV-007: the payload fields a consumer needs are carried.
+//
+// The conversion originally kept only the timestamp. Four of the dropped
+// fields are read by wrapper.step today — the switch target, the
+// classifier's prose behind an inferred event, and the StartsTurn flag
+// that is the sole input to idle migration — so Phase 5 could not have
+// consumed events without re-reading the signal file it had just
+// converted.
+func TestLoadBearingPayloadFieldsAreCarried(t *testing.T) {
+	now := time.Now().UTC()
+
+	sw, ok := ToEvent(SwitchRequested, mustJSON(t, SwitchRequestedPayload{Target: "2", Timestamp: now}), ctx())
+	if !ok {
+		t.Fatal("switch-requested did not convert")
+	}
+	if sw.Target != "2" {
+		t.Errorf("Target = %q; it is the entire content of a switch request", sw.Target)
+	}
+
+	rl, ok := ToEvent(RateLimited, mustJSON(t, RateLimitedPayload{Message: "usage limit reached", Timestamp: now}), ctx())
+	if !ok {
+		t.Fatal("rate-limited did not convert")
+	}
+	if rl.Detail != "usage limit reached" {
+		t.Errorf("Detail = %q; an inferred event without its evidence cannot be weighed", rl.Detail)
+	}
+
+	for _, starts := range []bool{true, false} {
+		ps, ok := ToEvent(PromptSubmitted, mustJSON(t, PromptSubmittedPayload{StartsTurn: starts, Timestamp: now}), ctx())
+		if !ok {
+			t.Fatal("prompt-submitted did not convert")
+		}
+		if ps.Dispatched != starts {
+			t.Errorf("Dispatched = %v, want %v", ps.Dispatched, starts)
+		}
+	}
+
+	for _, src := range []string{"resume", "startup"} {
+		ss, ok := ToEvent(SessionStarted, mustJSON(t, SessionStartedPayload{SessionID: "s", Source: src, Timestamp: now}), ctx())
+		if !ok {
+			t.Fatal("session-started did not convert")
+		}
+		if want := src == "resume"; ss.Resumed != want {
+			t.Errorf("Source=%q gave Resumed=%v", src, ss.Resumed)
+		}
+	}
+}
+
+// EVENTCONV-008: an undecodable payload does not become an event dated
+// year one.
+//
+// The timestamp helper's failure return used to be discarded, so a
+// malformed or truncated signal produced At = 0001-01-01. Any consumer
+// computing an age from that gets two millennia and fires every
+// staleness and idle threshold at once — the opposite of the rule
+// applied everywhere else, that an unverifiable reading means do
+// nothing.
+func TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent(t *testing.T) {
+	for _, body := range [][]byte{
+		[]byte("{not json"),
+		[]byte(`{"timestamp":`),
+		[]byte(`["an array"]`),
+	} {
+		e, ok := ToEvent(Stopped, body, ctx())
+		if ok {
+			t.Fatalf("an undecodable payload converted, dated %v", e.At)
+		}
+	}
+
+	// A zero-byte marker decodes to a zero payload, which NewEvent
+	// refuses for having no timestamp rather than accepting year one.
+	if _, ok := ToEvent(Stopped, nil, ctx()); ok {
+		t.Error("a zero-byte marker produced an event with no timestamp")
+	}
 }

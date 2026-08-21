@@ -20,10 +20,17 @@ import (
 // is worse than an incomplete list, because a consumer cannot tell a
 // real observation from a stand-in.
 //
-// Claude cannot produce seven of the events named here at all, and three
-// more it produces only as a judgement rather than an observation. Both
-// facts are recorded — see Emission — so a consumer degrades knowingly
-// instead of trusting a value that was guessed.
+// cux produces six of the fifteen kinds named here for Claude. Two of
+// those six are judgements rather than observations, and one is not a
+// Claude event at all — cux writing to itself. The other nine cux does
+// not produce, and Emission records which is which, so a consumer
+// degrades knowingly instead of trusting a value that was guessed.
+//
+// Two of the nine deserve naming, because they are absent for a reason
+// that could change tomorrow rather than a structural one: Claude Code
+// has SessionEnd and SubagentStop hooks, and cux does not register
+// them. That is a registration gap, not a capability gap, and recording
+// them as producible would have been recording an intention.
 //
 // The near-misses are what make this necessary. cux tracks a StartsTurn
 // flag, which is tempting to call TurnStarted; it actually means "the
@@ -100,8 +107,22 @@ const (
 	// EmitObserved: the provider reports this, and cux relays it.
 	EmitObserved
 
-	// EmitInferred: cux synthesises this from something else. It is a
-	// judgement, and it can be wrong.
+	// EmitOriginated: cux itself produced this. The provider neither
+	// reported it nor implied it; the event is attributed to the
+	// provider only because it concerns that provider's session.
+	//
+	// Distinct from Inferred, which is cux reading the provider's own
+	// output and drawing a conclusion. Nothing is being read here.
+	// SwitchRequested is the case: all five of its producers are cux
+	// writing to itself, and one of them is a SEPARATE PROCESS
+	// (`cux force-switch`) signalling a wrapper while the wrapped
+	// runtime sits idle. Calling that an observation would attribute to
+	// the provider something it had no part in — the exact fabrication
+	// this model exists to refuse.
+	EmitOriginated
+
+	// EmitInferred: cux synthesises this from the provider's own output.
+	// It is a judgement, and it can be wrong.
 	//
 	// A separate state because the difference is invisible at the point
 	// of consumption and material to what a consumer may do. cux's
@@ -117,6 +138,8 @@ func (e Emission) String() string {
 	switch e {
 	case EmitObserved:
 		return "observed"
+	case EmitOriginated:
+		return "originated"
 	case EmitInferred:
 		return "inferred"
 	default:
@@ -155,11 +178,51 @@ type Event struct {
 	// Codex's and that nothing can validate.
 	Source string
 
-	// How this provider produces this kind. Carried on the event so a
-	// consumer does not have to look it up to know whether it is being
-	// told something or shown something.
-	Emission Emission
+	// Target names the account a control request is asking for, when the
+	// event is one. Empty otherwise.
+	//
+	// Carried rather than discarded because it is the entire content of
+	// a switch request — without it the event says only that somebody
+	// wants a switch — and because an account identifier is not
+	// provider-specific detail, it is the thing this vocabulary exists
+	// to make portable.
+	Target string
+
+	// Detail is the provider's own text behind an inferred event: the
+	// prose a judgement was read from.
+	//
+	// Dropping it would defeat the point of marking events inferred. A
+	// consumer told "this is a judgement" and denied the evidence cannot
+	// weigh it, which is the whole use of the distinction.
+	Detail string
+
+	// Resumed distinguishes a session that was picked up again from one
+	// that started fresh. Both providers make this distinction and the
+	// kind name alone cannot express it.
+	Resumed bool
+
+	// Dispatched records that a submitted prompt was passed to the
+	// runtime rather than handled by cux itself.
+	//
+	// This is the StartsTurn flag, carried under a name that says what
+	// it knows. It must never be read as "a turn started" — that is the
+	// promotion TurnBoundaries exists to refuse — but it is real
+	// information about the prompt, and it is the only input to idle
+	// migration, so discarding it would delete a behavior rather than
+	// avoid a mistake.
+	Dispatched bool
 }
+
+// Emission reports how this provider produces this kind.
+//
+// A method rather than a field. As a field it carried no information not
+// already in (Provider, Kind), it could be set to anything by a struct
+// literal, and Valid had to defend against that — which meant the
+// fabrication was DETECTED when someone remembered to validate, rather
+// than impossible. It also made an event's validity depend on a mutable
+// package-level table, so a stored event would silently become invalid
+// the day a classification changed.
+func (e Event) Emission() Emission { return Emits(e.Provider, e.Kind) }
 
 // Emits reports how a provider produces an event kind.
 //
@@ -192,54 +255,41 @@ func Emits(id ID, kind EventKind) Emission {
 var claudeEmissions = map[EventKind]Emission{
 	SessionStarted:  EmitObserved,
 	PromptSubmitted: EmitObserved,
-	SwitchRequested: EmitObserved,
 
 	// The Stop hook fires only on success, so this covers half the
 	// turn-outcome space. A turn that fails reports through a different
 	// hook, and one that is interrupted reports through neither.
+	// Observed describes the PROVENANCE — Claude's own hook, relayed —
+	// not the coverage of the kind.
 	TurnCompleted: EmitObserved,
 
-	// Reconstructed by matching prose in an error message. Tiered and
-	// deliberately conservative, but a judgement.
+	// Reconstructed by matching prose in an error message against a
+	// tiered substring list. Conservative, but a judgement.
 	TurnFailed:        EmitInferred,
 	CapacityExhausted: EmitInferred,
 
-	// Not a Claude event at all: cux derives it by polling an HTTP
-	// endpoint and comparing against the user's thresholds.
-	CapacityWarning: EmitInferred,
-
-	// No hook. cux infers it from the child process exiting, which a
-	// crash bypasses entirely.
-	SessionEnded: EmitInferred,
+	// cux writing to itself. Every producer is a cux code path — an
+	// intercepted slash command, an unconfirmed in-place swap, or
+	// `cux force-switch` from a different process entirely. Claude
+	// reports nothing.
+	SwitchRequested: EmitOriginated,
 }
 
-// codexEmissions is declarative metadata. No Codex event source exists.
+// codexEmissions is empty, and that is the honest answer.
 //
-// Every entry is EmitObserved because Codex's protocol reports these as
-// typed notifications rather than leaving them to be reconstructed —
-// that is the whole shape of the asymmetry, and the reason a shared
-// event vocabulary is worth having. Whether a given build exposes a
-// given notification is a capability question, answered by probing, not
-// an event-model question.
+// Emits asks what cux CAN PRODUCE, and cux has no Codex event source at
+// all — no subscription, no reader, nothing. An earlier version listed
+// every kind as EmitObserved on the grounds that Codex's protocol
+// reports them, which contradicted the capability model fifty lines
+// away: it deliberately marks the same things RuntimeProbed rather than
+// Supported, because whether a given build exposes a given notification
+// is unknown until something asks. A consumer would have got opposite
+// answers from Capabilities and from Emits.
 //
-// The two absences are as informative as Claude's: Codex has no
-// mid-turn failure hook, so TurnFailed cannot be observed the way
-// Claude's is; and nothing on either side detects a stalled connection.
-var codexEmissions = map[EventKind]Emission{
-	SessionStarted:    EmitObserved,
-	PromptSubmitted:   EmitObserved,
-	TurnStarted:       EmitObserved,
-	TurnCompleted:     EmitObserved,
-	CapacityWarning:   EmitObserved,
-	CapacityExhausted: EmitObserved,
-	SessionEnded:      EmitObserved,
-	SwitchRequested:   EmitObserved,
-	AwaitingHuman:     EmitObserved,
-	TokenUsageUpdated: EmitObserved,
-	SubagentStarted:   EmitObserved,
-	SubagentStopped:   EmitObserved,
-	ApprovalRequested: EmitObserved,
-}
+// What Codex's protocol offers belongs in the capability model, which is
+// where a probe would resolve it. This table records production, and cux
+// produces nothing.
+var codexEmissions = map[EventKind]Emission{}
 
 // AllEventKinds lists every kind cux names.
 func AllEventKinds() []EventKind {
@@ -254,26 +304,17 @@ func AllEventKinds() []EventKind {
 
 // Valid reports why an event cannot be used, or nil.
 func (e Event) Valid() error {
+	if e.Kind == "" {
+		return fmt.Errorf("event: event has no kind")
+	}
 	if !e.Provider.Known() {
 		return fmt.Errorf("event: %s event names no known provider", e.Kind)
 	}
-	if e.Kind == "" {
-		return fmt.Errorf("event: %s event has no kind", e.Provider)
-	}
-	// The emission is checked against the provider's own table, not
-	// against what the event claims. Event has exported fields, so a
-	// literal can assert EmitObserved on a kind the provider has no way
-	// to observe — which is exactly the fabrication this model exists to
-	// prevent, and checking the field against itself would not catch it.
-	actual := Emits(e.Provider, e.Kind)
-	if actual == EmitNever {
+	// A provider that cannot produce a kind has not produced one. With
+	// Emission derived rather than stored, this is the only fabrication
+	// left to refuse.
+	if e.Emission() == EmitNever {
 		return fmt.Errorf("event: %s cannot emit %s", e.Provider, e.Kind)
-	}
-	if e.Emission != actual {
-		// Notably this refuses upgrading an inferred event to observed,
-		// which is how a judgement would come to be trusted as a report.
-		return fmt.Errorf("event: %s %s is %v, but the event claims %v",
-			e.Provider, e.Kind, actual, e.Emission)
 	}
 	return nil
 }
@@ -286,13 +327,17 @@ func (e Event) Valid() error {
 // provider has no way to observe. Going through here means the emission
 // is looked up rather than asserted.
 func NewEvent(id ID, kind EventKind, at time.Time, source string) (Event, error) {
-	e := Event{
-		Kind:     kind,
-		Provider: id,
-		At:       at,
-		Source:   source,
-		Emission: Emits(id, kind),
+	if source == "" {
+		return Event{}, fmt.Errorf("event: %s %s has no source", id, kind)
 	}
+	if at.IsZero() {
+		// A zero time is not "unknown", it is the year 1. Any consumer
+		// computing an age from it gets two millennia, which fires every
+		// staleness and idle threshold at once — the opposite of the
+		// codebase's rule that an unverifiable reading means do nothing.
+		return Event{}, fmt.Errorf("event: %s %s has no timestamp", id, kind)
+	}
+	e := Event{Kind: kind, Provider: id, At: at, Source: source}
 	if err := e.Valid(); err != nil {
 		return Event{}, err
 	}

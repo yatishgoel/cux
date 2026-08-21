@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 4,
   "counts": {
-    "INTENDED": 189,
+    "INTENDED": 192,
     "UNRESOLVED": 3,
     "LEGACY-CONTRACT": 2
   },
@@ -1564,7 +1564,7 @@
       "id": "EVENT-007",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestCodexAbsencesAreRecorded",
+      "test": "TestCodexProducesNothingAndAgreesWithItsCapabilities",
       "source": "provider.Emits",
       "future_phase": 4
     },
@@ -1572,8 +1572,16 @@
       "id": "EVENT-008",
       "area": "provider",
       "classification": "INTENDED",
-      "test": "TestInferredEventCannotBeRelabelledObserved",
-      "source": "provider.Event.Valid",
+      "test": "TestClaudeEmitsExactlyWhatTheSignalBusDelivers",
+      "source": "provider.Emits",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENT-009",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "TestAllEventKindsIsComplete",
+      "source": "provider.AllEventKinds",
       "future_phase": 4
     },
     {
@@ -1589,15 +1597,15 @@
       "area": "signals",
       "classification": "INTENDED",
       "test": "TestStartsTurnDoesNotBecomeTurnStarted",
-      "source": "signals.eventKindFor",
+      "source": "signals.ToEvent",
       "future_phase": 4
     },
     {
       "id": "EVENTCONV-003",
       "area": "signals",
       "classification": "INTENDED",
-      "test": "TestConversionAndEmissionTableAgree",
-      "source": "signals.eventKindFor",
+      "test": "TestConversionCoversEverySignal",
+      "source": "signals.ToEvent",
       "future_phase": 4
     },
     {
@@ -1621,6 +1629,22 @@
       "area": "signals",
       "classification": "INTENDED",
       "test": "TestUnknownSignalDoesNotConvert",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-007",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestLoadBearingPayloadFieldsAreCarried",
+      "source": "signals.ToEvent",
+      "future_phase": 4
+    },
+    {
+      "id": "EVENTCONV-008",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent",
       "source": "signals.ToEvent",
       "future_phase": 4
     }
