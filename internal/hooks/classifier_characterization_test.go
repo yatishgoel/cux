@@ -1,15 +1,21 @@
 package hooks
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"go/parser"
-	"go/token"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/inulute/cux/internal/history"
+	"github.com/inulute/cux/internal/paths"
 	"github.com/inulute/cux/internal/signals"
+	"github.com/inulute/cux/internal/store"
+	"github.com/inulute/cux/internal/usage"
 )
 
 // Characterization tests for the Claude failure classifier, covering the
@@ -530,51 +536,163 @@ func TestGenuineFailuresStillClassifyAfterTheGuardHoist(t *testing.T) {
 	}
 }
 
-// CLASS-010 (BUG, defect G): the pre-turn threshold swap performed inside
-// this package writes NO history entry.
+// CLASS-010: the pre-turn threshold swap is recorded in swap history,
+// like every other account transition.
 //
-// hooks.handleAutoSwitchPrompt calls switcher.SwitchTo directly and then
-// prints to stderr. The kill+resume path in internal/wrapper appends a
-// history.Entry; this path does not — so the most common automatic swap
-// is invisible to `cux history`.
+// This was a BUG until #13. The kill+resume path in internal/wrapper
+// appended a history entry; this one did not — the package could not even
+// import internal/history — so the most common automatic swap was
+// invisible to `cux history` and to any postmortem, which is what the log
+// exists for.
 //
-// Asserted structurally: the hooks package does not import
-// internal/history at all, so it cannot record a swap even in principle.
-// Pins CURRENT behavior. Phase 2 owns the fix.
-func TestHooksPackageCannotWriteSwapHistory_BUG(t *testing.T) {
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go")
-	}, parser.ImportsOnly)
-	if err != nil {
+// Evolved from `TestHooksPackageCannotWriteSwapHistory_BUG`, which could
+// only assert the missing import.
+func TestThresholdSwapIsRecordedInHistory(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("CUX_WRAPPED", "1")
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("XDG_DATA_HOME", tmp)
+	t.Setenv("CUX_CREDS_BACKEND", "file")
+	t.Setenv("CUX_CONFIG_FILE", filepath.Join(tmp, "config.json"))
+
+	claudeDir := filepath.Join(tmp, ".claude")
+	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeDir, ".claude.json"),
+		[]byte(`{"oauthAccount":{"emailAddress":"blocked@x.test","accountUuid":"u1"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Live credentials for the outgoing account. Without these,
+	// switcher.SwitchTo cannot identify the account being left — `current`
+	// is best-effort — and reports an empty From. Seeding them exercises
+	// the realistic path where both ends of the swap are known.
+	if err := os.WriteFile(filepath.Join(claudeDir, ".credentials.json"),
+		[]byte(`{"claudeAiOauth":{"accessToken":"test-token-1"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	acct1 := paths.AccountDir(1, "blocked@x.test")
+	if err := os.MkdirAll(acct1, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(acct1, "credentials.json"),
+		[]byte(`{"claudeAiOauth":{"accessToken":"test-token-1"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(acct1, "oauth.json"),
+		[]byte(`{"emailAddress":"blocked@x.test","accountUuid":"u1"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	for name, pkg := range pkgs {
-		for path, file := range pkg.Files {
-			for _, imp := range file.Imports {
-				if strings.Contains(imp.Path.Value, "internal/history") {
-					t.Fatalf("defect G appears fixed: %s (package %s) now imports %s. "+
-						"Update docs/behavior-inventory.md (CLASS-010) and this test together.",
-						path, name, imp.Path.Value)
-				}
-			}
-		}
+	// Keep the in-hook RefreshAll hermetic: a failing endpoint leaves the
+	// seeded cache in place.
+	apiDown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "usage endpoint unavailable in test", http.StatusInternalServerError)
+	}))
+	defer apiDown.Close()
+	t.Setenv("CUX_USAGE_ENDPOINT", apiDown.URL)
+
+	acct2 := paths.AccountDir(2, "free@x.test")
+	if err := os.MkdirAll(acct2, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(acct2, "credentials.json"),
+		[]byte(`{"claudeAiOauth":{"accessToken":"test-token-2"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(acct2, "oauth.json"),
+		[]byte(`{"emailAddress":"free@x.test","accountUuid":"u2"}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	// Sanity: the package DOES import switcher, i.e. it really does
-	// perform swaps — otherwise the absence of history would be trivial.
-	foundSwitcher := false
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
-			for _, imp := range file.Imports {
-				if strings.Contains(imp.Path.Value, "internal/switcher") {
-					foundSwitcher = true
-				}
-			}
-		}
+	state := &store.State{
+		ActiveSlot: 1,
+		Sequence:   []int{1, 2},
+		Accounts: map[int]store.Account{
+			1: {Slot: 1, Email: "blocked@x.test"},
+			2: {Slot: 2, Email: "free@x.test"},
+		},
 	}
-	if !foundSwitcher {
-		t.Fatal("hooks no longer imports switcher; the premise of defect G moved")
+	if err := state.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := usage.SaveCache(usage.Cache{
+		"blocked@x.test": hookAccountUsage(100, 31),
+		"free@x.test":    hookAccountUsage(4, 50),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := history.Clear(); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := UserPromptSubmit(strings.NewReader(`{"prompt":"do something"}`), &out); err != nil {
+		t.Fatalf("UserPromptSubmit returned error: %v", err)
+	}
+	if out.String() != "" {
+		t.Fatalf("hook should approve the prompt with empty stdout, got: %s", out.String())
+	}
+
+	entries, err := history.Tail(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("history has %d entries after a threshold swap, want 1: %+v", len(entries), entries)
+	}
+	e := entries[0]
+	if e.Trigger != history.TriggerThreshold {
+		t.Errorf("Trigger = %q, want %q", e.Trigger, history.TriggerThreshold)
+	}
+	if e.From != "blocked@x.test" || e.To != "free@x.test" {
+		t.Errorf("From/To = %q/%q, want blocked@x.test/free@x.test", e.From, e.To)
+	}
+	if e.Reason == "" {
+		t.Error("Reason is empty; it should carry the same text as the narration")
+	}
+	if e.FromUsage5h != 100 {
+		t.Errorf("FromUsage5h = %v, want 100", e.FromUsage5h)
+	}
+	if e.ToUsage5h != 4 {
+		t.Errorf("ToUsage5h = %v, want 4", e.ToUsage5h)
+	}
+	if e.Timestamp.IsZero() {
+		t.Error("Timestamp not stamped")
+	}
+}
+
+// CLASS-016: thresholdSwapEntry reads both accounts through the canonical
+// seat key, so an organization seat records real figures — the same
+// defect HIST-001 fixed on the wrapper side.
+func TestThresholdSwapEntryUsesCanonicalSeatKeys(t *testing.T) {
+	from := store.Account{Slot: 1, Email: "alice@example.com", UUID: "u-a", OrgUUID: "org-1"}
+	to := store.Account{Slot: 2, Email: "alice@example.com", UUID: "u-a", OrgUUID: "org-2"}
+
+	f5, f7 := usage.Window{Utilization: 97}, usage.Window{Utilization: 60}
+	t5, t7 := usage.Window{Utilization: 3}, usage.Window{Utilization: 11}
+	cache := usage.Cache{
+		from.CacheKey(): usage.AccountUsage{FiveHour: &f5, SevenDay: &f7},
+		to.CacheKey():   usage.AccountUsage{FiveHour: &t5, SevenDay: &t7},
+	}
+
+	got := thresholdSwapEntry(from, to, "5h utilization 97% >= threshold 90%", cache)
+
+	if got.FromUsage5h != 97 || got.FromUsage7d != 60 {
+		t.Errorf("from usage = %v/%v, want 97/60", got.FromUsage5h, got.FromUsage7d)
+	}
+	if got.ToUsage5h != 3 || got.ToUsage7d != 11 {
+		t.Errorf("to usage = %v/%v, want 3/11", got.ToUsage5h, got.ToUsage7d)
+	}
+	if got.Trigger != history.TriggerThreshold {
+		t.Errorf("Trigger = %q, want threshold", got.Trigger)
+	}
+
+	// A missing cache must not fail; the log is best-effort.
+	empty := thresholdSwapEntry(from, to, "reason", nil)
+	if empty.ToUsage5h != 0 || empty.From != from.Email {
+		t.Errorf("nil cache produced %+v", empty)
 	}
 }
