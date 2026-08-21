@@ -84,6 +84,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | CLASS-015 | hooks | The hoisted guards are **narrow, not a blanket veto** — a genuine 5xx still retries and a genuine cap still swaps | INTENDED | `hooks.classifyFailure` | `TestGenuineFailuresStillClassifyAfterTheGuardHoist` | 2 | Added in #11. Guards against fixing over-classification by under-classifying everything. |
 | CLASS-010 | hooks | The pre-turn threshold swap is **recorded in swap history**, like every other account transition | INTENDED | `hooks.thresholdSwapEntry` | `TestThresholdSwapIsRecordedInHistory` | 2 | Fixed in #13. Was a BUG (Phase 0 defect **G**): the package could not even import `internal/history`, so the most common automatic swap was invisible to `cux history` and to postmortems. |
 | CLASS-016 | hooks | The threshold entry reads **both** accounts through the canonical seat key, so organization seats record real figures | INTENDED | `hooks.thresholdSwapEntry` | `TestThresholdSwapEntryUsesCanonicalSeatKeys` | 2 | Added in #13. The same defect HIST-001 fixed on the wrapper side; both now go through `usage.Cache.Lookup`. |
+| STATE-001 | store | Every mutation of `state.json` goes through a **locked** read-modify-write | INTENDED | `store.Mutate` | `TestMutatePersistsTheChange` | 2 | Added in #14. Resolves Phase 1 defect **A**, which was `DOCUMENTED_ONLY`. |
+| STATE-002 | store | A mutation whose callback errors does not write; state on disk is untouched | INTENDED | `store.Mutate` | `TestMutateDoesNotSaveWhenFnFails` | 2 | Added in #14. |
+| STATE-003 | store | Concurrent mutations **do not lose updates** | INTENDED | `store.Mutate` | `TestConcurrentMutationsDoNotLoseUpdates` | 2 | Added in #14. Verified to have teeth: the same assertion against the original unlocked pattern loses 10-11 of 12 writes every run. No sleeps — writers are released from one barrier and the assertion is on final state. |
+| STATE-004 | store | A guard write racing a full switch cycle clobbers neither | INTENDED | `store.Mutate` | `TestMutateSerializesAgainstOtherMutators` | 2 | Added in #14. The concrete shape of defect A: `setManualSwitchState` racing `switcher.SwitchTo`. |
 | SWITCH-001 | switcher | "Success" means **both files were written**. No read-back, no verification, no signal that the agent adopted the new credentials | UNRESOLVED | `switcher.SwitchTo` | `TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying` | **3** | **The contract Phase 3 changes.** This is the assumption that makes an in-place swap against a caching provider a silent no-op. |
 | SWITCH-002 | switcher | A target whose stored login carries no account token is refused **before** any live write | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState` | 3 | Issue #42 guard; ordering is what makes rollback possible |
 | SWITCH-003 | switcher | A target with no backup is refused, naming the missing credentials | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTargetWithMissingBackup` | 3 | |
@@ -119,11 +123,11 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 69 |
+| INTENDED | 73 |
 | LEGACY-CONTRACT | 1 |
 | DEAD-CODE | 2 |
 | UNRESOLVED | 4 |
-| **Total** | **76** |
+| **Total** | **80** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
@@ -141,16 +145,11 @@ production code was changed during Phase 1 to make any of these testable.**
 > **Phase 2 update:** defects **E** and **F** (updater checksum) were resolved in
 > #4 and are now covered by `UPD-001`/`UPD-002` above. `verifyChecksum` needed no
 > seam — it was already testable via an `httptest` sidecar server.
-
-### Defect A — `setManualSwitchState` unlocked read-modify-write
-
-- **Source:** `internal/wrapper/wrapper.go:setManualSwitchState`
-- **Reason:** Reproducing a lost update requires two processes racing between
-  `store.Load()` and `state.Save()`. There is no injection point for a barrier,
-  and a timing-based test would be exactly the flaky test Phase 1 forbids.
-- **Seam Phase 2 needs:** either take `paths.LockFile()` around the read-modify-write
-  (the fix itself), or extract a `mutateState(func(*store.State))` helper that both
-  the locked and unlocked paths call, which a test can then drive concurrently.
+>
+> Defect **A** was resolved in #14. The seam Phase 1 predicted — a shared
+> `Mutate(func(*State) error)` helper — is exactly what was built, and it is now
+> covered by `STATE-001`…`STATE-004`. Defect **B**'s call site was resolved in #12
+> by extracting `swapHistoryEntry`, also as predicted.
 
 ### Defect B call site — swap-history usage lookup
 
