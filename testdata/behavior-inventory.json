@@ -1,11 +1,11 @@
 {
   "_comment": "Machine-readable companion to docs/behavior-inventory.md. Generated from that file's table at commit 105ca68 (cux v0.3.11). Not consumed by production code; exists so future phases can mechanically check which behavior IDs are still covered, which tests intentionally changed, and which represent known bugs.",
   "baseline_commit": "105ca68",
-  "phase": 1,
+  "phase": 2,
   "counts": {
     "BUG": 9,
     "DEAD-CODE": 2,
-    "INTENDED": 47,
+    "INTENDED": 49,
     "LEGACY-CONTRACT": 1,
     "UNRESOLVED": 5
   },
@@ -520,6 +520,22 @@
       "classification": "DEAD-CODE",
       "test": "TestTriggerRebalanceIsNeverEmitted_DEADCODE",
       "source": "history.TriggerRebalance",
+      "future_phase": 2
+    },
+    {
+      "id": "UPD-001",
+      "area": "updater",
+      "classification": "INTENDED",
+      "test": "TestVerifyChecksumRejectsMismatch, TestVerifyChecksumRejectsMissingSidecar, TestVerifyChecksumRejectsUnreachableSidecar, TestVerifyChecksumRejectsUnreadableDownload",
+      "source": "updater.verifyChecksum / SelfUpdate",
+      "future_phase": 2
+    },
+    {
+      "id": "UPD-002",
+      "area": "updater",
+      "classification": "INTENDED",
+      "test": "TestVerifyChecksumRejectsEmptySidecarWithoutPanicking, TestVerifyChecksumRejectsMalformedSidecar, TestParseChecksumSidecar",
+      "source": "updater.parseChecksumSidecar",
       "future_phase": 2
     }
   ]

@@ -108,10 +108,12 @@ func SelfUpdate(exe string) error {
 		return fmt.Errorf("flushing download: %w", err)
 	}
 
-	// Verify SHA-256 if the sidecar is available. Failures are warnings,
-	// not hard errors — older releases may not have the sidecar.
+	// Verify SHA-256 before doing anything with the download. This is a
+	// hard gate: an update is never installed unless verification
+	// positively succeeds. The deferred os.Remove above discards the
+	// unverified file.
 	if err := verifyChecksum(tmpPath, sumURL); err != nil {
-		fmt.Fprintf(os.Stderr, "cux: checksum warning: %s\n", err)
+		return fmt.Errorf("refusing to install %s: %w", r.Latest, err)
 	}
 
 	// Make executable before replacing.
@@ -173,36 +175,80 @@ func downloadTo(url string, dst *os.File) error {
 	return nil
 }
 
-// verifyChecksum fetches the .sha256 sidecar from sumURL and checks it
-// against the file at path. Returns nil when the checksum matches or when
-// the sidecar is unavailable (older releases).
-func verifyChecksum(path, sumURL string) error {
-	resp, err := http.Get(sumURL) //nolint:noctx
-	if err != nil || resp.StatusCode != http.StatusOK {
-		// Sidecar missing — not an error, just no verification.
-		if resp != nil {
-			resp.Body.Close()
-		}
-		return nil
-	}
-	defer resp.Body.Close()
+// sha256HexLen is the length of a SHA-256 digest in lowercase hex.
+const sha256HexLen = 64
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256))
-	if err != nil {
-		return nil // best-effort only
+// parseChecksumSidecar extracts the expected digest from a .sha256 sidecar
+// body. The release workflow writes `sha256sum` output, which is
+// "<64 hex chars>  <filename>", but a bare digest is also accepted.
+//
+// It is deliberately strict: anything that is not a well-formed SHA-256
+// digest is an error, never a silently-skipped verification. An empty or
+// truncated body previously indexed Fields()[0] out of range and panicked.
+func parseChecksumSidecar(body string) (string, error) {
+	fields := strings.Fields(body)
+	if len(fields) == 0 {
+		return "", fmt.Errorf("checksum sidecar is empty")
 	}
-	want := strings.Fields(strings.TrimSpace(string(body)))[0]
+	want := strings.ToLower(fields[0])
+	if len(want) != sha256HexLen {
+		return "", fmt.Errorf("checksum sidecar is malformed: expected a %d-character SHA-256 digest, got %d characters",
+			sha256HexLen, len(want))
+	}
+	if _, err := hex.DecodeString(want); err != nil {
+		return "", fmt.Errorf("checksum sidecar is malformed: not hexadecimal")
+	}
+	return want, nil
+}
 
+// fileSHA256 returns the lowercase hex SHA-256 of the file at path.
+func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer f.Close()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// verifyChecksum fetches the .sha256 sidecar from sumURL and checks it
+// against the file at path.
+//
+// It FAILS CLOSED. A nil return means verification positively succeeded;
+// every other outcome — sidecar missing, unreachable, unreadable, empty,
+// malformed, or mismatched — is an error, and the caller must not install.
+//
+// This used to return nil when the sidecar was absent or unreadable, and
+// its caller downgraded even a genuine mismatch to a warning and installed
+// anyway. Since cux replaces its own executable, that made a tampered or
+// truncated release asset arbitrary code execution.
+func verifyChecksum(path, sumURL string) error {
+	resp, err := http.Get(sumURL) //nolint:noctx
+	if err != nil {
+		return fmt.Errorf("fetching checksum: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("fetching checksum: HTTP %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+	if err != nil {
+		return fmt.Errorf("reading checksum: %w", err)
+	}
+	want, err := parseChecksumSidecar(string(body))
+	if err != nil {
 		return err
 	}
-	got := hex.EncodeToString(h.Sum(nil))
+
+	got, err := fileSHA256(path)
+	if err != nil {
+		return fmt.Errorf("hashing download: %w", err)
+	}
 	if got != want {
 		return fmt.Errorf("SHA-256 mismatch: expected %s, got %s", want, got)
 	}
