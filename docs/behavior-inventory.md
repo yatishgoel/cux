@@ -95,7 +95,22 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | HISTLOCK-005 | history | A rejected append releases the lock; validation still runs | INTENDED | `history.Append` | `TestAppendStillValidatesAndReleasesTheLock` | 3 | Added in #33. |
 | HISTLOCK-006 | history | History uses its **own** lock: an `Append` completes promptly while the **global** lock is held | INTENDED | `paths.HistoryLockFile` | `TestAppendDoesNotBlockBehindTheGlobalLock` | 3 | Added in #33; re-pointed after review. Was mapped to the lock-free-`Tail` test, which passes either way and could not falsify the claim. `monitor.refreshAll` holds the global lock across HTTP round-trips, and `lockfile.Acquire` is not reentrant. |
 | HISTLOCK-007 | atomicfile | A replace-rename retries briefly on a Windows sharing violation | INTENDED | `atomicfile.renameWithRetry` | `TestConcurrentAppendsAllSurvive` | 3 | Added in #33 after review. `os.ReadFile` opens without `FILE_SHARE_DELETE`, so a concurrent reader can make `MoveFileEx` fail. Left unhandled, a `Tail` at a turn boundary colliding with a swap append would drop the rebalance record **and** bypass the cooldown that record enforces. No-op off Windows. |
-| SWITCH-001 | switcher | "Success" means **both files were written**. No read-back, no verification, no signal that the agent adopted the new credentials | UNRESOLVED | `switcher.SwitchTo` | `TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying` | **3** | **The contract Phase 3 changes.** This is the assumption that makes an in-place swap against a caching provider a silent no-op. |
+| SWITCH-001 | switcher | Success means **written AND verified applied**: both surfaces are re-read, they name the target seat, and only then does `ActiveSlot` move | INTENDED | `switcher.SwitchTo` | `TestSwitchToVerifiesApplicationBeforeReportingSuccess` | 3 | Resolved in #35. Was UNRESOLVED: success meant only that the writes returned no error, with no read-back and no evidence the agent adopted anything. See `docs/adr/verified-swap-contract.md`. |
+| SWAP-001 | switcher | A runtime that accepts the writes but keeps serving the old account is **never** reported as applied; live state is rolled back and `ActiveSlot` does not move | INTENDED | `switcher.SwitchTo` | `TestSwapDoesNotReportAppliedWhenRuntimeStillUsesOldAccount` | 3 | Added in #35. The regression test for the silent-no-op class. Verified to have teeth: bypassing the verifier fails this and two sibling tests. |
+| SWAP-002 | switcher | A restart-required outcome is representable, is **not** rolled back, and is not confused with success | INTENDED | `switcher.SwapNeedsRestart` | `TestSwapReportsNeedsRestartWithoutClaimingApplied` | 3 | Added in #35. Claude never produces it; the contract must express it before such a runtime arrives. |
+| SWAP-003 | switcher | The verification **mechanism** failing (locked keychain) is distinct from observing the wrong account — neither reports applied | INTENDED | `switcher.SwitchTo` | `TestSwapDistinguishesVerifierFailureFromWrongAccount` | 3 | Added in #35. Conflating them would turn a locked screen into a reported swap failure. |
+| SWAP-004 | switcher | The Claude verifier reaches `VerifyPersisted` on a healthy swap | INTENDED | `switcher.ClaudeVerifier` | `TestSwapAppliedThroughTheClaudeVerifier` | 3 | Added in #35. `VerifyAdopted` is unreachable for Claude — no runtime account probe exists. See #38. |
+| SWAP-005 | switcher | The verifier catches a live credential store that does not hold what was written | INTENDED | `switcher.ClaudeVerifier` | `TestClaudeVerifierCatchesDivergentCredentialStore` | 3 | Added in #35. The partial-write / failed-rollback hole. |
+| SWAP-006 | switcher | Verification uses **seat identity** (email + org + account uuid), not email | INTENDED | `switcher.ClaudeVerifier` | `TestClaudeVerifierUsesSeatIdentityNotEmail` | 3 | Added in #35. Two seats sharing an email in different organizations must not verify against each other. |
+| SWAP-007 | switcher | An unresolvable target fails before anything is written; `LiveStateChanged()` is false | INTENDED | `switcher.SwitchTo` | `TestSwapUnknownTargetFailsBeforeWriting` | 3 | Added in #35. |
+| SWAP-008 | switcher | A tokenless target never reaches the verifier | INTENDED | `switcher.SwitchTo` | `TestSwapTokenlessTargetNeverReachesTheVerifier` | 3 | Added in #35. Staging guards still run first, so rollback ordering is preserved. |
+| SWAP-009 | switcher | Concurrent switches stay serialised; verification runs inside the same locked transaction | INTENDED | `switcher.SwitchTo` | `TestConcurrentSwitchesRemainSerialised` | 3 | Added in #35. `ActiveSlot` and the live identity always agree afterwards. |
+| SWAP-010 | switcher | The result names both accounts even on failure | INTENDED | `switcher.SwapResult` | `TestSwapResultCarriesAccountsOnFailure` | 3 | Added in #35. |
+| SWAP-011 | switcher | The zero `SwapResult` is the safe one — never applied, never restart, never live-changed | INTENDED | `switcher.SwapResult` | `TestZeroSwapResultIsNotApplied` | 3 | Added in #35. A forgotten assignment cannot read as success. |
+| SWAP-012 | switcher | A fully-specified seat verifies with **no degradation reported**; a legacy slot without stored UUIDs reports that it fell back to email-only | INTENDED | `switcher.ClaudeVerifier` | `TestClaudeVerifierReportsNoDegradationForAFullSeat` | 3 | Added in #35 after review. `VerifyPersisted` must mean one thing; a silent degradation to email-only is the twin-seat hole the check exists to close. |
+| SWAP-013 | switcher | A verifier that forgets a case and returns the zero result is rolled back and refused | INTENDED | `switcher.SwitchTo` | `TestForgetfulVerifierIsRefusedNotCommitted` | 3 | Added in #35 after review. Go does not warn about a missing return case; the transaction must. |
+| SWAP-014 | switcher | A verifier claiming `Applied` with **no evidence level** is a contract violation and is refused | INTENDED | `switcher.SwitchTo` | `TestVerifierClaimingAppliedWithNoEvidenceIsRefused` | 3 | Added in #35 after review. A verifier chooses which evidence justifies applying, never that none does. |
+| SWAP-015 | switcher | A verifier that vouches while reporting its own mechanism failed is refused | INTENDED | `switcher.SwitchTo` | `TestVerifierVouchingDespiteMechanismFailureIsRefused` | 3 | Added in #35 after review. Logically incoherent, so not a provider decision. |
 | SWITCH-002 | switcher | A target whose stored login carries no account token is refused **before** any live write | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState` | 3 | Issue #42 guard; ordering is what makes rollback possible |
 | SWITCH-003 | switcher | A target with no backup is refused, naming the missing credentials | INTENDED | `switcher.SwitchTo` | `TestSwitchToRefusesTargetWithMissingBackup` | 3 | |
 | SWITCH-004 | switcher | An unresolvable target is `ErrAccountMissing` and changes nothing | INTENDED | `switcher.SwitchTo` | `TestSwitchToUnknownTargetIsAccountMissing` | 3 | |
@@ -138,10 +153,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 90 |
+| INTENDED | 106 |
 | LEGACY-CONTRACT | 1 |
-| UNRESOLVED | 4 |
-| **Total** | **95** |
+| UNRESOLVED | 3 |
+| **Total** | **110** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

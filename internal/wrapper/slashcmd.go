@@ -76,10 +76,31 @@ func SlashSwitch(target string, w io.Writer) error {
 	// In-place swap: rewrite the live credential blob. Claude picks it up
 	// on its next API request, so the same session continues on the new
 	// account with no restart.
-	from, to, err := switcher.SwitchTo(resolved)
+	res, err := switcher.SwitchTo(resolved)
 	if err != nil {
 		return fmt.Errorf("switch failed: %w", err)
 	}
+	if !res.Applied() {
+		// The credential writes landed but the target is not in effect, so
+		// the in-place promise cannot be kept. Hand it to the wrapper,
+		// which restarts and resumes on the target — the same route
+		// ForceSwitch takes.
+		//
+		// Crucially: no history entry and no manual-switch guard are
+		// written here. Recording a completed transition that did not
+		// happen is worse than recording nothing.
+		if err := signals.Write(wrapperPID, signals.SwitchRequested, signals.SwitchRequestedPayload{
+			Target:    resolved,
+			Timestamp: time.Now().UTC(),
+		}); err != nil {
+			return fmt.Errorf("switch to %s could not be confirmed (%s) and the wrapper could not be signalled: %w",
+				acct.Email, res.Detail, err)
+		}
+		fmt.Fprintf(w, "cux: the in-place switch to %s could not be confirmed (%s)\n", acct.Email, res.Detail)
+		fmt.Fprintf(w, "cux: restarting on %s and resuming this session instead.\n", acct.Email)
+		return nil
+	}
+	from, to := res.From, res.To
 
 	// Record the swap so `cux history` and `cux list` stay accurate.
 	cwd, _ := os.Getwd()

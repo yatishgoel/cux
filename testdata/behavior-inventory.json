@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 3,
   "counts": {
-    "INTENDED": 90,
+    "INTENDED": 106,
     "LEGACY-CONTRACT": 1,
-    "UNRESOLVED": 4
+    "UNRESOLVED": 3
   },
   "behaviors": [
     {
@@ -516,10 +516,146 @@
     {
       "id": "SWITCH-001",
       "area": "switcher",
-      "classification": "UNRESOLVED",
-      "test": "TestSwitchToWritesBothSurfacesAndReportsSuccessWithoutVerifying",
+      "classification": "INTENDED",
+      "test": "TestSwitchToVerifiesApplicationBeforeReportingSuccess",
       "source": "switcher.SwitchTo",
-      "future_phase": 3
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-001",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwapDoesNotReportAppliedWhenRuntimeStillUsesOldAccount",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-002",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwapReportsNeedsRestartWithoutClaimingApplied",
+      "source": "switcher.SwapNeedsRestart",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-003",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwapDistinguishesVerifierFailureFromWrongAccount",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-004",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwapAppliedThroughTheClaudeVerifier",
+      "source": "switcher.ClaudeVerifier",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-005",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestClaudeVerifierCatchesDivergentCredentialStore",
+      "source": "switcher.ClaudeVerifier",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-006",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestClaudeVerifierUsesSeatIdentityNotEmail",
+      "source": "switcher.ClaudeVerifier",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-007",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwapUnknownTargetFailsBeforeWriting",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-008",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwapTokenlessTargetNeverReachesTheVerifier",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-009",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestConcurrentSwitchesRemainSerialised",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-010",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestSwapResultCarriesAccountsOnFailure",
+      "source": "switcher.SwapResult",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-011",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestZeroSwapResultIsNotApplied",
+      "source": "switcher.SwapResult",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-012",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestClaudeVerifierReportsNoDegradationForAFullSeat",
+      "source": "switcher.ClaudeVerifier",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-013",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestForgetfulVerifierIsRefusedNotCommitted",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-014",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestVerifierClaimingAppliedWithNoEvidenceIsRefused",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
+    },
+    {
+      "id": "SWAP-015",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "TestVerifierVouchingDespiteMechanismFailureIsRefused",
+      "source": "switcher.SwitchTo",
+      "future_phase": 3,
+      "resolved_in": 3
     },
     {
       "id": "SWITCH-002",

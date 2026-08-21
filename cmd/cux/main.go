@@ -743,10 +743,11 @@ func cmdSwitch(args []string) {
 		fmt.Fprintln(os.Stderr, "usage: cux switch <slot|email|alias>")
 		os.Exit(2)
 	}
-	from, to, err := switcher.SwitchTo(args[0])
+	res, err := switcher.SwitchTo(args[0])
 	if err != nil {
 		fail(err)
 	}
+	from, to := res.From, res.To
 	fromLabel := from.Email
 	if from.Alias != "" {
 		fromLabel = from.Alias
@@ -755,6 +756,22 @@ func cmdSwitch(args []string) {
 	if to.Alias != "" {
 		toLabel = to.Alias
 	}
+
+	if res.NeedsRestart() {
+		// The change IS persisted and ActiveSlot has moved; it simply is
+		// not in effect until the agent restarts. Saying "not changed"
+		// here would tell the user to disbelieve a real state change.
+		fmt.Printf("Switched %s → %s.\n", fromLabel, toLabel)
+		fmt.Println("Restart Claude Code to apply it.")
+		return
+	}
+	if !res.Applied() {
+		// Never report a completed change cux cannot stand behind.
+		fmt.Fprintf(os.Stderr, "cux: the switch to %s could not be confirmed: %s\n", toLabel, res.Detail)
+		fmt.Fprintln(os.Stderr, "cux: your active account has NOT changed.")
+		os.Exit(1)
+	}
+
 	if fromLabel != "" {
 		fmt.Printf("Switched %s → %s.\n", fromLabel, toLabel)
 	} else {
@@ -763,6 +780,12 @@ func cmdSwitch(args []string) {
 	if os.Getenv("CUX_WRAPPED") == "" {
 		fmt.Println("Restart Claude Code to apply the change.")
 		fmt.Println("(For inline switching from inside Claude, run `cux setup` and use `/switch` next time.)")
+	} else {
+		// Inside a wrapped session this is an out-of-band swap: the
+		// running claude is not going to be told about it. The old code
+		// suppressed the caveat here, leaving a bare "Switched" that
+		// overclaimed for the running session.
+		fmt.Println("The running Claude session should pick this up on its next request.")
 	}
 }
 

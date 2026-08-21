@@ -225,7 +225,7 @@ func TestSwitchToKeepsAGoodBackupWhenTheLivePairIsMismatched(t *testing.T) {
 	// The mismatch: the identity file names b, the credential store holds
 	// a's token. Slot 2 is b, and its stored token must survive.
 	setLive(t, "b@example.com", "uuid-b", "token-a")
-	if _, _, err := SwitchTo("1"); err != nil {
+	if _, err := SwitchTo("1"); err != nil {
 		t.Fatalf("SwitchTo should still succeed: %v", err)
 	}
 
@@ -261,7 +261,7 @@ func TestSwitchToStillRefreshesAMatchingPair(t *testing.T) {
 
 	// b is live and its token has rotated since the add — a consistent pair.
 	setLive(t, "b@example.com", "uuid-b", "token-b2")
-	if _, _, err := SwitchTo("1"); err != nil {
+	if _, err := SwitchTo("1"); err != nil {
 		t.Fatalf("SwitchTo: %v", err)
 	}
 
