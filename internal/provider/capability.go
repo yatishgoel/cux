@@ -196,12 +196,31 @@ const (
 	// A distinct state rather than an optimistic Supported because the
 	// honest answer to "can this provider do X?" is sometimes "ask it".
 	//
-	// NOTE: nothing resolves this state yet. There is no prober, so
-	// every RuntimeProbed entry is currently indistinguishable from
-	// Unsupported in behavior. That is the safe direction and it is
-	// deliberate — a resolver with nothing to probe would be scaffolding
-	// — but it means this state records an intention, not a mechanism.
+	// NOTE: this was written before anything resolved it. A resolver
+	// exists now — see codex.Capabilities — so the state records a
+	// mechanism rather than only an intention. Providers with no prober
+	// still leave it unresolved, which stays the safe direction.
 	RuntimeProbed
+
+	// Unresolved: a probe was needed and did not produce an answer —
+	// because it failed, timed out, or could not be run at all.
+	//
+	// Distinct from Unsupported, which is the zero value and therefore
+	// also means "nobody classified this". Both answer false to Has, so
+	// the two are equivalent to a caller deciding whether to DO
+	// something — the distinction is for callers reporting what cux
+	// knows. "cux could not ask this binary" and "this binary does not
+	// have it" are different sentences, and printing the second when the
+	// first is true is a lie about the machine.
+	//
+	// A failed probe must never become Supported. That is the whole
+	// reason this state exists rather than falling back to an optimistic
+	// default.
+	//
+	// Not named Unknown: that is already the zero ID, and a provider
+	// package where Unknown means two things is one rename away from a
+	// caller comparing the wrong pair.
+	Unresolved
 )
 
 func (s Support) String() string {
@@ -212,6 +231,8 @@ func (s Support) String() string {
 		return "config-gated"
 	case RuntimeProbed:
 		return "runtime-probed"
+	case Unresolved:
+		return "unresolved"
 	default:
 		return "unsupported"
 	}
