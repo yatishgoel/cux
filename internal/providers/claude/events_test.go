@@ -20,13 +20,19 @@ func signalHome(t *testing.T) {
 	}
 }
 
-// CLAUDEEVENTS-001: the drain order is a priority, and it is fixed.
+// CLAUDEEVENTS-001: drain returns every pending signal exactly once, in
+// a fixed order that does not depend on arrival or on payload
+// timestamps.
 //
-// The signals are written in the OPPOSITE order to the one they must be
-// resolved in — which is the case that matters, because two hooks
-// milliseconds apart can land either way and the outcome must not depend
-// on it. Sorting by arrival or by payload timestamp would invert this.
-func TestDrainReturnsPriorityOrderNotArrivalOrder(t *testing.T) {
+// The fixed order is NOT what decides priority — two events in one tick
+// are resolved by the supervisor's branch order, and
+// internal/wrapper.TestDrainOrderDoesNotChangeTheDecision pins that.
+// What this pins is that the adapter is deterministic: the signals are
+// written in the opposite order, with timestamps that also disagree, and
+// what comes back does not move. Determinism is what makes the one thing
+// slice order does decide — which of two same-kind observations survives
+// the supervisor's collapse — a property rather than a race.
+func TestDrainOrderIsFixedAndIndependentOfArrival(t *testing.T) {
 	signalHome(t)
 	const pid = 4242
 

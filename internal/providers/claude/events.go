@@ -5,23 +5,18 @@ import (
 	"github.com/inulute/cux/internal/signals"
 )
 
-// drainOrder is the order the supervisor must see events in.
+// drainOrder is the order these signals are read in.
 //
-// It is a priority, not a chronology, and it is the order the poll loop
-// has always evaluated its branches in. Two signals written milliseconds
-// apart in the opposite order are resolved by this list:
+// It matches the order of the branches in the supervisor's step, which
+// is where priority actually lives — two events in one tick are resolved
+// by branch position, not by where they sit in this slice, and a source
+// returning them in any order produces identical decisions.
 //
-//   - a rate limit arriving with a turn failure wins, because a capacity
-//     cap needs a different account and a retry would go straight back
-//     into the wall;
-//   - a turn failure beats an explicit /switch, because the turn is
-//     already dead and the retry preserves the session the switch would
-//     restart;
-//   - a prompt arriving with a stop leaves the turn correctly closed,
-//     because the stop is read after the prompt that opened it.
-//
-// Sorting by arrival or by payload timestamp changes all three, quietly,
-// and only under the timing that produced them.
+// So this list is not policy. It is kept aligned with step's branches
+// because a reader comparing the two should not have to hold a
+// permutation in their head, and because the one thing slice order does
+// decide — which of two same-kind observations survives index's
+// first-wins collapse — should be the earlier one.
 var drainOrder = []signals.Name{
 	signals.SessionStarted,
 	signals.RateLimited,

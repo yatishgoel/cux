@@ -4,7 +4,7 @@
   "phase": 5,
   "counts": {
     "INTENDED": 246,
-    "UNRESOLVED": 5,
+    "UNRESOLVED": 6,
     "LEGACY-CONTRACT": 6
   },
   "behaviors": [
@@ -2052,8 +2052,8 @@
       "id": "EVENTSRC-002",
       "area": "wrapper",
       "classification": "INTENDED",
-      "test": "internal/providers/claude.TestDrainReturnsPriorityOrderNotArrivalOrder",
-      "source": "claude.Events",
+      "test": "internal/wrapper.TestDrainOrderDoesNotChangeTheDecision",
+      "source": "wrapper.step",
       "future_phase": 5
     },
     {
@@ -2102,6 +2102,14 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestANonClaudeProviderGetsNoEventSource",
       "source": "eventsFor",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-008",
+      "area": "wrapper",
+      "classification": "UNRESOLVED",
+      "test": "internal/wrapper.TestTheFirstOfTwoSameKindObservationsWins",
+      "source": "wrapper.index",
       "future_phase": 5
     },
     {

@@ -1,6 +1,7 @@
 package wrapper
 
 import (
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -256,3 +257,67 @@ func TestOnlyOneStopIsRequestedPerLaunch(t *testing.T) {
 }
 
 var _ = io.Discard
+
+// Priority is cux's, and a source cannot change it.
+//
+// The same observations delivered in every possible order produce the
+// same decision, because step's branch order is what resolves them. This
+// is the test that would have caught the claim the first version of the
+// seam's doc made — that the source decided priority — which was false
+// the moment index() collapsed the slice into a map, and which would
+// have had a second implementer writing an ordering table that does
+// nothing.
+func TestDrainOrderDoesNotChangeTheDecision(t *testing.T) {
+	build := func(t *testing.T) []provider.Observation {
+		return []provider.Observation{
+			ev(t, provider.CapacityExhausted, func(e *provider.Event) { e.Detail = "cap reached" }),
+			ev(t, provider.TurnFailed, func(e *provider.Event) { e.Detail = "api blew up" }),
+			ev(t, provider.SwitchRequested, func(e *provider.Event) { e.Target = "b@x.test" }),
+		}
+	}
+	// Every permutation of three, written out rather than generated so
+	// the cases are readable in a failure.
+	orders := [][]int{
+		{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0},
+	}
+	for _, order := range orders {
+		t.Run(fmt.Sprint(order), func(t *testing.T) {
+			all := build(t)
+			shuffled := make([]provider.Observation, 0, len(order))
+			for _, i := range order {
+				shuffled = append(shuffled, all[i])
+			}
+			st := runStep(t, swapCfg(), shuffled)
+			if st.swap == nil {
+				t.Fatal("nothing was decided")
+			}
+			// The rate limit wins whatever order they arrive in.
+			if st.swap.retryOnly || st.swap.reason != "cap reached" {
+				t.Errorf("order %v changed the decision: %+v", order, st.swap)
+			}
+			if st.swap.explicitTarget != "" {
+				t.Errorf("order %v let the switch target through: %q", order, st.swap.explicitTarget)
+			}
+		})
+	}
+}
+
+// And the one thing slice order DOES decide: which of two same-kind
+// observations survives the collapse.
+//
+// Unreachable through Claude, whose transport is one file per kind — a
+// second hook write overwrites the first. Pinned anyway, because it is
+// the rule a queued transport will meet on its first busy tick, and
+// because the loss is silent.
+func TestTheFirstOfTwoSameKindObservationsWins(t *testing.T) {
+	st := runStep(t, swapCfg(), []provider.Observation{
+		ev(t, provider.CapacityExhausted, func(e *provider.Event) { e.Detail = "first" }),
+		ev(t, provider.CapacityExhausted, func(e *provider.Event) { e.Detail = "second" }),
+	})
+	if st.swap == nil {
+		t.Fatal("nothing was decided")
+	}
+	if st.swap.reason != "first" {
+		t.Errorf("reason = %q, want the first observation's", st.swap.reason)
+	}
+}

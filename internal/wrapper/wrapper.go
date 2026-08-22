@@ -709,19 +709,30 @@ func step(
 	// laid out. The branches below still run in that same order, and
 	// still return early once a stop is requested.
 	//
-	// The one thing that must not be lost to that early return is what a
-	// stop PROVES: a turn happened. That is recorded here, before any
-	// decision, because it is presence and not payload — it cannot
-	// trigger anything, it can only make the session resumable, and
-	// dropping it because a rate limit was resolved first in the same
-	// tick would silently discard the user's conversation.
+	// What must not be lost to that early return is what the supervisor
+	// LEARNED, as opposed to what it decided. Two things qualify, and
+	// both are recorded here before any branch runs:
+	//
+	//   - that a turn happened, which is what makes the session
+	//     resumable;
+	//   - which session it was, which is what --resume needs.
+	//
+	// Neither can trigger anything; they are facts, not decisions. And
+	// both arrive on the stop, whose branch an earlier stop request
+	// skips — so leaving them there would discard the user's
+	// conversation on exactly the swap meant to preserve it.
+	//
+	// Order is drain order, so a stop still overwrites a session-started
+	// in the same tick, exactly as the two branches did in sequence.
 	events := index(src.Drain(wrapperPID))
-	if _, _, ok := events.took(provider.TurnCompleted); ok {
-		hadTurns.Store(true)
-	}
-
-	// 1. Capture session-started if we haven't yet.
-	if e, decoded, ok := events.took(provider.SessionStarted); ok {
+	for _, kind := range []provider.EventKind{provider.SessionStarted, provider.TurnCompleted} {
+		e, decoded, ok := events.saw(kind)
+		if !ok {
+			continue
+		}
+		if kind == provider.TurnCompleted {
+			hadTurns.Store(true)
+		}
 		if decoded && e.Session.ID != "" {
 			mu.Lock()
 			*sessionID = e.Session.ID
@@ -735,7 +746,7 @@ func step(
 	//    We consume the signal even when AutoSwitchOnRateLimit is
 	//    false, so a stale signal doesn't trigger a swap once the user
 	//    re-enables it.
-	if e, decoded, ok := events.took(provider.CapacityExhausted); ok {
+	if e, decoded, ok := events.saw(provider.CapacityExhausted); ok {
 		if cfg.AutoSwitchOnRateLimit {
 			hasSwap := false
 			mu.Lock()
@@ -762,7 +773,7 @@ func step(
 	//     a backoff. The turn is already dead (StopFailure fires only
 	//     after Claude Code exhausted its own retries), so like the
 	//     rate-limit case there may be no later Stop event to wait for.
-	if e, decoded, ok := events.took(provider.TurnFailed); ok {
+	if e, decoded, ok := events.saw(provider.TurnFailed); ok {
 		if cfg.RetryOnAPIError {
 			hasSwap := false
 			mu.Lock()
@@ -785,7 +796,7 @@ func step(
 	// 3. Manual /switch request from the slash command. Once the local
 	//    slash command has run, there is no need to wait for another
 	//    model turn before swapping.
-	if e, _, ok := events.took(provider.SwitchRequested); ok {
+	if e, _, ok := events.saw(provider.SwitchRequested); ok {
 		// A payload that will not parse still switches, with no target
 		// and no replayed prompt — the zero event is what the old
 		// `p, _ := Decode...` produced, and the request itself is the
@@ -816,7 +827,7 @@ func step(
 	// 3b. Prompt submitted: the user is at the keyboard. Resets the idle
 	//     clock, and marks a turn in flight when the prompt actually
 	//     reached the model.
-	if e, _, ok := events.took(provider.PromptSubmitted); ok {
+	if e, _, ok := events.saw(provider.PromptSubmitted); ok {
 		mu.Lock()
 		// Wall clock at consumption, not the payload's timestamp: this
 		// is "when cux last saw a human", and a clock skew on the
@@ -838,13 +849,10 @@ func step(
 	// (~150 ms) at turn-end, which is invisible against claude's own
 	// turn latency. If we deferred the refresh to a goroutine the
 	// threshold check would read stale data left from a prior Stop.
-	if e, decoded, ok := events.took(provider.TurnCompleted); ok {
-		// hadTurns was recorded at the top of the tick, from presence.
-		if decoded && e.Session.ID != "" {
-			mu.Lock()
-			*sessionID = e.Session.ID
-			mu.Unlock()
-		}
+	if _, _, ok := events.saw(provider.TurnCompleted); ok {
+		// hadTurns and the session id were recorded at the top of the
+		// tick — they are what this event taught the supervisor, and an
+		// earlier branch's early return must not cost them.
 		mu.Lock()
 		act.lastAt = time.Now()
 		act.turnInFlight = false
