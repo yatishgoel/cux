@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 308,
+    "INTENDED": 323,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2654,6 +2654,126 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestTheCapIsWiredToTheChildsPipes",
       "source": "codex.run",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-001",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestNoCodexWindowMayDecideAnything",
+      "source": "codex.windowFrom",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-002",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestEveryFieldSpellingInTheBinaryIsRead",
+      "source": "codex.pickFloat",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-003",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestLabelsComeFromTheDurationNotTheName",
+      "source": "codex.label",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-004",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestARejectedCredentialIsReportedAndNeverRefreshed",
+      "source": "codex.UsageSource.Poll",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-005",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestUnknownFieldsAndScalarSiblingsAreTolerated",
+      "source": "codex.windowFrom",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-006",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestNoUsageOutcomeSurfacesCredentialMaterial",
+      "source": "codex.bearer",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-007",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheEndpointOverrideIsResolvedWithoutCallingAnything",
+      "source": "codex.usageEndpoint",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-008",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestMoreThanTwoWindowsSurvive",
+      "source": "codex.windowNames",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-009",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestTheCodexUsageSourceSatisfiesTheMonitorSeam",
+      "source": "monitor.UsageSource",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-010",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestARedirectNeverCarriesTheBearerOnward",
+      "source": "codex.UsageSource.get",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-011",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnEndpointThatWouldExposeTheBearerIsRefused",
+      "source": "codex.usageEndpoint",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-012",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheEndpointOverrideIsResolvedWithoutCallingAnything",
+      "source": "codex.TestMain",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-013",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestOutOfRangeReadingsAreNotCarriedThrough",
+      "source": "codex.windowFrom",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-014",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestForbiddenIsNotReportedAsAnExpiredToken",
+      "source": "codex.ErrUsageForbidden",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-015",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAReadingIsRefusedWhenItIsNotTheAccountAskedAbout",
+      "source": "codex.ErrWrongAccount",
       "future_phase": 6
     }
   ]

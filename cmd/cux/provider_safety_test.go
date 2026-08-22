@@ -8,6 +8,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/monitor"
 	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providers/codex"
 	"github.com/yatishgoel/cux/internal/store"
 	"github.com/yatishgoel/cux/internal/switcher"
 )
@@ -296,5 +297,35 @@ func TestInstallRegistersOneSourcePerProvider(t *testing.T) {
 	// placeholder would make an account cux cannot serve look served.
 	if src := monitor.InstalledUsageSource(provider.Codex); src != nil {
 		t.Errorf("Codex was registered a source it does not have: %T", src)
+	}
+}
+
+// The Codex usage source satisfies the monitor's seam.
+//
+// Asserted HERE, in the one package permitted to import both an adapter
+// and an orchestrator. The natural home for a compile-time interface
+// check is beside the implementation — and putting it there made
+// internal/providers/codex import internal/monitor, an adapter depending
+// on its consumer, in a test file where it is easiest to miss. ARCH-003
+// fired on the first run. That rule exists precisely because the wrong
+// placement looks reasonable at the moment somebody writes it.
+//
+// A test function rather than a bare `var _`: the behavior inventory
+// cites tests by name, and a compile-time assertion is invisible to it.
+//
+// This deliberately does NOT wire Codex into the monitor. Phase 6 is
+// read-only and has no provider-selection surface; the assertion says
+// the shapes line up, and nothing more.
+func TestTheCodexUsageSourceSatisfiesTheMonitorSeam(t *testing.T) {
+	var src monitor.UsageSource = codex.NewUsageSource()
+	if src == nil {
+		t.Fatal("the Codex usage source is nil")
+	}
+
+	// Structural satisfaction is the point of the seam: codex names no
+	// monitor type, and monitor names no codex type. If either ever
+	// imports the other, ARCH-003 fails before this does.
+	if _, ok := src.(*codex.UsageSource); !ok {
+		t.Errorf("the value behind the seam is %T, not the Codex source", src)
 	}
 }
