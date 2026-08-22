@@ -178,14 +178,17 @@ func AddCurrent(preferredSlot int, alias string, skipAutoAlias, force bool) (add
 // and its credential store describing two different accounts.
 var ErrTokenIdentityMismatch = errors.New("switcher: stored credentials belong to a different account than Claude Code's identity file names")
 
-// slotSharingToken reports the managed slot, other than skipSlot, whose
-// stored credentials carry the same account token as blob. See
-// creds.SlotHoldingToken for why a shared token is the reliable tell; this
-// wrapper only adapts the state's slot map to it.
+// slotSharingToken reports the slot already holding this token, if any.
 //
 // skipSlot is the slot the caller is about to write, excluded because
 // re-running `cux add` for an account already managed is the normal way to
 // refresh its token and would otherwise match itself.
+//
+// The swap path has its own copy in providers/claude: the shared part is
+// creds.SlotHoldingToken, which both call, and what is repeated is five
+// lines turning a State into the slot list it takes. `cux add`'s
+// credential half has not moved behind the seam — that is not this
+// slice's — so for now the two sit either side of it.
 func slotSharingToken(state *store.State, skipSlot int, blob string) (int, string) {
 	// Slot order, not map order, so the reported collision is deterministic
 	// when more than one slot has been corrupted.
@@ -265,83 +268,34 @@ func switchToWith(identifier string, selectVerifier verifierSelector) (SwapResul
 		return SwapResult{Outcome: SwapFailed, To: target}, err
 	}
 
-	// Stage: read target backups before touching anything live.
-	targetCreds, err := creds.ReadBackup(target.Slot, target.Email)
+	// The credential half is the provider's. Everything from staging the
+	// target through writing both live surfaces happens behind the
+	// Swapper seam; what stays here is the lock, the state, the verifier
+	// selection above, and every decision below about what the write
+	// MEANS.
+	sw, err := installedSwapper()
 	if err != nil {
-		return SwapResult{Outcome: SwapFailed}, fmt.Errorf("target credentials missing: %w", err)
+		return SwapResult{Outcome: SwapFailed, To: target}, err
 	}
-	// A slot captured while cux was reading the wrong keychain item holds a
-	// blob with no account token (issue #42). Writing it live would sign the
-	// user out, and creds.WriteLive now refuses to — but refusing at the
-	// bottom of the stack only produces a confusing message, so say what is
-	// wrong with the slot and how to repair it while we still know which one
-	// it is.
-	if _, tokErr := creds.ExtractAccessToken(targetCreds); tokErr != nil {
-		return SwapResult{Outcome: SwapFailed}, fmt.Errorf(
-			"slot %d (%s) has no usable stored login: its saved credentials carry no account token, "+
-				"so switching to it would sign you out — run `claude login` as %s, then `cux add` to recapture the slot",
-			target.Slot, target.Email, target.Email)
-	}
-	targetOAuth, err := store.ReadOAuthBlockBackup(target.Slot, target.Email)
+	current, wroteCreds, touched, undo, err := sw.Attempt(state, target)
 	if err != nil {
-		return SwapResult{Outcome: SwapFailed}, fmt.Errorf("target oauthAccount missing: %w", err)
-	}
-
-	// Refresh-backup of current live state. We always do this — the
-	// access token may have rotated since the last add, and we don't
-	// want to overwrite a fresher copy with a stale one.
-	currentLive, liveErr := creds.ReadLive()
-	currentRaw, currentParsed, cfgErr := claudecfg.ReadOAuthBlock()
-	var current store.Account
-	if liveErr == nil && cfgErr == nil {
-		if slot := state.FindByIdentity(currentParsed.EmailAddress, currentParsed.OrganizationUUID); slot != 0 {
-			current = state.Accounts[slot]
-			// This refresh trusts the same identity/token pairing AddCurrent
-			// now verifies, and a mismatched pair here would overwrite a
-			// good backup with another account's token (slotSharingToken).
-			// Skipping the refresh only forgoes a token rotation; clobbering
-			// the slot would corrupt it, so prefer the stale copy and let
-			// the switch proceed.
-			if bad, _ := slotSharingToken(state, slot, currentLive); bad == 0 {
-				if err := creds.WriteBackup(slot, current.Email, currentLive); err != nil {
-					return SwapResult{Outcome: SwapFailed}, fmt.Errorf("backing up current creds: %w", err)
-				}
-				if err := store.WriteOAuthBlockBackup(slot, current.Email, currentRaw); err != nil {
-					return SwapResult{Outcome: SwapFailed}, fmt.Errorf("backing up current oauth: %w", err)
-				}
-			}
+		// A failure that never reached the live surfaces names no
+		// accounts; one that did names both. That is how a caller tells
+		// "nothing was disturbed" from "we were mid-write", and it is
+		// what a user reading a failed switch sees.
+		res := SwapResult{Outcome: SwapFailed}
+		if touched {
+			res.From, res.To = current, target
 		}
-		// If the live account isn't managed, we silently proceed — we
-		// just won't have a backup for it. Better than failing to switch.
+		return res, err
 	}
-
-	// Snapshot live state so we can restore on failure mid-write.
-	rollbackCreds := currentLive
-	rollbackOAuth := currentRaw
-
-	if err := creds.WriteLive(targetCreds); err != nil {
-		return SwapResult{Outcome: SwapFailed, From: current, To: target},
-			fmt.Errorf("writing live credentials: %w", err)
-	}
-	if err := claudecfg.WriteOAuthBlock(targetOAuth); err != nil {
-		// Best-effort rollback of the credential write.
-		if rollbackCreds != "" {
-			_ = creds.WriteLive(rollbackCreds)
-		}
-		if len(rollbackOAuth) > 0 {
-			_ = claudecfg.WriteOAuthBlock(rollbackOAuth)
-		}
-		return SwapResult{Outcome: SwapFailed, From: current, To: target},
-			fmt.Errorf("writing oauthAccount: %w", err)
-	}
-
 	// Written. Whether that means APPLIED is the provider's call, not the
 	// transaction's — see ApplicationVerifier. This is the line that makes
 	// a silent no-op impossible for a runtime that caches auth.
 	//
 	// The verifier was chosen before any of this ran, by provider — see
 	// VerifierFor, which fails closed rather than defaulting.
-	result, verifyErr := verifier.VerifyApplied(target, targetCreds)
+	result, verifyErr := verifier.VerifyApplied(target, wroteCreds)
 
 	// Stamp before publishing the account on the result, so a caller does
 	// not see a LastUsed the state file disagrees with.
@@ -385,8 +339,7 @@ func switchToWith(identifier string, selectVerifier verifierSelector) (SwapResul
 		// it silently would leave the identity file naming one account
 		// while the credential store holds another — manufacturing the
 		// very divergence check 3 exists to detect.
-		credsRestored := rollbackCreds != "" && creds.WriteLive(rollbackCreds) == nil
-		oauthRestored := len(rollbackOAuth) > 0 && claudecfg.WriteOAuthBlock(rollbackOAuth) == nil
+		credsRestored, oauthRestored := undo()
 
 		if !credsRestored || !oauthRestored {
 			result.Detail += "; live state could not be fully restored and may be inconsistent" +

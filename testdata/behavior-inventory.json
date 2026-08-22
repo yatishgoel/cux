@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 246,
+    "INTENDED": 252,
     "UNRESOLVED": 6,
-    "LEGACY-CONTRACT": 6
+    "LEGACY-CONTRACT": 7
   },
   "behaviors": [
     {
@@ -2110,6 +2110,62 @@
       "classification": "UNRESOLVED",
       "test": "internal/wrapper.TestTheFirstOfTwoSameKindObservationsWins",
       "source": "wrapper.index",
+      "future_phase": 5
+    },
+    {
+      "id": "SWAPSEAM-001",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "internal/switcher.TestSwitchWithNoSwapperInstalledWritesNothing",
+      "source": "switcher.Swapper",
+      "future_phase": 5
+    },
+    {
+      "id": "SWAPSEAM-002",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "internal/switcher.TestSwitchWithNoSwapperInstalledWritesNothing",
+      "source": "switcher.installedSwapper",
+      "future_phase": 5
+    },
+    {
+      "id": "SWAPSEAM-003",
+      "area": "switcher",
+      "classification": "LEGACY-CONTRACT",
+      "test": "internal/switcher.TestAFailureBeforeTheLiveWriteNamesNoAccounts",
+      "source": "switcher.switchToWith",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDESWAP-001",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/switcher.TestSwapAppliedThroughTheClaudeVerifier",
+      "source": "claude.Swapper.Attempt",
+      "future_phase": 5
+    },
+    {
+      "id": "CLAUDESWAP-002",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/switcher.TestVerifierClaimingAppliedWithNoEvidenceIsRefused",
+      "source": "claude.Swapper.Attempt",
+      "future_phase": 5
+    },
+    {
+      "id": "SAFETY-005",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestANonClaudeProviderGetsNoSwapper",
+      "source": "swapperFor",
+      "future_phase": 5
+    },
+    {
+      "id": "SAFETY-006",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestInstallProviderServicesInstallsEverySeam",
+      "source": "installProviderServices",
       "future_phase": 5
     },
     {

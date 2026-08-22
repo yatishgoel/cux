@@ -8,6 +8,7 @@ import (
 
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/provider"
+	"github.com/inulute/cux/internal/switcher"
 )
 
 // SAFETY-001: a provider that is not Claude cannot launch Claude, even
@@ -169,5 +170,62 @@ func TestANonClaudeProviderGetsNoEventSource(t *testing.T) {
 	}
 	if es, err := eventsFor(pctx); err != nil || es == nil {
 		t.Fatalf("claude did not get an event source: %v", err)
+	}
+}
+
+// SAFETY-005: a non-Claude provider gets no credential swapper.
+//
+// This is the one where a default arm writes to a user's disk. Claude's
+// mechanics against another provider's login would overwrite credential
+// surfaces that are not its own and back up the outgoing account through
+// paths that do not describe it — and unlike a wrong verifier, which is
+// caught by evidence, a wrong write has already happened by the time
+// anything looks.
+func TestANonClaudeProviderGetsNoSwapper(t *testing.T) {
+	for _, id := range []provider.ID{provider.Codex, "gemini", "", "Claude"} {
+		sw, err := swapperFor(provider.Context{Provider: id})
+		if err == nil {
+			t.Errorf("provider %q obtained a credential swapper", id)
+		}
+		if sw != nil {
+			t.Errorf("provider %q was refused but still got a swapper", id)
+		}
+	}
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw, err := swapperFor(pctx); err != nil || sw == nil {
+		t.Fatalf("claude did not get a swapper: %v", err)
+	}
+}
+
+// Every provider service is installed together, or the ones that were
+// not refuse individually. A partial install is how a swap reaches the
+// credential surfaces with no verifier, or a poll reaches the network
+// with no source.
+func TestInstallProviderServicesInstallsEverySeam(t *testing.T) {
+	monitor.SetUsageSource(nil)
+	switcher.SetSwapper(nil)
+	t.Cleanup(func() {
+		monitor.SetUsageSource(nil)
+		switcher.SetSwapper(nil)
+	})
+
+	installProviderServices()
+
+	if err := monitor.RefreshActive("nobody@example.test"); err != nil &&
+		strings.Contains(err.Error(), "no usage source") {
+		t.Errorf("usage source not installed: %v", err)
+	}
+	// SwitchTo on an empty store fails for want of accounts, not for
+	// want of a swapper.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if _, err := switcher.SwitchTo("nobody@example.test"); err != nil &&
+		strings.Contains(err.Error(), "no credential swapper") {
+		t.Errorf("swapper not installed: %v", err)
 	}
 }
