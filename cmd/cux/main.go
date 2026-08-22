@@ -864,7 +864,15 @@ func cmdInstallHooks(args []string) {
 }
 
 func cmdUninstallHooks(args []string) {
-	removed, err := hookinstall.Uninstall()
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		fail(err)
+	}
+	integ, err := integrationFor(pctx)
+	if err != nil {
+		fail(err)
+	}
+	removed, err := integ.Uninstall()
 	if err != nil {
 		fail(err)
 	}
@@ -1620,20 +1628,22 @@ func warnIfSetupMissing() {
 	fmt.Fprintln(os.Stderr, "     Run `cux setup` once to install /switch, /cux:* and Claude Code hooks.")
 }
 
+// setupInstalled asks the provider's integration whether it is present.
+//
+// An unresolvable provider answers "installed", not "missing". The nag
+// exists to tell a user about a step they can take; telling them to run
+// `cux setup` when cux cannot even name their provider would send them
+// at the wrong problem, on every session, forever.
 func setupInstalled() (bool, error) {
-	hooksInstalled, err := hookinstall.Installed()
-	if err != nil || !hooksInstalled {
-		return hooksInstalled, err
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		return true, nil
 	}
-	for _, p := range setupSlashCommandPaths() {
-		if _, err := os.Stat(p); err != nil {
-			if os.IsNotExist(err) {
-				return false, nil
-			}
-			return false, err
-		}
+	integ, err := integrationFor(pctx)
+	if err != nil {
+		return true, nil
 	}
-	return true, nil
+	return integ.Installed()
 }
 
 func startUpdateCheck() <-chan updater.Result {
@@ -1684,25 +1694,31 @@ func printUpdateResult(done <-chan updater.Result) {
 // pieces are needed for the inline-switch flow to work.
 func cmdSetup(args []string) {
 	branding.Print(os.Stdout)
-	if err := installSlashCommand(); err != nil {
-		fail(err)
-	}
-	fmt.Println("✓ Installed /switch and /cux:* slash commands under ~/.claude/commands")
 
-	if resolved, err := hookinstall.VerifyOnPATH(); err != nil {
-		fmt.Fprintln(os.Stderr, "  warning:", err)
-		fmt.Fprintln(os.Stderr, "          hooks will be inert until `cux` is on PATH.")
-	} else {
-		fmt.Println("✓ cux is on PATH:", resolved)
-	}
-	changed, err := hookinstall.Install()
+	pctx, err := provider.NewContext(provider.Claude)
 	if err != nil {
 		fail(err)
 	}
-	if len(changed) == 0 {
-		fmt.Println("✓ Hooks already installed in ~/.claude/settings.json")
-	} else {
-		fmt.Printf("✓ Installed hooks: %s\n", strings.Join(changed, ", "))
+	integ, err := integrationFor(pctx)
+	if err != nil {
+		fail(err)
+	}
+	// The integration reports what it did, in order, and setup prints
+	// it. A provider that installs nothing prints nothing here, rather
+	// than a claim with no data behind it.
+	done, warnings, err := integ.Install()
+	for _, line := range done {
+		fmt.Println("✓ " + line)
+	}
+	for i, warn := range warnings {
+		if i == 0 {
+			fmt.Fprintln(os.Stderr, "  warning:", warn)
+			continue
+		}
+		fmt.Fprintln(os.Stderr, "         ", warn)
+	}
+	if err != nil {
+		fail(err)
 	}
 	if err := enableUpdateChecks(); err != nil {
 		fail(err)
