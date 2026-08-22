@@ -113,6 +113,19 @@ func (u AccountUsage) Snapshot(account provider.AccountRef) provider.UsageSnapsh
 			Duration:    spec.duration,
 		})
 	}
+	// Windows this struct has no field for, in the order they were
+	// stored. Emitted after the named four so a Claude reading — which
+	// never has any — produces exactly the snapshot it always did.
+	for _, w := range u.Other {
+		s.Windows = append(s.Windows, provider.UsageWindow{
+			ID:          w.ID,
+			Label:       w.Label,
+			Role:        provider.WindowRole(w.Role),
+			Utilization: w.Utilization,
+			ResetsAt:    w.ResetsAt,
+			Duration:    w.Duration,
+		})
+	}
 	return s
 }
 
@@ -124,9 +137,12 @@ func (u AccountUsage) Snapshot(account provider.AccountRef) provider.UsageSnapsh
 // it "the conversion loses nothing" would be an assertion rather than a
 // property.
 //
-// A window the neutral snapshot carries but Claude has no field for is
-// dropped, which mirrors the decoder: the endpoint has added windows over
-// time and cux tolerates ones it does not model.
+// A window Claude has no field for is preserved in Other rather than
+// dropped. It used to be dropped, which mirrored the decoder — the
+// endpoint has added windows over time and cux tolerates ones it does
+// not model — but "tolerate" and "discard" are different, and for a
+// provider whose windows are ALL unmodelled the difference is a fully
+// exhausted account reporting capacity.
 func FromSnapshot(s provider.UsageSnapshot) AccountUsage {
 	byID := map[string]*windowSpecEntry{}
 	for i := range windowSpecs {
@@ -137,6 +153,20 @@ func FromSnapshot(s provider.UsageSnapshot) AccountUsage {
 	for _, w := range s.Windows {
 		spec, known := byID[w.ID]
 		if !known {
+			// Not one of Claude's four. Kept rather than dropped: a
+			// provider whose windows are none of these used to convert
+			// to an AccountUsage with every field nil, and nil means
+			// "no information", which every consumer reads as room.
+			// With a stamped PolledAt that reading looked fresh, so a
+			// fully exhausted account reported capacity.
+			u.Other = append(u.Other, NamedWindow{
+				ID:          w.ID,
+				Label:       w.Label,
+				Role:        int(w.Role),
+				Utilization: w.Utilization,
+				ResetsAt:    w.ResetsAt,
+				Duration:    w.Duration,
+			})
 			continue
 		}
 		// The role must match, not just the id. Writing a window marked

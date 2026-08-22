@@ -3,9 +3,9 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 271,
+    "INTENDED": 274,
     "UNRESOLVED": 6,
-    "LEGACY-CONTRACT": 7
+    "LEGACY-CONTRACT": 8
   },
   "behaviors": [
     {
@@ -2028,7 +2028,7 @@
       "id": "USAGESRC-004",
       "area": "monitor",
       "classification": "INTENDED",
-      "test": "internal/monitor.TestPollRefusesAReadingWhoseWindowsAreAllUnmodelled",
+      "test": "internal/monitor.TestPollRefusesAReadingThatLosesAWindow",
       "source": "monitor.poll",
       "future_phase": 5
     },
@@ -2318,6 +2318,38 @@
       "classification": "INTENDED",
       "test": "internal/monitor.TestATypedNilSourceUnregistersRatherThanBeingStored",
       "source": "monitor.SetUsageSource",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGECACHE-001",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestAReadingWhoseWindowsAreAllUnmodelledIsPreserved",
+      "source": "usage.FromSnapshot",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGECACHE-002",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "internal/usage.TestCacheKeysAreProviderNamespacedExceptClaude",
+      "source": "usage.CacheKeyFor",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGECACHE-003",
+      "area": "usage",
+      "classification": "LEGACY-CONTRACT",
+      "test": "internal/usage.TestAnExistingClaudeCacheStillReadsAndWritesIdentically",
+      "source": "usage.Cache",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGECACHE-004",
+      "area": "usage",
+      "classification": "INTENDED",
+      "test": "internal/usage.TestUnmodelledWindowsDoNotDriveThresholds",
+      "source": "usage.IsOverThreshold",
       "future_phase": 6
     },
     {

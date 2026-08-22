@@ -334,33 +334,65 @@ type stubSource struct {
 
 func (s stubSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) { return s.snap, s.err }
 
-// A reading whose windows cux does not model is a failure, not an empty
-// reading.
+// USAGECACHE-001: a reading whose windows cux has no field for is
+// preserved, not refused.
 //
-// FromSnapshot drops an unknown window id silently — that is how Claude
-// tolerates Anthropic adding windows. But a provider whose windows are
-// none of Claude's four converts to an AccountUsage with every window
-// nil, and nil means "no information", which every consumer reads as
-// room. With a stamped PolledAt it would look fresh, so a fully
-// exhausted account would report capacity with no error and no log line.
-func TestPollRefusesAReadingWhoseWindowsAreAllUnmodelled(t *testing.T) {
+// This test asserted the opposite through Phase 5, and correctly: such a
+// reading converted to an AccountUsage with every field nil, nil means
+// "no information", and every consumer reads that as room — so a fully
+// exhausted account reported capacity with a fresh timestamp and no
+// error. Refusing was the only safe answer available.
+//
+// #82 removed the premise. Unmodelled windows are kept, so the reading
+// is real and the guard that remains is about LOSS.
+func TestAReadingWhoseWindowsAreAllUnmodelledIsPreserved(t *testing.T) {
 	src := stubSource{snap: provider.UsageSnapshot{
 		PolledAt: time.Now().UTC(),
 		Windows: []provider.UsageWindow{
-			{ID: "weekly", Role: provider.WindowDecisive, Utilization: 99},
-			{ID: "monthly", Role: provider.WindowDecisive, Utilization: 99},
+			{ID: "primary", Label: "primary", Role: provider.WindowIgnored, Utilization: 99},
+			{ID: "secondary", Label: "secondary", Role: provider.WindowIgnored, Utilization: 40},
+		},
+	}}
+
+	got, err := poll(src, provider.UsageRequest{Token: "tok"})
+	if err != nil {
+		t.Fatalf("a reading cux has no fields for was refused: %v", err)
+	}
+	if got.WindowCount() != 2 {
+		t.Fatalf("kept %d of 2 windows", got.WindowCount())
+	}
+	if !got.HasAnyWindow() {
+		t.Error("a reading with two windows reports having none, which reads as room")
+	}
+	// And none of them was laundered into a field that drives Claude's
+	// threshold logic.
+	if got.FiveHour != nil || got.SevenDay != nil || got.SevenDaySonnet != nil || got.SevenDayOpus != nil {
+		t.Error("an unmodelled window was written into one of Claude's named fields")
+	}
+}
+
+// What the guard checks now: conversion that loses a window.
+func TestPollRefusesAReadingThatLosesAWindow(t *testing.T) {
+	// A window whose role disagrees with the spec for its id is dropped
+	// by FromSnapshot — deliberately, since writing it into the field
+	// would launder a deprioritising window into a decisive one. That
+	// drop is a loss, and a loss is what this refuses.
+	src := stubSource{snap: provider.UsageSnapshot{
+		PolledAt: time.Now().UTC(),
+		Windows: []provider.UsageWindow{
+			{ID: usage.WindowFiveHour, Role: provider.WindowDeprioritising, Utilization: 99},
 		},
 	}}
 
 	got, err := poll(src, provider.UsageRequest{Token: "tok"})
 	if err == nil {
-		t.Fatal("a reading cux models none of converted to an empty one and was accepted")
+		t.Fatal("a reading that lost a window was accepted")
 	}
-	if !strings.Contains(err.Error(), "models none of them") {
-		t.Errorf("err = %q, want it to say the windows were not modelled", err)
+	if !strings.Contains(err.Error(), "survived conversion") {
+		t.Errorf("err = %q, want it to say what was lost", err)
 	}
-	if got != (usage.AccountUsage{}) {
-		t.Errorf("got %+v, want nothing rather than a fresh-looking empty reading", got)
+	if !got.Equal(usage.AccountUsage{}) {
+		t.Errorf("got %+v, want nothing rather than a partial reading", got)
 	}
 }
 
