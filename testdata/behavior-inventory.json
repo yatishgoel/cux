@@ -986,7 +986,7 @@
       "area": "setup",
       "classification": "INTENDED",
       "test": "internal/providers/claude.TestVerifiedSlashCommandsMatchInstalledOnes",
-      "source": "main.slashCommands",
+      "source": "claude.slashCommands",
       "future_phase": 4,
       "resolved_in": 4
     },
@@ -995,7 +995,7 @@
       "area": "setup",
       "classification": "INTENDED",
       "test": "internal/providers/claude.TestSupportSlashCommandIsBothInstalledAndVerified",
-      "source": "main.setupSlashCommandPaths",
+      "source": "claude.slashCommandPaths",
       "future_phase": 4,
       "resolved_in": 4
     },
@@ -1012,7 +1012,7 @@
       "area": "setup",
       "classification": "INTENDED",
       "test": "internal/providers/claude.TestSlashCommandsAreWellFormed",
-      "source": "main.slashCommands",
+      "source": "claude.slashCommands",
       "future_phase": 4
     },
     {
@@ -2180,7 +2180,7 @@
       "id": "INSTALL-001",
       "area": "cmd",
       "classification": "INTENDED",
-      "test": "cmd/cux.TestAProviderWithNothingToInstallReportsItselfComplete",
+      "test": "cmd/cux.TestAProviderWithNothingToInstallIsNotToldItsSetupIsIncomplete",
       "source": "integrationFor",
       "future_phase": 5
     },
@@ -2188,15 +2188,15 @@
       "id": "INSTALL-002",
       "area": "cmd",
       "classification": "INTENDED",
-      "test": "cmd/cux.TestClaudeReportsWhatItInstalled",
-      "source": "cmdSetup",
+      "test": "cmd/cux.TestSetupPrintsTheIntegrationsReportVerbatim",
+      "source": "printLines",
       "future_phase": 5
     },
     {
       "id": "INSTALL-003",
-      "area": "cmd",
+      "area": "providers/claude",
       "classification": "INTENDED",
-      "test": "internal/providers/claude.TestSlashCommandsAreWellFormed",
+      "test": "cmd/cux.TestClaudeReportsWhatItInstalled",
       "source": "claude.Integration.Install",
       "future_phase": 5
     },
@@ -2212,7 +2212,7 @@
       "id": "AUDIT-001",
       "area": "inventory",
       "classification": "INTENDED",
-      "test": "internal/inventory.TestAdapterPackagesNeverImportOrchestrators",
+      "test": "internal/inventory.TestNoProviderDispatchFallsBackToClaude",
       "source": "docs/adr/phase5-orchestration-audit.md",
       "future_phase": 5
     },

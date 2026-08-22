@@ -48,7 +48,7 @@ func TestSetupInstalledFailsWhenACommandIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	integ := claude.NewIntegration()
-	if _, _, err := integ.Install(); err != nil {
+	if _, err := integ.Install(); err != nil {
 		t.Fatal(err)
 	}
 

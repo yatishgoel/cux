@@ -117,6 +117,19 @@ func slashCommandPaths() []string {
 	return out
 }
 
+// Line is one thing an install did or warned about, in the order it
+// happened.
+type Line struct {
+	Text    string
+	Warning bool
+}
+
+// Done reports something that succeeded.
+func Done(text string) Line { return Line{Text: text} }
+
+// Warn reports something that did not, without failing the install.
+func Warn(text string) Line { return Line{Text: text, Warning: true} }
+
 // Integration installs what Claude Code needs to work with cux: the
 // /switch and /cux:* slash commands under ~/.claude/commands, and cux's
 // hooks in ~/.claude/settings.json.
@@ -125,18 +138,26 @@ type Integration struct{}
 // NewIntegration returns Claude's editor-side integration.
 func NewIntegration() *Integration { return &Integration{} }
 
-// Install writes the slash commands and the hooks, returning one line
-// per thing it did in the order it did them.
+// Install writes the slash commands and the hooks, returning the lines
+// `cux setup` prints, in order.
 //
-// The lines are the phrasing `cux setup` prints. They come from here
-// rather than from the command because a provider that installs nothing
-// must print nothing, and a command that phrases its own output cannot
-// tell the difference between "nothing to do" and "done, quietly".
-func (i *Integration) Install() (done []string, warnings []string, err error) {
+// One ordered stream rather than a done-list and a warning-list. Two
+// slices force the caller to print all of one before any of the other,
+// and on a terminal both land on the same tty — so a PATH warning that
+// belongs between the slash-command line and the hook line would appear
+// after both, inverting "here is the problem, here is what happened
+// anyway". That was a real regression in the first version of this seam.
+//
+// The lines come from here rather than from the command because a
+// provider that installs nothing must print nothing, and a command that
+// phrases its own output cannot tell "nothing to do" from "done,
+// quietly".
+func (i *Integration) Install() ([]Line, error) {
+	var out []Line
 	if err := installSlashCommands(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	done = append(done, "Installed /switch and /cux:* slash commands under ~/.claude/commands")
+	out = append(out, Done("Installed /switch and /cux:* slash commands under ~/.claude/commands"))
 
 	// The PATH check warns and continues. Hooks are entries in Claude's
 	// settings naming `cux`, so an install with cux off PATH is inert
@@ -144,21 +165,50 @@ func (i *Integration) Install() (done []string, warnings []string, err error) {
 	// with neither hooks nor commands over something they can fix
 	// afterwards.
 	if resolved, perr := hookinstall.VerifyOnPATH(); perr != nil {
-		warnings = append(warnings, perr.Error(), "hooks will be inert until `cux` is on PATH.")
+		out = append(out, Warn(perr.Error()), Warn("hooks will be inert until `cux` is on PATH."))
 	} else {
-		done = append(done, "cux is on PATH: "+resolved)
+		out = append(out, Done("cux is on PATH: "+resolved))
 	}
 
 	changed, err := hookinstall.Install()
 	if err != nil {
-		return done, warnings, err
+		return out, err
 	}
 	if len(changed) == 0 {
-		done = append(done, "Hooks already installed in ~/.claude/settings.json")
+		out = append(out, Done("Hooks already installed in ~/.claude/settings.json"))
 	} else {
-		done = append(done, "Installed hooks: "+strings.Join(changed, ", "))
+		out = append(out, Done("Installed hooks: "+strings.Join(changed, ", ")))
 	}
-	return done, warnings, nil
+	return out, nil
+}
+
+// InstallRuntimeOnly writes only what the agent runtime itself reads —
+// for Claude, the hook entries — and not the slash commands.
+//
+// It exists because `cux install-hooks` is a separate command from `cux
+// setup` with its own wording, and it was the one caller the first
+// version of this seam skipped: it kept calling hookinstall directly,
+// with the same VerifyOnPATH-then-Install logic written a second time in
+// four different strings and a warning indent one space narrower. Two
+// spellings of one operation is how they drift.
+func (i *Integration) InstallRuntimeOnly() ([]Line, error) {
+	var out []Line
+	if resolved, perr := hookinstall.VerifyOnPATH(); perr != nil {
+		out = append(out, Warn(perr.Error()),
+			Warn("hooks installed in settings.json will only work once `cux` is on PATH."))
+	} else {
+		out = append(out, Done("cux on PATH: "+resolved))
+	}
+	changed, err := hookinstall.Install()
+	if err != nil {
+		return out, err
+	}
+	if len(changed) == 0 {
+		out = append(out, Done("All cux hooks already installed in ~/.claude/settings.json."))
+	} else {
+		out = append(out, Done("Installed/updated hooks in ~/.claude/settings.json: "+strings.Join(changed, ", ")))
+	}
+	return out, nil
 }
 
 // Uninstall removes cux's hook entries. The slash commands are left

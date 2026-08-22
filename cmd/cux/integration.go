@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/providers/claude"
@@ -29,9 +30,19 @@ import (
 // a provider with nothing to install is expressed by nothing() — which
 // reports itself complete, because nothing is missing.
 type Integration interface {
-	// Install writes what this provider needs, returning one line per
-	// thing done and any warnings that must not fail setup.
-	Install() (done []string, warnings []string, err error)
+	// Install writes what this provider needs, returning what it did and
+	// warned about as ONE ordered stream.
+	//
+	// One stream, not a done-list and a warning-list. Two slices force
+	// the caller to print all of one before any of the other, and on a
+	// terminal both land on the same tty — so a warning that belongs
+	// between two successes appears after both, inverting "here is the
+	// problem, here is what happened anyway".
+	Install() ([]claude.Line, error)
+
+	// InstallRuntimeOnly writes only what the agent runtime itself
+	// reads, for `cux install-hooks`.
+	InstallRuntimeOnly() ([]claude.Line, error)
 
 	// Uninstall removes what Install wrote, returning what it removed.
 	Uninstall() ([]string, error)
@@ -39,6 +50,26 @@ type Integration interface {
 	// Installed reports whether everything this integration writes is
 	// present.
 	Installed() (bool, error)
+}
+
+// printLines writes an install's report: successes to stdout with a
+// tick, warnings to stderr with the indent they have always had, in the
+// order the integration reported them.
+func printLines(lines []claude.Line) {
+	warned := false
+	for _, l := range lines {
+		if !l.Warning {
+			fmt.Println("✓ " + l.Text)
+			warned = false
+			continue
+		}
+		if !warned {
+			fmt.Fprintln(os.Stderr, "  warning:", l.Text)
+			warned = true
+			continue
+		}
+		fmt.Fprintln(os.Stderr, "         ", l.Text)
+	}
 }
 
 // integrationFor picks the integration for a provider.
@@ -71,6 +102,7 @@ func integrationFor(pctx provider.Context) (Integration, error) {
 // forever about a setup step that does not exist.
 type nothing struct{}
 
-func (nothing) Install() ([]string, []string, error) { return nil, nil, nil }
-func (nothing) Uninstall() ([]string, error)         { return nil, nil }
-func (nothing) Installed() (bool, error)             { return true, nil }
+func (nothing) Install() ([]claude.Line, error)            { return nil, nil }
+func (nothing) InstallRuntimeOnly() ([]claude.Line, error) { return nil, nil }
+func (nothing) Uninstall() ([]string, error)               { return nil, nil }
+func (nothing) Installed() (bool, error)                   { return true, nil }
