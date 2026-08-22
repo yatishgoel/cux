@@ -5,6 +5,7 @@ import (
 
 	"github.com/inulute/cux/internal/claudecfg"
 	"github.com/inulute/cux/internal/creds"
+	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/store"
 )
 
@@ -21,6 +22,10 @@ type Swapper struct{}
 // NewSwapper returns the Claude credential swapper.
 func NewSwapper() *Swapper { return &Swapper{} }
 
+// Provider is who this swapper writes for. The transaction asserts it
+// against the target's own provider before writing anything.
+func (s *Swapper) Provider() provider.ID { return provider.Claude }
+
 // Attempt is the credential half of a swap, moved verbatim from the
 // transaction in #65.
 //
@@ -35,10 +40,10 @@ func (s *Swapper) Attempt(state *store.State, target store.Account) (
 	current store.Account,
 	wrote string,
 	touched bool,
-	undo func() (bool, bool),
+	undo func() bool,
 	err error,
 ) {
-	noop := func() (bool, bool) { return false, false }
+	noop := func() bool { return false }
 
 	// Stage: read target backups before touching anything live.
 	targetCreds, err := creds.ReadBackup(target.Slot, target.Email)
@@ -92,9 +97,16 @@ func (s *Swapper) Attempt(state *store.State, target store.Account) (
 	// Snapshot live state so we can restore on failure mid-write.
 	rollbackCreds := currentLive
 	rollbackOAuth := currentRaw
-	undo = func() (bool, bool) {
-		return rollbackCreds != "" && creds.WriteLive(rollbackCreds) == nil,
-			len(rollbackOAuth) > 0 && claudecfg.WriteOAuthBlock(rollbackOAuth) == nil
+	// Whole, or false. Claude has two surfaces and both must come back:
+	// restoring one and not the other leaves the identity file naming
+	// one account while the credential store holds another, which
+	// manufactures the very divergence the verifier's third check exists
+	// to detect. Evaluated left to right so credentials are attempted
+	// first, as they were written first.
+	undo = func() bool {
+		credsRestored := rollbackCreds != "" && creds.WriteLive(rollbackCreds) == nil
+		oauthRestored := len(rollbackOAuth) > 0 && claudecfg.WriteOAuthBlock(rollbackOAuth) == nil
+		return credsRestored && oauthRestored
 	}
 
 	if err := creds.WriteLive(targetCreds); err != nil {

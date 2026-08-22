@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 252,
+    "INTENDED": 253,
     "UNRESOLVED": 6,
     "LEGACY-CONTRACT": 7
   },
@@ -2166,6 +2166,14 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestInstallProviderServicesInstallsEverySeam",
       "source": "installProviderServices",
+      "future_phase": 5
+    },
+    {
+      "id": "SWAPSEAM-004",
+      "area": "switcher",
+      "classification": "INTENDED",
+      "test": "internal/switcher.TestASwapperForAnotherProviderIsRefusedBeforeAnyWrite",
+      "source": "switcher.switchToWith",
       "future_phase": 5
     },
     {

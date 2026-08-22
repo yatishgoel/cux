@@ -277,7 +277,25 @@ func switchToWith(identifier string, selectVerifier verifierSelector) (SwapResul
 	if err != nil {
 		return SwapResult{Outcome: SwapFailed, To: target}, err
 	}
+	// The swapper is process-global and the verifier is chosen per
+	// account. Nothing else composes them, so nothing else would notice
+	// one provider's credential mechanics running against another's
+	// login — the applicability hole VerifierFor's doc names.
+	if got := sw.Provider(); got != target.Ref().Provider {
+		return SwapResult{Outcome: SwapFailed, To: target}, fmt.Errorf(
+			"switcher: the installed swapper writes for provider %q but slot %d (%s) is %q",
+			got, target.Slot, target.Email, target.Ref().Provider)
+	}
 	current, wroteCreds, touched, undo, err := sw.Attempt(state, target)
+	if undo == nil {
+		// A swapper that wrote and handed back no way to undo. Calling a
+		// nil closure would panic AFTER the live surfaces were rewritten
+		// and before any rollback — leaving the login switched with
+		// ActiveSlot naming the old account, which is exactly the
+		// divergence the verifier's third check exists to detect. Refuse
+		// the same way this file already refuses a missing verifier.
+		undo = func() bool { return false }
+	}
 	if err != nil {
 		// A failure that never reached the live surfaces names no
 		// accounts; one that did names both. That is how a caller tells
@@ -339,9 +357,7 @@ func switchToWith(identifier string, selectVerifier verifierSelector) (SwapResul
 		// it silently would leave the identity file naming one account
 		// while the credential store holds another — manufacturing the
 		// very divergence check 3 exists to detect.
-		credsRestored, oauthRestored := undo()
-
-		if !credsRestored || !oauthRestored {
+		if !undo() {
 			result.Detail += "; live state could not be fully restored and may be inconsistent" +
 				" — run `cux status` and re-add the affected slot"
 			// Outcome stays non-SwapFailed so LiveStateChanged() keeps
