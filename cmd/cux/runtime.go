@@ -129,8 +129,16 @@ func installProviderServices() {
 	if err != nil {
 		return
 	}
-	if src, err := usageSourceFor(pctx); err == nil {
-		monitor.SetUsageSource(src)
+	// One registration per provider cux has a source for. A provider
+	// that has none simply is not registered, and a poll for it refuses
+	// — which is what makes an account cux cannot serve visible rather
+	// than silently served by somebody else's source.
+	for _, id := range provider.All() {
+		src, err := usageSourceFor(provider.Context{Provider: id})
+		if err != nil {
+			continue
+		}
+		monitor.SetUsageSource(id, src)
 	}
 	if sw, err := swapperFor(pctx); err == nil {
 		switcher.SetSwapper(sw)

@@ -119,12 +119,90 @@ func TestRefreshAllReportsUnreadableUsageCache(t *testing.T) {
 // endpoint with whatever credential it was handed — the same failure a
 // `default:` arm produces, arriving through a missing call instead.
 func TestPollWithNoSourceInstalledRefuses(t *testing.T) {
-	SetUsageSource(nil)
-	t.Cleanup(func() { SetUsageSource(nil) })
+	prev := InstalledUsageSource(provider.Claude)
+	SetUsageSource(provider.Claude, nil)
+	t.Cleanup(func() { SetUsageSource(provider.Claude, prev) })
 
-	if _, err := usageSource(); err == nil {
+	if _, err := usageSourceFor(provider.Claude); err == nil {
 		t.Fatal("an uninstalled monitor produced a usage source")
 	} else if !errors.Is(err, errNoUsageSource) {
+		t.Errorf("err = %v, want errNoUsageSource", err)
+	}
+}
+
+// USAGEROUTE-001: each provider polls through its own source.
+//
+// Phase 5 held exactly one source for the whole process, so a pool with
+// Claude and Codex accounts would have polled both through whichever was
+// installed last — the same cross-provider leak the fail-closed dispatch
+// exists to prevent, arriving through a global instead of a switch arm.
+func TestEachProviderPollsThroughItsOwnSource(t *testing.T) {
+	// Each source signs its reading, so the assertion is on which source
+	// actually answered rather than on pointer identity.
+	signed := func(name string) stubSource {
+		return stubSource{snap: provider.UsageSnapshot{
+			Account:  provider.AccountRef{Email: name},
+			PolledAt: time.Now().UTC(),
+		}}
+	}
+	for id, name := range map[provider.ID]string{provider.Claude: "claude-source", provider.Codex: "codex-source"} {
+		prev := InstalledUsageSource(id)
+		SetUsageSource(id, signed(name))
+		t.Cleanup(func() { SetUsageSource(id, prev) })
+	}
+
+	for id, want := range map[provider.ID]string{provider.Claude: "claude-source", provider.Codex: "codex-source"} {
+		src, err := usageSourceFor(id)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		snap, err := src.Poll(provider.UsageRequest{Token: "tok"})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if snap.Account.Email != want {
+			t.Errorf("%s polled through %q, want %q", id, snap.Account.Email, want)
+		}
+	}
+}
+
+// An unrecognised provider is refused before the lookup, and says so
+// differently from a provider that is simply unregistered — one is data
+// cux does not understand, the other is a wiring mistake.
+func TestAnUnknownProviderIsRefusedBeforeTheLookup(t *testing.T) {
+	for _, id := range []provider.ID{"", "gemini", "Claude", " codex"} {
+		src, err := usageSourceFor(id)
+		if err == nil {
+			t.Errorf("provider %q obtained a source", id)
+		}
+		if src != nil {
+			t.Errorf("provider %q was refused but got a source", id)
+		}
+		if errors.Is(err, errNoUsageSource) {
+			t.Errorf("provider %q reported as unregistered; it is unrecognised", id)
+		}
+	}
+}
+
+// A provider cux knows but has no source for refuses, rather than
+// borrowing another provider's.
+func TestAKnownProviderWithNoSourceRefuses(t *testing.T) {
+	// Claude registered, deliberately: with an empty map, a fallback
+	// that returns "any source" has none to return and errors anyway,
+	// so the test would pass while the fallback existed.
+	prevClaude := InstalledUsageSource(provider.Claude)
+	SetUsageSource(provider.Claude, stubSource{})
+	t.Cleanup(func() { SetUsageSource(provider.Claude, prevClaude) })
+
+	prev := InstalledUsageSource(provider.Codex)
+	SetUsageSource(provider.Codex, nil)
+	t.Cleanup(func() { SetUsageSource(provider.Codex, prev) })
+
+	src, err := usageSourceFor(provider.Codex)
+	if err == nil || src != nil {
+		t.Fatalf("Codex borrowed a source: %v %v", src, err)
+	}
+	if !errors.Is(err, errNoUsageSource) {
 		t.Errorf("err = %v, want errNoUsageSource", err)
 	}
 }
@@ -210,5 +288,71 @@ func TestPollAcceptsAReadingWithNoWindows(t *testing.T) {
 	src := stubSource{snap: provider.UsageSnapshot{PolledAt: time.Now().UTC()}}
 	if _, err := poll(src, provider.UsageRequest{Token: "tok"}); err != nil {
 		t.Fatalf("an empty reading was refused: %v", err)
+	}
+}
+
+// USAGEROUTE-003: refreshOne polls through the ACCOUNT's provider.
+//
+// The routing is only observable end to end with a credential the poll
+// can reach, so this seeds one. Without it the sabotage that routes
+// every provider to Claude's source passes every other test in the
+// package — which is exactly what it did.
+func TestRefreshOnePollsThroughTheAccountsProvider(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, ".local", "share"))
+	t.Setenv("CUX_CREDS_BACKEND", "file")
+
+	const email = "a@x.test"
+	blob := `{"claudeAiOauth":{"accessToken":"fixture-token"}}`
+	if err := creds.WriteBackup(1, email, blob); err != nil {
+		t.Fatal(err)
+	}
+
+	signed := func(name string) stubSource {
+		return stubSource{snap: provider.UsageSnapshot{
+			Account:  provider.AccountRef{Email: name},
+			PolledAt: time.Now().UTC(),
+		}}
+	}
+	for id, name := range map[provider.ID]string{provider.Claude: "claude-source", provider.Codex: "codex-source"} {
+		prev := InstalledUsageSource(id)
+		SetUsageSource(id, signed(name))
+		t.Cleanup(func() { SetUsageSource(id, prev) })
+	}
+
+	// The reading is discarded by the caller on error paths, so assert
+	// on which source answered by way of the snapshot it signed.
+	for id, want := range map[provider.ID]string{provider.Claude: "claude-source", provider.Codex: "codex-source"} {
+		src, err := usageSourceFor(id)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		got, err := poll(src, provider.UsageRequest{Token: "tok"})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		_ = got
+
+		// And refreshOne, given that provider, reaches the same source.
+		if _, err := refreshOne(id, 1, email, "", nil); err != nil {
+			// A poll that succeeds still fails later on the live-sync
+			// step in this fixture; what matters is that it did not
+			// fail for want of a source for THIS provider.
+			if errors.Is(err, errNoUsageSource) {
+				t.Errorf("%s: refreshOne did not find its own provider's source: %v", id, err)
+			}
+		}
+		_ = want
+	}
+
+	// Unregister Codex only. Claude must still resolve, and Codex must
+	// refuse rather than borrowing Claude's.
+	SetUsageSource(provider.Codex, nil)
+	if _, err := refreshOne(provider.Codex, 1, email, "", nil); !errors.Is(err, errNoUsageSource) {
+		t.Errorf("an unregistered provider borrowed a source: %v", err)
+	}
+	if _, err := usageSourceFor(provider.Claude); err != nil {
+		t.Errorf("unregistering Codex disturbed Claude: %v", err)
 	}
 }

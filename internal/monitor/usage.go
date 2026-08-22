@@ -62,39 +62,77 @@ type UsageSource interface {
 // poll Claude's endpoint with whatever credential it was handed, which
 // is the failure the fail-closed dispatch exists to prevent — arriving
 // through an omission rather than a switch arm.
-// Exactly one source may be live per process, and installing a second
-// silently retargets every in-flight refresh. That is a Phase 6
-// constraint, not a detail: two providers in one process is the shape
-// this cannot express.
+// Sources, one per provider.
+//
+// Phase 5 held exactly one, which was right when there was one provider
+// and wrong the moment there were two: installing a second silently
+// retargeted every in-flight refresh, so a pool holding Claude and Codex
+// accounts would have polled both through whichever source was
+// installed last. That is the same cross-provider credential leak the
+// fail-closed dispatch exists to prevent, arriving through a global
+// instead of a switch arm.
+//
+// A map keyed by provider, not a manager: registration and lookup, and
+// nothing else. Unknown is an error, never a default — a monitor that
+// fell back to Claude would poll Claude's endpoint with whatever
+// credential it was handed.
+//
+// Package state for the reason it always was: RefreshAll and
+// RefreshActive are called from nineteen sites across four packages,
+// several deep in the supervisor loop where no source is in scope. What
+// changed is only that the key exists.
 //
 // Guarded by a mutex because the read is not always on the installing
 // goroutine — the supervisor launches a detached refresh
 // (RefreshAllCoalesced) whose goroutine can outlive whatever installed
-// the source. The env-var mechanism this replaced was accidentally safe,
-// since os.Getenv locks internally; a bare package variable is not.
+// the source.
 var (
 	sourceMu sync.RWMutex
-	source   UsageSource
+	sources  = map[provider.ID]UsageSource{}
 )
 
-// SetUsageSource installs the source monitor polls through. Call once,
-// at process start, before anything refreshes.
-func SetUsageSource(s UsageSource) {
+// SetUsageSource installs the source for one provider. A nil source
+// removes it, which is how a test puts back what it found.
+//
+// Call at process start, before anything refreshes.
+func SetUsageSource(id provider.ID, s UsageSource) {
 	sourceMu.Lock()
 	defer sourceMu.Unlock()
-	source = s
+	if s == nil {
+		delete(sources, id)
+		return
+	}
+	sources[id] = s
 }
 
-// errNoUsageSource is what a poll gets when nobody installed a source.
-var errNoUsageSource = errors.New("monitor: no usage source installed for this provider")
-
-func usageSource() (UsageSource, error) {
+// InstalledUsageSource reports the source registered for a provider, so
+// a caller can put back what it found rather than clearing the map.
+func InstalledUsageSource(id provider.ID) UsageSource {
 	sourceMu.RLock()
 	defer sourceMu.RUnlock()
-	if source == nil {
-		return nil, errNoUsageSource
+	return sources[id]
+}
+
+// errNoUsageSource is what a poll gets when nobody installed a source
+// for the account's provider.
+var errNoUsageSource = errors.New("monitor: no usage source installed for this provider")
+
+func usageSourceFor(id provider.ID) (UsageSource, error) {
+	if !id.Known() {
+		// An account whose provider cux cannot name is not something to
+		// poll with somebody else's source. Refused before the lookup,
+		// so an unregistered provider and an unrecognised one produce
+		// different messages — one is a wiring mistake, the other is
+		// data cux does not understand.
+		return nil, fmt.Errorf("monitor: unknown provider %q", id)
 	}
-	return source, nil
+	sourceMu.RLock()
+	defer sourceMu.RUnlock()
+	s, ok := sources[id]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", errNoUsageSource, id)
+	}
+	return s, nil
 }
 
 // poll asks the source for a reading and converts it into the cache's

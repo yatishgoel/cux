@@ -135,8 +135,8 @@ func TestANonClaudeProviderGetsNoUsageSource(t *testing.T) {
 // wrapper are all this binary. A refresh before it runs would find no
 // source and refuse, so the wiring is asserted rather than assumed.
 func TestInstallProviderServicesInstallsTheUsageSource(t *testing.T) {
-	monitor.SetUsageSource(nil)
-	t.Cleanup(func() { monitor.SetUsageSource(nil) })
+	monitor.SetUsageSource(provider.Claude, nil)
+	t.Cleanup(installProviderServices)
 
 	installProviderServices()
 
@@ -213,13 +213,9 @@ func TestANonClaudeProviderGetsNoSwapper(t *testing.T) {
 // green while the inventory row cited it as the evidence. It seeds an
 // account now, so the flow actually reaches the seam.
 func TestInstallProviderServicesInstallsEverySeam(t *testing.T) {
-	prevUsage := usageInstalled()
-	monitor.SetUsageSource(nil)
+	monitor.SetUsageSource(provider.Claude, nil)
 	switcher.SetSwapper(nil)
-	t.Cleanup(func() {
-		monitor.SetUsageSource(prevUsage)
-		installProviderServices()
-	})
+	t.Cleanup(installProviderServices)
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -261,12 +257,27 @@ func TestInstallProviderServicesInstallsEverySeam(t *testing.T) {
 	}
 }
 
-// usageInstalled reports whether a usage source is currently installed,
-// so a test can put back what it found.
-func usageInstalled() monitor.UsageSource {
-	// monitor exposes no getter, and adding one to production code for a
-	// test would be the wrong trade. Reinstalling from the real dispatch
-	// in Cleanup is equivalent here, and this returns nil so the intent
-	// reads at the call site.
-	return nil
+// USAGEROUTE-002: installing registers one source per provider cux has
+// one for, and none for the providers it does not.
+//
+// The single-slot version could not express a pool holding accounts from
+// two providers: the last install won, and every in-flight refresh was
+// silently retargeted to it.
+func TestInstallRegistersOneSourcePerProvider(t *testing.T) {
+	for _, id := range provider.All() {
+		monitor.SetUsageSource(id, nil)
+	}
+	t.Cleanup(installProviderServices)
+
+	installProviderServices()
+
+	// Claude has a source.
+	if monitor.InstalledUsageSource(provider.Claude) == nil {
+		t.Error("Claude has no usage source after installing")
+	}
+	// Codex does not, yet — and that is the honest state. Registering a
+	// placeholder would make an account cux cannot serve look served.
+	if src := monitor.InstalledUsageSource(provider.Codex); src != nil {
+		t.Errorf("Codex was registered a source it does not have: %T", src)
+	}
 }
