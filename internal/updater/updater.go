@@ -127,6 +127,14 @@ func fetchLatest(current string) (Result, error) {
 		return Result{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// A 404 here is not a network problem, and reporting it as one
+		// sends the user looking at their connection. It means the
+		// configured repository has no releases — which is exactly what
+		// a fresh fork looks like before its first release is cut.
+		return Result{}, fmt.Errorf("updater: no releases found for %s; "+
+			"set CUX_RELEASE_REPO to point at a repository that has them", repo)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return Result{}, fmt.Errorf("updater: HTTP %d", resp.StatusCode)
 	}

@@ -1762,7 +1762,7 @@ func printSetupFooter() {
 	fmt.Println("     https://github.com/yatishgoel/cux")
 	fmt.Println()
 	fmt.Println("  💛  Derived from cux by inulute:")
-	fmt.Println("     https://github.com/inulute/cux")
+	fmt.Println("     " + upstreamURL)
 	fmt.Printf("%s────────────────────────────────────────────────%s\n", g, r)
 	fmt.Println()
 }

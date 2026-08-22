@@ -10,7 +10,8 @@ The original work is licensed under the GNU General Public License
 version 3 (GPL-3.0-only). This derivative is distributed under the same
 license; the full text is in LICENSE.
 
-Changes made in this repository relative to upstream:
+Changes made in this repository relative to upstream, since
+2026-08-22:
 
   - Go module path changed from github.com/inulute/cux to
     github.com/yatishgoel/cux.
@@ -23,6 +24,7 @@ Changes made in this repository relative to upstream:
 Copyright for the original work remains with its authors:
 
   - inulute
+  - yatishgoel
   - Oguz Ozcan
   - Marvin J. Prempeh
   - Ari Stifandi

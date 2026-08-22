@@ -435,3 +435,6 @@ welcome; if you do, your changes need to ship under GPL-3.0 too.
 repository is a derivative work maintained independently. The original
 project lives at **[github.com/inulute/cux](https://github.com/inulute/cux)**
 and remains the place to support that author's work.
+
+The derivation, the changes made relative to upstream, and the original
+copyright holders are recorded in [`NOTICE`](NOTICE).
