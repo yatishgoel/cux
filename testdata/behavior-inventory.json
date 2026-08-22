@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 317,
+    "INTENDED": 323,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2726,6 +2726,54 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestTheCodexUsageSourceSatisfiesTheMonitorSeam",
       "source": "monitor.UsageSource",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-010",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestARedirectNeverCarriesTheBearerOnward",
+      "source": "codex.UsageSource.get",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-011",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnEndpointThatWouldExposeTheBearerIsRefused",
+      "source": "codex.usageEndpoint",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-012",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheEndpointOverrideIsResolvedWithoutCallingAnything",
+      "source": "codex.TestMain",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-013",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestOutOfRangeReadingsAreNotCarriedThrough",
+      "source": "codex.windowFrom",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-014",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestForbiddenIsNotReportedAsAnExpiredToken",
+      "source": "codex.ErrUsageForbidden",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-015",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAReadingIsRefusedWhenItIsNotTheAccountAskedAbout",
+      "source": "codex.ErrWrongAccount",
       "future_phase": 6
     }
   ]

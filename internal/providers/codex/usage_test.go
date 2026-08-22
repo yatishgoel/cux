@@ -206,7 +206,10 @@ func TestAWindowWithNoDurationIsNotGivenAGuessedLabel(t *testing.T) {
 // that rotates a single-use token and logs out whoever holds the other
 // copy, which in Phase 6 is the user's own Codex.
 func TestARejectedCredentialIsReportedAndNeverRefreshed(t *testing.T) {
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+	// 401 only. 403 is a different condition and has its own test —
+	// conflating them marks the account TokenExpired, which downstream
+	// means "no capacity".
+	for _, status := range []int{http.StatusUnauthorized} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			dir := validHome(t)
 			before := homeSnapshot(t, dir)
@@ -491,19 +494,27 @@ func TestAPollWithNoUsableCredentialSaysWhy(t *testing.T) {
 	})
 }
 
-// A slow endpoint must not hang the monitor.
-func TestASlowEndpointTimesOutRatherThanHanging(t *testing.T) {
+// A slow endpoint must not hang the monitor — bounded by CUX's timeout,
+// not by a client the test supplied.
+//
+// The first version injected a 200ms client, which replaces the default
+// entirely and fires long before the package's own deadline. Review
+// showed that removing BOTH bounds left it green: it verified net/http.
+func TestASlowEndpointIsBoundedByCuxsOwnTimeout(t *testing.T) {
+	restore := usageTimeout
+	usageTimeout = 250 * time.Millisecond
+	t.Cleanup(func() { usageTimeout = restore })
+
 	validHome(t)
 	usageServer(t, func(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	})
 
-	src := NewUsageSource()
-	src.Client = &http.Client{Timeout: 200 * time.Millisecond}
-
+	// No client injected: the default path is the one that ships.
+	start := time.Now()
 	done := make(chan error, 1)
 	go func() {
-		_, err := src.Poll(provider.UsageRequest{})
+		_, err := NewUsageSource().Poll(provider.UsageRequest{})
 		done <- err
 	}()
 	select {
@@ -511,8 +522,34 @@ func TestASlowEndpointTimesOutRatherThanHanging(t *testing.T) {
 		if err == nil {
 			t.Fatal("a hanging endpoint returned success")
 		}
-	case <-time.After(usageTimeout):
-		t.Fatal("Poll did not return within its own timeout")
+		if elapsed := time.Since(start); elapsed > 5*time.Second {
+			t.Errorf("took %v against a %v timeout", elapsed, usageTimeout)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Poll did not return — neither the context nor the client bounded it")
+	}
+}
+
+// The transport error is not forwarded. net/http returns a *url.Error,
+// which embeds the full request URL — under an env override that may
+// carry userinfo, and after a redirect it names the host the token
+// actually went to. The comment saying so was pinned by nothing.
+func TestATransportFailureForwardsNothingFromTheError(t *testing.T) {
+	validHome(t)
+	// A loopback port nothing is listening on: refused immediately, and
+	// the resulting *url.Error quotes this whole URL.
+	const marker = "unmistakable-path-marker"
+	t.Setenv(EnvUsageEndpoint, "http://127.0.0.1:1/"+marker)
+
+	_, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if err == nil {
+		t.Fatal("an unreachable endpoint reported success")
+	}
+	if strings.Contains(err.Error(), marker) {
+		t.Errorf("the request URL was forwarded into the error: %v", err)
+	}
+	if strings.Contains(err.Error(), "127.0.0.1") {
+		t.Errorf("the endpoint host reached the error: %v", err)
 	}
 }
 
@@ -540,6 +577,9 @@ func TestTheRequestTokenIsIgnored(t *testing.T) {
 // The first version of this polled with an empty override and reached
 // production chatgpt.com carrying a fixture bearer — a real network call
 // from a unit test, which is the one thing this phase must never do.
+// TestMain now refuses such a dial outright; this still tests resolution
+// directly, because a guard that fires is a worse diagnostic than a
+// value that is simply right.
 func TestTheEndpointOverrideIsResolvedWithoutCallingAnything(t *testing.T) {
 	cases := map[string]string{
 		"":                         defaultUsageEndpoint,
@@ -547,14 +587,97 @@ func TestTheEndpointOverrideIsResolvedWithoutCallingAnything(t *testing.T) {
 		"\t\n":                     defaultUsageEndpoint,
 		"http://127.0.0.1:1/usage": "http://127.0.0.1:1/usage",
 		"  http://127.0.0.1:1/x  ": "http://127.0.0.1:1/x",
+		"https://example.test/u":   "https://example.test/u",
+		"http://localhost:9/usage": "http://localhost:9/usage",
 	}
 	for override, want := range cases {
 		t.Run(fmt.Sprintf("%q", override), func(t *testing.T) {
 			t.Setenv(EnvUsageEndpoint, override)
-			if got := usageEndpoint(); got != want {
+			got, err := usageEndpoint()
+			if err != nil {
+				t.Fatalf("usageEndpoint() = %v", err)
+			}
+			if got != want {
 				t.Errorf("usageEndpoint() = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// The default being pinned to https is worth nothing if the override
+// that replaces it is unchecked — and the override is the actual
+// redirect vector, since anything able to set an env var for the cux
+// process can aim a live bearer wherever it likes.
+func TestAnEndpointThatWouldExposeTheBearerIsRefused(t *testing.T) {
+	for _, override := range []string{
+		"http://example.test/usage", // cleartext to a real host
+		"http://10.0.0.5/usage",     // cleartext, private but not loopback
+		"ftp://example.test/usage",
+		"//example.test/usage", // scheme-relative
+		"://nonsense",
+	} {
+		t.Run(override, func(t *testing.T) {
+			t.Setenv(EnvUsageEndpoint, override)
+			got, err := usageEndpoint()
+			if err == nil {
+				t.Fatalf("usageEndpoint() accepted %q, returning %q", override, got)
+			}
+			if !strings.Contains(err.Error(), EnvUsageEndpoint) {
+				t.Errorf("err = %v, want it to name the variable so the user can fix it", err)
+			}
+		})
+	}
+}
+
+// Go strips Authorization across hostnames, but isDomainOrSubdomain
+// compares the HOSTNAME only — not the scheme, not the port. So a
+// same-host redirect from https to http keeps the header and puts a live
+// bearer on the wire in clear text. cux refuses redirects rather than
+// reasoning about which hops are safe.
+func TestARedirectNeverCarriesTheBearerOnward(t *testing.T) {
+	var leaked string
+	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(camelBody))
+	}))
+	t.Cleanup(final.Close)
+
+	validHome(t)
+	usageServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, final.URL, http.StatusFound)
+	})
+
+	_, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if err == nil {
+		t.Fatal("a redirected poll was reported as success")
+	}
+	if leaked != "" {
+		t.Fatalf("the bearer followed the redirect (%s)", redact(leaked))
+	}
+}
+
+// The redirect refusal must not be bypassable by injecting a client,
+// which is the seam every test uses.
+func TestAnInjectedClientCannotReEnableRedirects(t *testing.T) {
+	var leaked string
+	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(camelBody))
+	}))
+	t.Cleanup(final.Close)
+
+	validHome(t)
+	usageServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, final.URL, http.StatusFound)
+	})
+
+	src := NewUsageSource()
+	// A client that explicitly wants to follow redirects.
+	src.Client = &http.Client{CheckRedirect: nil}
+
+	_, _ = src.Poll(provider.UsageRequest{})
+	if leaked != "" {
+		t.Fatalf("an injected client re-enabled redirects and the bearer followed (%s)", redact(leaked))
 	}
 }
 
@@ -568,5 +691,222 @@ func TestTheDefaultEndpointIsTheRecordedOne(t *testing.T) {
 	}
 	if !strings.HasPrefix(defaultUsageEndpoint, "https://") {
 		t.Error("the default endpoint is not https, so a bearer would cross the wire in clear text")
+	}
+}
+
+// A present-but-empty envelope must not hide the windows beside it.
+//
+// The first version switched scope the moment `rate_limits`
+// unmarshalled at all — so a null envelope beside a 99%-consumed
+// primary returned ZERO windows and a nil error, which reads as an
+// account with plenty of room. That is the failure direction this whole
+// file is written against.
+func TestAnEmptyEnvelopeDoesNotHideRootWindows(t *testing.T) {
+	for _, envelope := range []string{"null", "{}", `{"foo":1}`, `"a string"`, "[]"} {
+		t.Run(envelope, func(t *testing.T) {
+			validHome(t)
+			usageServer(t, respond(http.StatusOK,
+				`{"rate_limits":`+envelope+`,"primary":{"usedPercent":99,"windowDurationMins":300}}`))
+
+			got, err := NewUsageSource().Poll(provider.UsageRequest{})
+			if err != nil {
+				t.Fatalf("polling: %v", err)
+			}
+			if len(got.Windows) != 1 {
+				t.Fatalf("got %d windows, want the root's primary — an empty envelope hid a 99%% reading",
+					len(got.Windows))
+			}
+			if got.Windows[0].Utilization != 99 {
+				t.Errorf("utilization = %v, want 99", got.Windows[0].Utilization)
+			}
+		})
+	}
+}
+
+// A numeric value arriving as a string must still be read. A window that
+// disappears reads as no information, which reads as room.
+func TestNumbersArrivingAsStringsAreStillRead(t *testing.T) {
+	validHome(t)
+	usageServer(t, respond(http.StatusOK,
+		`{"primary":{"usedPercent":"42.5","windowDurationMins":"300","resetsAt":"1787000000"}}`))
+
+	got, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if err != nil {
+		t.Fatalf("polling: %v", err)
+	}
+	if len(got.Windows) != 1 {
+		t.Fatalf("got %d windows, want 1 — a stringified number deleted the window", len(got.Windows))
+	}
+	w := got.Windows[0]
+	if w.Utilization != 42.5 || w.Duration != 5*time.Hour || w.ResetsAt == nil {
+		t.Errorf("window = %+v, want the string values parsed", w)
+	}
+}
+
+// provider.UsageWindow documents Utilization as 0-100. Values outside
+// that are clamped or refused rather than carried through — inert while
+// every Codex window is Ignored, and a live hazard the moment one is
+// not, because IsOverThreshold's >= 100 fires on 4200 and never fires on
+// a fraction.
+func TestOutOfRangeReadingsAreNotCarriedThrough(t *testing.T) {
+	cases := []struct {
+		name    string
+		body    string
+		windows int
+		want    float64
+	}{
+		{"over 100 is clamped", `{"primary":{"usedPercent":4200}}`, 1, 100},
+		{"negative is refused", `{"primary":{"usedPercent":-5}}`, 0, 0},
+		{"NaN is refused", `{"primary":{"usedPercent":"NaN"}}`, 0, 0},
+		{"infinity is refused", `{"primary":{"usedPercent":"Inf"}}`, 0, 0},
+		{"exactly 100 is kept", `{"primary":{"usedPercent":100}}`, 1, 100},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			validHome(t)
+			usageServer(t, respond(http.StatusOK, c.body))
+
+			got, err := NewUsageSource().Poll(provider.UsageRequest{})
+			if err != nil {
+				t.Fatalf("polling: %v", err)
+			}
+			if len(got.Windows) != c.windows {
+				t.Fatalf("got %d windows, want %d", len(got.Windows), c.windows)
+			}
+			if c.windows == 1 && got.Windows[0].Utilization != c.want {
+				t.Errorf("utilization = %v, want %v", got.Windows[0].Utilization, c.want)
+			}
+		})
+	}
+}
+
+// A timestamp that is not a plausible time is not carried. Milliseconds
+// where seconds were expected lands in the year 58597; a saturating
+// float lands in 292277026596.
+func TestAnImplausibleResetTimeIsDroppedRatherThanRendered(t *testing.T) {
+	for _, body := range []string{
+		`{"primary":{"usedPercent":10,"resetsAt":1787000000000}}`,
+		`{"primary":{"usedPercent":10,"resetsAt":1e30}}`,
+		`{"primary":{"usedPercent":10,"resetsAt":-5}}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			validHome(t)
+			usageServer(t, respond(http.StatusOK, body))
+
+			got, err := NewUsageSource().Poll(provider.UsageRequest{})
+			if err != nil {
+				t.Fatalf("polling: %v", err)
+			}
+			if len(got.Windows) != 1 {
+				t.Fatalf("got %d windows, want 1 — the reading itself is fine", len(got.Windows))
+			}
+			if got.Windows[0].ResetsAt != nil {
+				t.Errorf("ResetsAt = %v, want nil — unknown is better than absurd", got.Windows[0].ResetsAt)
+			}
+		})
+	}
+}
+
+// 403 is not 401. Downstream TokenExpired means "this account has no
+// capacity" and the message sends the user to `codex login`; a 403 from
+// a usage endpoint is more plausibly a workspace or plan refusal, which
+// re-logging in will not fix.
+func TestForbiddenIsNotReportedAsAnExpiredToken(t *testing.T) {
+	validHome(t)
+	usageServer(t, respond(http.StatusForbidden, `{"error":"workspace_not_permitted"}`))
+
+	got, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if !errors.Is(err, ErrUsageForbidden) {
+		t.Fatalf("err = %v, want ErrUsageForbidden", err)
+	}
+	if errors.Is(err, ErrUsageAuthRejected) {
+		t.Error("403 was conflated with a rejected credential")
+	}
+	if got.TokenExpired {
+		t.Error("403 marked the account TokenExpired, which downstream means it has no capacity")
+	}
+}
+
+// One Codex home serves one account. Returning this machine's reading
+// for a different account would be a confident wrong answer.
+func TestAReadingIsRefusedWhenItIsNotTheAccountAskedAbout(t *testing.T) {
+	validHome(t)
+	usageServer(t, respond(http.StatusOK, camelBody))
+
+	other := provider.AccountRef{Provider: provider.Codex, AccountID: "someone-else"}
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{Account: other}); !errors.Is(err, ErrWrongAccount) {
+		t.Fatalf("err = %v, want ErrWrongAccount", err)
+	}
+
+	// The account this machine does hold is still served.
+	mine := provider.AccountRef{Provider: provider.Codex, AccountID: "user-abc123"}
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{Account: mine}); err != nil {
+		t.Fatalf("the machine's own account was refused: %v", err)
+	}
+}
+
+// A 5xx is typed apart from a 4xx: one is the server having a bad
+// moment, the other is cux asking wrongly, and a caller deciding whether
+// to try again later needs to tell them apart.
+func TestServerFailuresAreTypedApartFromClientErrors(t *testing.T) {
+	validHome(t)
+	usageServer(t, respond(http.StatusInternalServerError, ""))
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{}); !errors.Is(err, ErrUsageUnavailable) {
+		t.Fatalf("err = %v, want ErrUsageUnavailable", err)
+	}
+
+	validHome(t)
+	usageServer(t, respond(http.StatusNotFound, ""))
+	if _, err := NewUsageSource().Poll(provider.UsageRequest{}); errors.Is(err, ErrUsageUnavailable) {
+		t.Error("a 404 was typed as a server failure")
+	}
+}
+
+// Window ids reach diagnostics and come from a server. The same hazard
+// this package closed for the capability probe, one file apart.
+func TestAWindowIdCannotRepaintTheTerminal(t *testing.T) {
+	validHome(t)
+	// The ESC arrives as a JSON escape, which is how a server would
+	// actually deliver one.
+	usageServer(t, respond(http.StatusOK,
+		`{"pri\u001b[31mmary":{"usedPercent":10}}`))
+
+	got, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if err != nil {
+		t.Fatalf("polling: %v", err)
+	}
+	if len(got.Windows) != 1 {
+		t.Fatalf("got %d windows, want 1", len(got.Windows))
+	}
+	for _, s := range []string{got.Windows[0].ID, got.Windows[0].Label} {
+		if strings.ContainsRune(s, 0x1b) {
+			t.Error("a raw escape byte survived into a window id or label")
+		}
+	}
+}
+
+// A 90-minute window labelled "1h" is worse than one labelled nothing.
+func TestLabelsRoundRatherThanTruncate(t *testing.T) {
+	cases := map[float64]string{
+		90:    "2h",
+		300:   "5h",
+		354:   "6h",
+		10080: "7d",
+		45:    "45m",
+	}
+	for mins, want := range cases {
+		t.Run(want, func(t *testing.T) {
+			validHome(t)
+			usageServer(t, respond(http.StatusOK,
+				fmt.Sprintf(`{"primary":{"usedPercent":1,"windowDurationMins":%v}}`, mins)))
+
+			got, err := NewUsageSource().Poll(provider.UsageRequest{})
+			if err != nil {
+				t.Fatalf("polling: %v", err)
+			}
+			if got.Windows[0].Label != want {
+				t.Errorf("%v minutes labelled %q, want %q", mins, got.Windows[0].Label, want)
+			}
+		})
 	}
 }
