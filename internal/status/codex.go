@@ -41,14 +41,16 @@ func NewCodexReporter() *CodexReporter { return &CodexReporter{} }
 // A Codex that cannot be read must not cost the caller what it knows
 // about Claude.
 func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
+	declared := provider.Capabilities(provider.Codex)
 	out := ProviderStatus{
 		Provider: provider.Codex,
 
-		// Stated, not left to inference. cux can observe Codex and
-		// cannot drive it: there is no Codex runtime, no session
-		// adoption, no swap, and account switching is explicitly out of
-		// scope until a later phase.
-		RuntimeControl: ControlNone,
+		// Stated, not left to inference — and DERIVED, so it cannot
+		// drift from what cux actually declares. There is no Codex
+		// runtime, no session adoption and no swap, so nothing in the
+		// declared set is Supported and controlOf answers none.
+		Declared:       declared,
+		RuntimeControl: ControlOf(declared),
 		ControlNote:    "cux can read this installation and cannot drive it; launching, swapping and resuming Codex are not implemented",
 	}
 
@@ -57,6 +59,17 @@ func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
 	case install.Found:
 		out.Installed = Present
 		out.Version = install.RawVersion
+		// Found AND errored: the binary resolved and did not answer
+		// --version. The first version put this arm first and discarded
+		// install.Err, so a binary that exists but cannot be questioned
+		// reported Present with an EMPTY version and no diagnostic —
+		// the "field left empty, reader infers from silence" shape this
+		// whole slice is written against, produced by the file whose doc
+		// says every failure becomes a diagnostic.
+		if install.Err != nil {
+			out.Diagnostics = append(out.Diagnostics,
+				Diagnostic{Summary: "version probe: " + install.Err.Error()})
+		}
 	case install.Err != nil:
 		// Could not tell. NOT Absent — a broken override or an
 		// unreadable binary is not the same as no Codex.

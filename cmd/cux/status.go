@@ -32,9 +32,10 @@ import (
 type claudeReporter struct {
 	// state and cache are read once by the caller, so a report cannot
 	// half-succeed against a file changing underneath it.
-	state *store.State
-	cache usage.Cache
-	err   error
+	state    *store.State
+	cache    usage.Cache
+	err      error
+	cacheErr error
 }
 
 // newClaudeReporter reads what cux knows about Claude.
@@ -51,22 +52,33 @@ func newClaudeReporter() *claudeReporter {
 		return r
 	}
 	r.state = st
-	// A missing cache is ordinary — nothing has polled yet — and is not
-	// worth a diagnostic.
-	if c, err := usage.LoadCache(); err == nil {
-		r.cache = c
+	// A MISSING cache is ordinary — nothing has polled yet. LoadCache
+	// already returns an empty cache and a nil error for that, so the
+	// only errors reaching here are real ones: unreadable, or malformed.
+	// Swallowing those made a corrupt cache indistinguishable from a
+	// fresh install, which is the same lie Presence exists to prevent,
+	// one level down.
+	c, err := usage.LoadCache()
+	if err != nil {
+		r.cacheErr = err
+		return r
 	}
+	r.cache = c
 	return r
 }
 
 func (r *claudeReporter) Report(context.Context) status.ProviderStatus {
+	declared := provider.Capabilities(provider.Claude)
 	out := status.ProviderStatus{
 		Provider: provider.Claude,
 
-		// cux launches, swaps and resumes Claude. Stated rather than
-		// implied, so the contrast with Codex is a value a reader can
-		// compare instead of an absence they must interpret.
-		RuntimeControl: status.ControlFull,
+		// Derived from what cux declares, not written here. The first
+		// version hardcoded ControlFull in this file and ControlNone in
+		// the Codex reporter — two hand-maintained restatements of a
+		// fact provider.CapabilitySet already owns, free to drift from
+		// it and from each other.
+		Declared:       declared,
+		RuntimeControl: status.ControlOf(declared),
 
 		// Claude is not a binary cux detects; it is the runtime cux
 		// wraps, and cux does not currently version-probe it. Unknown is
@@ -78,6 +90,11 @@ func (r *claudeReporter) Report(context.Context) status.ProviderStatus {
 		out.Login = status.Unknown
 		out.Diagnostics = append(out.Diagnostics, status.Diagnostic{Summary: r.err.Error()})
 		return out
+	}
+	if r.cacheErr != nil {
+		out.Diagnostics = append(out.Diagnostics, status.Diagnostic{
+			Summary: "usage cache unreadable: " + r.cacheErr.Error(),
+		})
 	}
 	if r.state == nil || len(r.state.Accounts) == 0 {
 		out.Login = status.Absent
@@ -94,7 +111,17 @@ func (r *claudeReporter) Report(context.Context) status.ProviderStatus {
 	for _, slot := range slots {
 		acct := r.state.Accounts[slot]
 		entry := status.Account{Ref: acct.Ref()}
-		if u, ok := r.cache.Lookup(acct.CacheKey(), acct.Email); ok {
+		// The canonical seat key ONLY. Cache.Lookup also falls back to
+		// the bare email for entries written before seats were keyed —
+		// and two accounts sharing an email in different organizations
+		// have different seats but the same fallback, so one legacy
+		// reading would be reported as both accounts' current usage.
+		// That is the collision requirement failing at the data level
+		// while the keys stay correctly distinct.
+		//
+		// A swap path can afford that fallback; a report a person reads
+		// and pastes into an issue cannot.
+		if u, ok := r.cache[acct.CacheKey()]; ok {
 			// Through Snapshot, which is where roles are attached. Hand-
 			// building the windows here would drop them silently, and a
 			// window with no role decides nothing — which for Claude's
@@ -105,6 +132,9 @@ func (r *claudeReporter) Report(context.Context) status.ProviderStatus {
 				PolledAt:    snap.PolledAt,
 				AuthExpired: snap.TokenExpired,
 			}
+		}
+		if slot == r.state.ActiveSlot {
+			entry.Active = true
 		}
 		out.Accounts = append(out.Accounts, entry)
 	}

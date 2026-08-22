@@ -136,6 +136,17 @@ func TestANonClaudeProviderGetsNoUsageSource(t *testing.T) {
 // wrapper are all this binary. A refresh before it runs would find no
 // source and refuse, so the wiring is asserted rather than assumed.
 func TestInstallProviderServicesInstallsTheUsageSource(t *testing.T) {
+	// Isolated like its sibling. Without this the test reaches the
+	// developer's real data dir through monitor.RefreshActive, which
+	// creates directories and takes the real lock file. Hygiene
+	// rather than exposure, but a test that writes outside its own
+	// temp dir is one nobody can run safely in parallel.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+
 	monitor.RemoveUsageSource(provider.Claude)
 	// Cleared, not reinstalled. Leaving the real source registered
 	// would make a later test in this package that reaches a refresh
@@ -278,6 +289,17 @@ func TestInstallProviderServicesInstallsEverySeam(t *testing.T) {
 // two providers: the last install won, and every in-flight refresh was
 // silently retargeted to it.
 func TestInstallRegistersOneSourcePerProvider(t *testing.T) {
+	// Isolated like its sibling. Without this the test reaches the
+	// developer's real data dir through monitor.RefreshActive, which
+	// creates directories and takes the real lock file. Hygiene
+	// rather than exposure, but a test that writes outside its own
+	// temp dir is one nobody can run safely in parallel.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+
 	for _, id := range provider.All() {
 		monitor.RemoveUsageSource(id)
 	}

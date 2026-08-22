@@ -414,20 +414,34 @@ func forEachGoFile(t *testing.T, fn func(rel string, f *ast.File, fset *token.Fi
 
 // ARCH-005: assembling a status snapshot cannot reach Claude.
 //
-//	internal/status    may import provider and adapters
-//	                   may NOT import any orchestrator, nor store,
-//	                   paths, creds, or any Claude-specific package
+//	internal/status    may reach provider and the adapters, transitively
+//	                   may reach nothing else internal
 //
 // A provider-neutral status report is exactly the kind of thing that
-// acquires a Claude assumption one convenient import at a time — the
-// PID file to see whether a session is live, the transcript layout to
-// count turns, the swapper to say whether a swap is possible. Each is
+// acquires a Claude assumption one convenient import at a time — the PID
+// file to see whether a session is live, the transcript layout to count
+// turns, the swapper to say whether a swap is possible. Each is
 // reasonable in isolation and each makes the report Claude-shaped.
 //
-// The rule is enforced rather than remembered, because the alternative
-// is that nobody notices until a second provider renders wrongly. What
-// Claude contributes reaches the snapshot as DATA, assembled by cmd/cux,
-// which is the one package allowed to know both.
+// # An allowlist, and transitive
+//
+// The first version was neither, and review demonstrated both holes.
+//
+// A denylist over a growing package set names what somebody thought of.
+// It listed paths, store, creds and the orchestrators — and not
+// transcripts, which is literally "the Claude transcript layout" the
+// issue names in its must-not-reach list, nor claudecfg, nor usage,
+// registry, strategy or history. Importing all six passed.
+//
+// And a direct-imports check is defeated one hop away: adding an import
+// of store to internal/providers/codex — which ARCH-003 permits, since
+// store is not an orchestrator — puts store in status's closure with
+// every architecture test still green. ARCH-004 makes exactly this
+// argument two hundred lines above and this rule did not follow it.
+//
+// So: an allowlist, walked transitively. What Claude contributes reaches
+// the snapshot as DATA, assembled by cmd/cux, which is the one package
+// allowed to know both.
 func TestStatusNeverReachesClaudeSpecificPackages(t *testing.T) {
 	root := repoRoot(t)
 	statusDir := filepath.Join(root, "internal", "status")
@@ -436,42 +450,72 @@ func TestStatusNeverReachesClaudeSpecificPackages(t *testing.T) {
 		return
 	}
 
-	// Orchestrators, plus every package whose contents are Claude's
-	// layout rather than a neutral vocabulary.
-	forbidden := map[string]string{
-		"internal/wrapper":          "the Claude supervisor",
-		"internal/hooks":            "Claude's hook transport",
-		"internal/monitor":          "the usage orchestrator",
-		"internal/switcher":         "the account swapper",
-		"internal/store":            "Claude's on-disk account state",
-		"internal/paths":            "Claude's file layout, including ClaudePIDFile",
-		"internal/creds":            "Claude's credential custody",
-		"internal/signals":          "Claude's event transport",
-		"internal/hookinstall":      "the Claude integration installer",
-		"internal/providers/claude": "the Claude adapter",
+	// Everything status's closure may contain. Adding an entry is a
+	// deliberate act and this is where it is noticed.
+	allowed := func(pkg string) bool {
+		switch {
+		case pkg == "internal/provider":
+			return true // the neutral vocabulary, which is a leaf
+		case pkg == "internal/status" || strings.HasPrefix(pkg, "internal/status/"):
+			return true
+		case strings.HasPrefix(pkg, "internal/providers/"):
+			return true // adapters describe themselves
+		default:
+			return false
+		}
 	}
 
-	fset := token.NewFileSet()
-	err := filepath.Walk(statusDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
-			return err
+	closure := map[string]bool{"internal/status": true}
+	queue := []string{"internal/status"}
+	files := 0
+	for len(queue) > 0 {
+		pkg := queue[0]
+		queue = queue[1:]
+
+		err := filepath.Walk(filepath.Join(root, filepath.FromSlash(pkg)),
+			func(path string, info os.FileInfo, err error) error {
+				if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
+					return err
+				}
+				files++
+				f, perr := parser.ParseFile(fset(), path, nil, parser.ImportsOnly)
+				if perr != nil {
+					return perr
+				}
+				rel, _ := filepath.Rel(root, path)
+				for _, imp := range f.Imports {
+					p := strings.Trim(imp.Path.Value, `"`)
+					short := strings.TrimPrefix(p, "github.com/yatishgoel/cux/")
+					if short == p { // stdlib or third party
+						continue
+					}
+					if !allowed(short) {
+						t.Errorf("%s reaches %s; a status snapshot that can reach Claude will end up shaped like Claude"+
+							" (reached from %s)", rel, short, pkg)
+						continue
+					}
+					if !closure[short] {
+						closure[short] = true
+						queue = append(queue, short)
+					}
+				}
+				return nil
+			})
+		if err != nil {
+			t.Fatal(err)
 		}
-		f, perr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if perr != nil {
-			return perr
-		}
-		rel, _ := filepath.Rel(root, path)
-		for _, imp := range f.Imports {
-			p := strings.Trim(imp.Path.Value, `"`)
-			short := strings.TrimPrefix(p, "github.com/yatishgoel/cux/")
-			if why, bad := forbidden[short]; bad {
-				t.Errorf("%s imports %s (%s); a status snapshot that can reach Claude will end up shaped like Claude",
-					rel, short, why)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	}
+
+	// Without this the whole rule passes on an empty or renamed
+	// directory, which is the failure mode it exists to prevent.
+	if files < 4 {
+		t.Fatalf("walked only %d .go files across %v; the guard has lost its subject", files, closure)
+	}
+	if !closure["internal/provider"] {
+		t.Error("status no longer reaches internal/provider; a status package that speaks no neutral vocabulary needs rewriting, not a green test")
 	}
 }
+
+// fset returns a fresh file set. Parsing is per-file here and nothing
+// resolves positions across files.
+func fset() *token.FileSet { return token.NewFileSet() }

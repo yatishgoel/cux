@@ -85,8 +85,12 @@ func TestNeitherProviderPresentIsStillAReport(t *testing.T) {
 // Every account in the snapshot is provider-qualified. A bare id or a
 // bare email is what lets two providers collide.
 func TestEveryAccountInTheSnapshotIsProviderQualified(t *testing.T) {
-	isolate(t)
+	home := isolate(t)
 	seedClaudeAccounts(t)
+	// Both providers. The first version seeded only Claude, so the test
+	// named after "provider-qualified throughout" never saw a Codex
+	// account — mislabelling them all as Claude left it green.
+	seedCodexLogin(t, home)
 
 	got := providerStatus(context.Background())
 
@@ -309,6 +313,10 @@ func seedClaudeAccountsWithEmail(t *testing.T, email string) {
 			Slot: slot, Email: addr,
 			UUID:    fmt.Sprintf("claude-uuid-%d", slot),
 			OrgUUID: "org-1",
+			// The Claude half of the redaction sweep carried no sentinel
+			// at all, so it asserted nothing. An alias is the only free-
+			// text field a Claude account has.
+			Alias: fmt.Sprintf("a%d", slot),
 		}
 	}
 	st := &store.State{
@@ -378,5 +386,145 @@ func seedClaudeUsage(t *testing.T) {
 	}
 	if err := usage.SaveCache(c); err != nil {
 		t.Fatalf("seeding usage cache: %v", err)
+	}
+}
+
+// A corrupt usage cache must not read as "never polled". Silence there
+// is indistinguishable from a fresh install.
+func TestACorruptUsageCacheIsReportedNotSwallowed(t *testing.T) {
+	home := isolate(t)
+	seedClaudeAccounts(t)
+	_ = home
+	// Written through the same helper production uses, so the fixture
+	// cannot drift from where the cache actually lives.
+	if err := usage.SaveCache(usage.Cache{"seed": {}}); err != nil {
+		t.Fatal(err)
+	}
+	corruptUsageCache(t)
+
+	got := providerStatus(context.Background())
+	claude, _ := got.Provider(provider.Claude)
+
+	if len(claude.Accounts) == 0 {
+		t.Fatal("a corrupt cache cost Claude its accounts")
+	}
+	if len(claude.Diagnostics) == 0 {
+		t.Fatal("a corrupt usage cache was indistinguishable from a fresh install")
+	}
+	var named bool
+	for _, d := range claude.Diagnostics {
+		if strings.Contains(d.Summary, "usage cache") {
+			named = true
+		}
+	}
+	if !named {
+		t.Errorf("diagnostics = %v, want one naming the cache", claude.Diagnostics)
+	}
+}
+
+// Two accounts sharing an email in different organizations are two
+// seats. A single legacy cache entry keyed on the bare email must not be
+// reported as both of their current usage — the collision requirement
+// failing at the data level while the keys stay correctly distinct.
+func TestOneLegacyCacheEntryIsNotReportedAsTwoAccountsUsage(t *testing.T) {
+	home := isolate(t)
+	st := &store.State{
+		Version: 1, ActiveSlot: 1, Sequence: []int{1, 2},
+		Accounts: map[int]store.Account{
+			1: {Slot: 1, Email: "me@example.test", OrgUUID: "org-A"},
+			2: {Slot: 2, Email: "me@example.test", OrgUUID: "org-B"},
+		},
+	}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	// Keyed on the bare email, as pre-seat-keyed entries were.
+	c := usage.Cache{"me@example.test": usage.AccountUsage{
+		PolledAt: time.Now().UTC(),
+		FiveHour: &usage.Window{Utilization: 97},
+	}}
+	if err := usage.SaveCache(c); err != nil {
+		t.Fatal(err)
+	}
+	_ = home
+
+	got := providerStatus(context.Background())
+	claude, _ := got.Provider(provider.Claude)
+
+	var withUsage []string
+	for _, a := range claude.Accounts {
+		if a.Usage != nil {
+			withUsage = append(withUsage, a.Ref.WorkspaceID)
+		}
+	}
+	if len(withUsage) > 1 {
+		t.Errorf("one legacy reading was attributed to %d accounts (%v)", len(withUsage), withUsage)
+	}
+}
+
+// The active account is named, not left for a reader to work out.
+func TestTheActiveClaudeAccountIsMarked(t *testing.T) {
+	isolate(t)
+	seedClaudeAccounts(t)
+
+	got := providerStatus(context.Background())
+	claude, _ := got.Provider(provider.Claude)
+
+	var active []string
+	for _, a := range claude.Accounts {
+		if a.Active {
+			active = append(active, a.Ref.AccountID)
+		}
+	}
+	if len(active) != 1 {
+		t.Fatalf("%d accounts marked active, want exactly 1", len(active))
+	}
+	if active[0] != "claude-uuid-1" {
+		t.Errorf("active = %q, want the account in ActiveSlot", active[0])
+	}
+}
+
+// Codex has no active account, and every account being false is how the
+// snapshot says so.
+func TestCodexMarksNoAccountActive(t *testing.T) {
+	home := isolate(t)
+	seedCodexLogin(t, home)
+
+	got := providerStatus(context.Background())
+	codexSt, _ := got.Provider(provider.Codex)
+
+	for _, a := range codexSt.Accounts {
+		if a.Active {
+			t.Errorf("Codex marked %s active; cux does not manage a Codex active account", a.Ref.AccountID)
+		}
+	}
+}
+
+// corruptUsageCache overwrites the cache wherever it lives.
+func corruptUsageCache(t *testing.T) {
+	t.Helper()
+	// SaveCache has just created it, so a walk finds exactly one.
+	var found string
+	root, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		if filepath.Base(path) == "usage-cache.json" {
+			found = path
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == "" {
+		t.Fatal("no usage cache was written, so this test would assert nothing")
+	}
+	if err := os.WriteFile(found, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

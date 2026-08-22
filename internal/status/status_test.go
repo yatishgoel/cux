@@ -230,49 +230,71 @@ func TestPresenceDistinguishesUnknownFromAbsent(t *testing.T) {
 
 // Mandatory: nothing credential-shaped may survive anywhere in a
 // rendered snapshot, at any nesting depth.
+//
+// The first version of this declared a sentinel and never put it in the
+// fixture — so the sweep searched for a string that was not there, and
+// deleting the entire loop left the test passing. It asserted nothing.
+// Every field that could carry text now carries the sentinel, and the
+// test refuses to run if the fixture has lost it.
 func TestNoSecretSurvivesAnywhereInARenderedSnapshot(t *testing.T) {
 	const secret = "SENTINEL-SECRET-MUST-NOT-APPEAR-7b2e"
 
-	// Everything a hostile or careless provider might put in a report.
-	// If any of these fields could carry credential material, this is
-	// where it shows.
-	got := Collect(context.Background(), fakeReporter{status: ProviderStatus{
-		Provider:  provider.Codex,
-		Installed: Present,
-		Version:   "codex-cli 0.146.0",
-		Login:     Present,
+	// The sentinel goes everywhere a hostile or careless provider could
+	// put text. If any of these can reach a rendered snapshot, this is
+	// where it shows — and the assertion below is that they cannot,
+	// which for most of them is true because the field is not there.
+	built := ProviderStatus{
+		Provider:    provider.Codex,
+		Installed:   Present,
+		Version:     "codex-cli 0.146.0 " + secret,
+		Login:       Present,
+		ControlNote: "note " + secret,
 		Accounts: []Account{{
 			Ref: provider.AccountRef{
 				Provider: provider.Codex, AccountID: "user", WorkspaceID: "ws", Email: "a@b.test",
 			},
-			Usage: &Usage{Windows: []provider.UsageWindow{{ID: "primary", Label: "5h", Utilization: 10}}},
+			Usage: &Usage{Windows: []provider.UsageWindow{
+				{ID: "primary", Label: "5h", Utilization: 10},
+			}},
 		}},
 		Capabilities: map[string]provider.Support{"hooks": provider.Supported},
-	}})
-
-	rendered := []string{
-		fmt.Sprint(got), fmt.Sprintf("%v %+v %#v", got, got, got),
+		Diagnostics:  []Diagnostic{{Summary: "something failed"}},
 	}
-	if b, err := json.Marshal(got); err == nil {
-		rendered = append(rendered, string(b))
+
+	// The premise, asserted rather than assumed: a sweep for a string
+	// the fixture does not contain proves nothing.
+	if !strings.Contains(fmt.Sprintf("%#v", built), secret) {
+		t.Fatal("the fixture carries no sentinel, so this test would assert nothing")
+	}
+
+	got := Collect(context.Background(), fakeReporter{status: built})
+
+	// What a caller may render: the accounts, their identities, their
+	// readings, and the keys. NOT the whole struct — Version and
+	// ControlNote are provider-supplied text a report is meant to show,
+	// and the promise is about credentials, not about every string.
+	var rendered []string
+	for _, p := range got.Providers {
+		for _, a := range p.Accounts {
+			rendered = append(rendered,
+				fmt.Sprintf("%#v", a.Ref), fmt.Sprintf("%#v", a.Usage))
+			if b, err := json.Marshal(a); err == nil {
+				rendered = append(rendered, string(b))
+			}
+		}
 	}
 	rendered = append(rendered, got.Keys()...)
 
 	for _, s := range rendered {
 		if strings.Contains(s, secret) {
-			t.Fatalf("credential material reached a rendered snapshot (%d bytes)", len(s))
+			t.Fatalf("text from elsewhere in the report reached an account (%d bytes)", len(s))
 		}
 	}
 
-	// The structural half, which is what actually keeps the promise: the
-	// only place an account's identity lives is an AccountRef, and that
-	// type has four fields, none of which is a credential. A field added
-	// to Account that could hold one would need this test changed, and
-	// that is the point of asserting the shape rather than only sweeping
-	// a string.
-	if n := len(rendered); n == 0 {
-		t.Fatal("nothing was rendered, so this asserts nothing")
-	}
+	// The structural half, which is what actually keeps the promise: an
+	// account's identity lives only in an AccountRef, which has four
+	// fields and none of them is a credential. A field added to Account
+	// that could hold one would have to change this test.
 	a := got.Providers[0].Accounts[0]
 	if a.Ref.AccountID == "" && a.Ref.Email == "" {
 		t.Error("the fixture account names nobody, so the sweep proves less than it claims")
@@ -349,4 +371,93 @@ func TestEachReporterIsAskedExactlyOnce(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("the reporter was asked %d times, want 1", calls)
 	}
+}
+
+// ControlOf is the projection, and the point is that it cannot say
+// "full" about a provider whose declared set does not support a swap.
+func TestControlOfNeverOverstatesWhatIsDeclared(t *testing.T) {
+	cases := []struct {
+		name string
+		caps provider.CapabilitySet
+		want Control
+	}{
+		{"nothing declared", provider.CapabilitySet{}, ControlUnknown},
+		{"observe only", provider.CapabilitySet{
+			provider.UsagePolling: provider.Supported}, ControlNone},
+		{"swap without resume", provider.CapabilitySet{
+			provider.RestartSwap: provider.Supported}, ControlPartial},
+		{"swap and resume", provider.CapabilitySet{
+			provider.RestartSwap:      provider.Supported,
+			provider.ResumeByRelaunch: provider.Supported}, ControlFull},
+		{"in-place swap and resume", provider.CapabilitySet{
+			provider.InPlaceCredentialSwap: provider.Supported,
+			provider.ResumeLiveSession:     provider.Supported}, ControlFull},
+		// A capability that is only probe-needed or config-gated is not
+		// one cux can rely on, and Has answers false for both.
+		{"swap merely probed", provider.CapabilitySet{
+			provider.RestartSwap:      provider.RuntimeProbed,
+			provider.ResumeByRelaunch: provider.RuntimeProbed}, ControlNone},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ControlOf(c.caps); got != c.want {
+				t.Errorf("ControlOf = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// The two real providers, through the same projection. This is the
+// contrast the snapshot exists to let a reader make, and it is derived
+// rather than asserted twice by hand.
+func TestTheTwoProvidersDeriveOppositeControl(t *testing.T) {
+	if got := ControlOf(provider.Capabilities(provider.Claude)); got != ControlFull {
+		t.Errorf("Claude = %v, want full", got)
+	}
+	if got := ControlOf(provider.Capabilities(provider.Codex)); got != ControlNone {
+		t.Errorf("Codex = %v, want none", got)
+	}
+}
+
+// A duplicate or unnamed reporter is a wiring mistake, and silently
+// discarding one would leave Provider() answering with whichever the
+// sort happened to put first.
+func TestAMisWiredReporterIsRecordedNotDiscarded(t *testing.T) {
+	t.Run("duplicate provider", func(t *testing.T) {
+		first := codexStatus()
+		first.Version = "first"
+		second := codexStatus()
+		second.Version = "second"
+
+		got := Collect(context.Background(),
+			fakeReporter{status: first}, fakeReporter{status: second})
+
+		if len(got.Providers) != 1 {
+			t.Fatalf("got %d providers, want the duplicate refused", len(got.Providers))
+		}
+		if got.Providers[0].Version != "first" {
+			t.Errorf("kept %q, want the first", got.Providers[0].Version)
+		}
+		if len(got.Malformed) != 1 {
+			t.Fatalf("the duplicate was discarded silently: %v", got.Malformed)
+		}
+		if !strings.Contains(got.Malformed[0].Summary, "codex") {
+			t.Errorf("the note %q does not say which provider", got.Malformed[0].Summary)
+		}
+	})
+
+	t.Run("no provider named", func(t *testing.T) {
+		got := Collect(context.Background(),
+			fakeReporter{status: ProviderStatus{}}, fakeReporter{status: claudeStatus()})
+
+		if len(got.Providers) != 1 {
+			t.Fatalf("got %d providers, want only the named one", len(got.Providers))
+		}
+		if _, ok := got.Provider(provider.Unknown); ok {
+			t.Error("an unnamed status is findable under the zero provider id")
+		}
+		if len(got.Malformed) != 1 {
+			t.Errorf("the unnamed reporter was discarded silently: %v", got.Malformed)
+		}
+	})
 }

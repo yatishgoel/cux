@@ -11,7 +11,7 @@
 // the transcript layout, not wrapper.Runtime, Sessions or EventSource,
 // not switcher.Swapper, not the integration installer. In cmd/cux, which
 // may import all of those, nothing would stop it. Here the compiler
-// does, and ARCH-003 says so out loud.
+// does, and ARCH-005 says so out loud.
 //
 // # Why reporters rather than a Collect that knows both providers
 //
@@ -73,6 +73,28 @@ func (p Presence) String() string {
 }
 
 // Control is how much cux can drive a provider's runtime.
+//
+// # This is a projection, not a second model
+//
+// cux already models runtime control, decomposed and per-provider:
+// provider.CapabilitySet names InPlaceCredentialSwap, RestartSwap,
+// ResumeByRelaunch, InterruptProcess and the rest over a Support enum
+// that distinguishes implemented from config-gated from probe-needed.
+//
+// The first version of this restated that as a hand-written constant in
+// each reporter — ControlFull in cmd/cux, ControlNone in the Codex
+// reporter — which is a second vocabulary for the same fact, in a second
+// place, free to drift from the first. Review named it as exactly the
+// lowest-common-denominator collapse provider/capability.go's own
+// preamble rejects, and was right.
+//
+// So Control is DERIVED from the capability set and nothing sets it by
+// hand. It exists because a report needs one word for a person to read;
+// the structured answer travels beside it in Declared, and a caller that
+// needs to know which swap is available reads that instead of this.
+//
+// A provider that can restart-swap but not resume is Partial, not Full:
+// there is no honest single word for it, so the word says "some".
 type Control int
 
 const (
@@ -82,14 +104,43 @@ const (
 	// ControlNone: cux can observe this provider and cannot drive it.
 	ControlNone
 
-	// ControlFull: cux can launch, swap and resume this provider.
+	// ControlPartial: cux can drive some of it. Which parts is in
+	// Declared; this word only says "do not assume the rest".
+	ControlPartial
+
+	// ControlFull: cux can swap this provider's account and resume the
+	// session afterwards.
 	ControlFull
 )
+
+// ControlOf derives the summary from what a provider declares.
+//
+// Swapping is the capability the word is about: cux exists to move a
+// session between accounts, and a provider it cannot swap is one it
+// observes. Resuming afterwards is what makes a swap whole, so a
+// provider that can swap and cannot resume is Partial.
+func ControlOf(caps provider.CapabilitySet) Control {
+	if len(caps) == 0 {
+		return ControlUnknown
+	}
+	canSwap := caps.Has(provider.InPlaceCredentialSwap) || caps.Has(provider.RestartSwap)
+	canResume := caps.Has(provider.ResumeByRelaunch) || caps.Has(provider.ResumeLiveSession)
+	switch {
+	case canSwap && canResume:
+		return ControlFull
+	case canSwap:
+		return ControlPartial
+	default:
+		return ControlNone
+	}
+}
 
 func (c Control) String() string {
 	switch c {
 	case ControlNone:
 		return "none"
+	case ControlPartial:
+		return "partial"
 	case ControlFull:
 		return "full"
 	default:
@@ -105,7 +156,19 @@ func (c Control) String() string {
 type Account struct {
 	Ref provider.AccountRef
 
+	// Active marks the account a provider is currently using.
+	//
+	// A provider with no notion of an active account leaves this false
+	// for all of them, which is honest: false means "not the active one",
+	// and every account being false means there is no active one.
+	Active bool
+
 	// Usage is the most recent reading cux has, or nil if none.
+	//
+	// Nil is "cux has no reading", which covers both never-polled and
+	// could-not-read. The difference belongs in a Diagnostic on the
+	// provider, because it is a fact about cux's own state rather than
+	// about the account.
 	Usage *Usage
 }
 
@@ -154,7 +217,20 @@ type ProviderStatus struct {
 	// conclude "no runtime control" from an absent field is how a
 	// snapshot becomes misleading. Codex answers ControlNone in Phase 6
 	// with a reason beside it.
+	//
+	// Derived from Declared by ControlOf, never assigned by hand — see
+	// Control for why.
 	RuntimeControl Control
+
+	// Declared is what cux says it can do with this provider,
+	// independent of any probe. The structured answer RuntimeControl
+	// summarises.
+	//
+	// Kept apart from Capabilities below, which is what the installed
+	// runtime said about ITSELF. #90 required that separation and the
+	// two disagree already: Phase 0 called app-server's methods stable
+	// and 0.146.0's own help marks it experimental.
+	Declared provider.CapabilitySet
 
 	// ControlNote says WHY control is what it is, in words a person can
 	// act on. Empty is only acceptable for ControlFull.
@@ -173,6 +249,13 @@ type ProviderStatus struct {
 type Snapshot struct {
 	Providers []ProviderStatus
 	TakenAt   time.Time
+
+	// Malformed records reporters the snapshot refused.
+	//
+	// Not a per-provider Diagnostic, because the defect is that cux
+	// could not tell which provider it belonged to. Empty in every
+	// correctly wired build.
+	Malformed []Diagnostic
 }
 
 // Collect asks each reporter and assembles the result.
@@ -184,11 +267,32 @@ type Snapshot struct {
 // diagnostic on itself.
 func Collect(ctx context.Context, reporters ...Reporter) Snapshot {
 	out := Snapshot{TakenAt: time.Now().UTC()}
+	seen := map[provider.ID]bool{}
 	for _, r := range reporters {
 		if r == nil {
 			continue
 		}
-		out.Providers = append(out.Providers, r.Report(ctx))
+		st := r.Report(ctx)
+		// A reporter that names no provider, or a second one for a
+		// provider already reported, is a wiring mistake. Keeping both
+		// would leave Provider() returning whichever the sort put first
+		// and silently discarding the other — so the mistake is recorded
+		// where a reader will see it rather than hidden.
+		switch {
+		case !st.Provider.Known():
+			out.Malformed = append(out.Malformed, Diagnostic{
+				Summary: "a reporter returned a status naming no known provider",
+			})
+			continue
+		case seen[st.Provider]:
+			out.Malformed = append(out.Malformed, Diagnostic{
+				Summary: "more than one reporter described " + string(st.Provider) +
+					"; only the first is kept",
+			})
+			continue
+		}
+		seen[st.Provider] = true
+		out.Providers = append(out.Providers, st)
 	}
 	// Stable order so two runs render the same. Alphabetical by id
 	// rather than by registration, because a caller's argument order is

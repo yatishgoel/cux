@@ -356,3 +356,38 @@ func TestEverySupportStateNamesItself(t *testing.T) {
 		t.Errorf("Unsupported = %d, want 0 — the zero value must stay the safe one", int(Unsupported))
 	}
 }
+
+// CAPBRIDGE-001: no RuntimeProbed entry has been turned into an answer.
+//
+// #56 made "what resolves provider.RuntimeProbed" a Phase 6 acceptance
+// criterion and it is not met — codex.Features asks the binary about its
+// OWN feature names, and nothing maps those onto a Capability. This test
+// pins the gap so it is visible in the ledger rather than only in a
+// comment, and it FAILS the day the bridge lands, which is when the
+// inventory row and #103 need updating rather than the code.
+func TestNoCapabilityIsResolvedByAProbeYet(t *testing.T) {
+	for _, id := range []ID{Claude, Codex} {
+		caps := Capabilities(id)
+		if len(caps) == 0 {
+			t.Fatalf("%s declares no capabilities at all", id)
+		}
+		for cap, support := range caps {
+			if support == Unresolved {
+				t.Errorf("%s declares %s as Unresolved — a resolver now exists, so CAPBRIDGE-001 and #103 are stale",
+					id, cap)
+			}
+		}
+	}
+
+	// The premise: Codex still has entries waiting on a probe. If this
+	// stops being true the gap is closed and this test should go.
+	var probed int
+	for _, support := range Capabilities(Codex) {
+		if support == RuntimeProbed {
+			probed++
+		}
+	}
+	if probed == 0 {
+		t.Error("Codex has no RuntimeProbed entries left; the bridge appears to exist, so this test and CAPBRIDGE-001 are stale")
+	}
+}

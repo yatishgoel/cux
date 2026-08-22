@@ -257,3 +257,42 @@ func TestReportingNeverWritesToTheCodexHome(t *testing.T) {
 		t.Error("reporting changed the Codex home")
 	}
 }
+
+// A binary that resolves and cannot answer --version is Present with a
+// reason, not Present with an empty field and silence.
+func TestABinaryThatCannotAnswerItsVersionSaysSo(t *testing.T) {
+	noCodex(t)
+	t.Setenv(codex.EnvBin, fakeBin(t, `
+case "$1 $2" in
+  "--version ") echo "boom" >&2; exit 3 ;;
+  "features list") echo "hooks   stable   true" ;;
+esac`))
+
+	got := NewCodexReporter().Report(context.Background())
+
+	if got.Installed != Present {
+		t.Errorf("Installed = %v, want Present — the binary is there", got.Installed)
+	}
+	if len(got.Diagnostics) == 0 {
+		t.Fatal("the version probe failed and nothing said so")
+	}
+	if !strings.Contains(got.Diagnostics[0].Summary, "version probe") {
+		t.Errorf("diagnostic = %q, want it to name what failed", got.Diagnostics[0].Summary)
+	}
+}
+
+// Runtime control is derived from what cux declares, so it cannot drift
+// from the capability set the rest of cux reads.
+func TestCodexRuntimeControlIsDerivedNotHardcoded(t *testing.T) {
+	noCodex(t)
+
+	got := NewCodexReporter().Report(context.Background())
+
+	if got.RuntimeControl != ControlOf(provider.Capabilities(provider.Codex)) {
+		t.Errorf("RuntimeControl = %v, want it derived from the declared capability set",
+			got.RuntimeControl)
+	}
+	if len(got.Declared) == 0 {
+		t.Error("the declared capability set did not reach the report")
+	}
+}
