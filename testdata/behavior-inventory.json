@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 295,
+    "INTENDED": 307,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2550,6 +2550,102 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestNoOutcomeEverSurfacesCredentialMaterial",
       "source": "internal/providers/codex test suite",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-001",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestRunRefusesAnyArgvNobodyVouchedFor",
+      "source": "codex.allowedProbes",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-002",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAStageContainingASpaceIsNotSplit",
+      "source": "codex.parseFeatures",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-003",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAStageCuxHasNeverSeenIsNotGuessedAt",
+      "source": "codex.Stage",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-004",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestARemovedFeatureIsUnsupportedEvenWhenEnabled",
+      "source": "codex.Feature.Support",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-005",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestEveryStageMapsWithoutFlattery",
+      "source": "codex.Feature.Support",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-006",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAFailedProbeIsUnresolvedNotUnsupported",
+      "source": "provider.Unresolved",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-007",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAPartlyUnreadableTableIsReportedNotSilentlyHalved",
+      "source": "codex.parseFeatures",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-008",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAHungProbeHonoursTheCallersDeadline",
+      "source": "codex.Features",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-009",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheProbeNeitherReadsStdinNorCarriesCredentials",
+      "source": "codex.withoutCredentials",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-010",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestALeadingHeaderRowIsToleratedWithoutHidingRealDamage",
+      "source": "codex.parseFeatures",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-011",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestNeitherColumnCanRepaintTheTerminal",
+      "source": "codex.parseFeatures",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-012",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAStageWithNoCaseAtAllAnswersUnresolved",
+      "source": "codex.Feature.Support",
       "future_phase": 6
     }
   ]

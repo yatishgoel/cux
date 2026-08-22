@@ -90,7 +90,7 @@ func TestClaudeDeclarationIsCoherent(t *testing.T) {
 			t.Errorf("Claude declares %s, which AllCapabilities does not list", c)
 		}
 		switch s {
-		case Supported, ConfigGated, RuntimeProbed, Unsupported:
+		case Supported, ConfigGated, RuntimeProbed, Unsupported, Unresolved:
 		default:
 			t.Errorf("Claude declares %s with an unnamed support state %d", c, s)
 		}
@@ -327,5 +327,32 @@ func TestNothingClaudeLacksIsDeclaredSupported(t *testing.T) {
 		if _, present := claude[c]; present {
 			t.Errorf("%s is declared for Claude; capabilities it lacks should be absent, not listed", c)
 		}
+	}
+}
+
+// Every Support value names itself. A state whose String falls through
+// to the default reports as "unsupported", which for Unresolved would be
+// precisely the confusion it was added to prevent.
+func TestEverySupportStateNamesItself(t *testing.T) {
+	want := map[Support]string{
+		Unsupported:   "unsupported",
+		Supported:     "supported",
+		ConfigGated:   "config-gated",
+		RuntimeProbed: "runtime-probed",
+		Unresolved:    "unresolved",
+	}
+	seen := map[string]Support{}
+	for s, name := range want {
+		if got := s.String(); got != name {
+			t.Errorf("Support(%d).String() = %q, want %q", int(s), got, name)
+		}
+		if prev, dup := seen[name]; dup {
+			t.Errorf("Support(%d) and Support(%d) both name themselves %q",
+				int(prev), int(s), name)
+		}
+		seen[name] = s
+	}
+	if Unsupported != 0 {
+		t.Errorf("Unsupported = %d, want 0 — the zero value must stay the safe one", int(Unsupported))
 	}
 }

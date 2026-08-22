@@ -182,7 +182,37 @@ func resolve() (string, error) {
 // No shell. The arguments are compile-time constants in this package and
 // nothing a user supplies reaches them, but going through a shell would
 // make that a property of the callers rather than of this function.
+// allowedProbes is every argv this package may hand to a Codex binary.
+//
+// A whitelist, because the alternative was shown not to work. The rule
+// "only read-only subcommands" lived in a comment and in a test that
+// inspected the argv CONSTANT — and review demonstrated that inserting
+// one line calling run(ctx, path, "features", "enable", ...) left the
+// entire suite green while every capability probe wrote the user's
+// config.toml. A rule enforced only where somebody remembers to look is
+// not enforced.
+//
+// The neighbourhood is genuinely hostile: `codex features enable` and
+// `codex features disable` write config.toml, `--config`/-c overrides
+// any setting, and `--enable`/`--disable` exist as options on `list`
+// itself. Every one of them is one token away from an argv that is
+// already correct.
+//
+// Adding an entry is deliberate and reviewable, which is the point.
+var allowedProbes = map[string]bool{
+	"--version":     true,
+	"features list": true,
+}
+
+// run executes one whitelisted probe and returns its stdout.
 func run(parent context.Context, path string, args ...string) (string, error) {
+	// Before the timeout, before the pipes, before anything: an argv
+	// nobody has vouched for does not reach exec.
+	if !allowedProbes[strings.Join(args, " ")] {
+		return "", fmt.Errorf("codex: refusing to run %q — not a probe cux has established is read-only",
+			firstLine(strings.Join(args, " ")))
+	}
+
 	ctx, cancel := context.WithTimeout(parent, probeTimeout)
 	defer cancel()
 
@@ -191,6 +221,12 @@ func run(parent context.Context, path string, args ...string) (string, error) {
 	// hold its slot until the timeout, and there is nothing to type at
 	// `--version`.
 	cmd.Stdin = nil
+	// A probe asks what the binary IS, never what it can do on the
+	// user's behalf, so it has no business holding credentials. Review
+	// found the test that claimed this asserting a property nothing
+	// implemented — it passed only because the developer's shell did not
+	// export the variable, and failed the moment it did.
+	cmd.Env = withoutCredentials(os.Environ())
 	// Cancelling the context kills the child cux started — and not the
 	// grandchildren it started. `codex` on PATH is commonly a shell or
 	// JavaScript shim that re-executes the real binary, so the process
@@ -351,4 +387,35 @@ func version(s string, loc []int) (Version, bool) {
 		return Version{}, false
 	}
 	return Version{Major: major, Minor: minor, Patch: patch}, true
+}
+
+// credentialEnv names the variables a Codex probe must not inherit.
+//
+// Not a security boundary — anything the child can read, it can read
+// from disk. It is about intent: a probe that authenticates is a probe
+// that can be billed, rate-limited, or logged as the user, and none of
+// those belong in "which version is this".
+var credentialEnv = []string{
+	"CODEX_API_KEY",
+	"OPENAI_API_KEY",
+	"OPENAI_API_BASE",
+	"AZURE_OPENAI_API_KEY",
+}
+
+func withoutCredentials(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		drop := false
+		for _, banned := range credentialEnv {
+			if name == banned {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
