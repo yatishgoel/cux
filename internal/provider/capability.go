@@ -196,10 +196,12 @@ const (
 	// A distinct state rather than an optimistic Supported because the
 	// honest answer to "can this provider do X?" is sometimes "ask it".
 	//
-	// NOTE: this was written before anything resolved it. A resolver
-	// exists now — see codex.Capabilities — so the state records a
-	// mechanism rather than only an intention. Providers with no prober
-	// still leave it unresolved, which stays the safe direction.
+	// NOTE: still nothing resolves this state. codex.Features can ask a
+	// Codex binary which of ITS OWN features are present, but no mapping
+	// exists from a Codex feature name to a Capability here, so no
+	// RuntimeProbed entry has yet been turned into an answer. The oracle
+	// is built and the bridge is not. Until it is, this state records an
+	// intention, which is the safe direction and remains deliberate.
 	RuntimeProbed
 
 	// Unresolved: a probe was needed and did not produce an answer —

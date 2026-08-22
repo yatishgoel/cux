@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/yatishgoel/cux/internal/provider"
@@ -122,28 +121,33 @@ func Features(ctx context.Context) ([]Feature, error) {
 // last, and the stage is everything between.
 func parseFeatures(out string) ([]Feature, error) {
 	var features []Feature
-	var malformed int
+	var malformed []int
+	var rows int
 
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
+		rows++
 		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			malformed++
-			continue
+		enabled, ok := false, false
+		if len(fields) >= 3 {
+			enabled, ok = parseBool(fields[len(fields)-1])
 		}
-		enabled, ok := parseBool(fields[len(fields)-1])
 		if !ok {
 			// Without a trailing true/false there is no way to tell
 			// where the stage ends, so the row is not guessed at.
-			malformed++
+			malformed = append(malformed, rows-1)
 			continue
 		}
 		raw := strings.Join(fields[1:len(fields)-1], " ")
 		features = append(features, Feature{
-			Name:     fields[0],
+			// firstLine on BOTH, not just the stage. These strings go to
+			// diagnostics, and a name is as good a place to hide an ANSI
+			// escape as a stage is; sanitising one and not the other is
+			// the hazard closed inconsistently.
+			Name:     firstLine(fields[0]),
 			Stage:    stages[raw], // absent -> StageUnrecognised
 			RawStage: firstLine(raw),
 			Enabled:  enabled,
@@ -151,18 +155,29 @@ func parseFeatures(out string) ([]Feature, error) {
 	}
 
 	if len(features) == 0 {
-		if malformed > 0 {
+		if len(malformed) > 0 {
 			return nil, fmt.Errorf("codex: %s printed %d rows and none were readable",
-				strings.Join(featuresArgv, " "), malformed)
+				strings.Join(featuresArgv, " "), len(malformed))
 		}
 		return nil, fmt.Errorf("codex: %s printed nothing", strings.Join(featuresArgv, " "))
+	}
+	// One unreadable row, and it is the first, is a column header — an
+	// ordinary thing for a table command to grow. Reporting that forever
+	// would have every consumer discard a perfectly good answer because
+	// Codex added a caption.
+	//
+	// Narrow on purpose: only the first row, only when nothing else is
+	// unreadable. A genuinely broken first row alongside any other
+	// failure is still reported.
+	if len(malformed) == 1 && malformed[0] == 0 {
+		return features, nil
 	}
 	// Some readable rows and some not is reported, not silently halved:
 	// a caller told "42 features" when the binary listed 100 would draw
 	// conclusions from a table it does not know is partial.
-	if malformed > 0 {
+	if len(malformed) > 0 {
 		return features, fmt.Errorf("codex: %d of %d rows from %s were unreadable",
-			malformed, malformed+len(features), strings.Join(featuresArgv, " "))
+			len(malformed), rows, strings.Join(featuresArgv, " "))
 	}
 	return features, nil
 }
@@ -178,16 +193,24 @@ func parseBool(s string) (bool, bool) {
 	}
 }
 
-// Support maps one feature's observed state onto the neutral model.
+// Support projects one feature's observed state onto the neutral model.
 //
-// Deliberately unflattering:
+// Lossy on purpose, and the loss is recoverable: Feature keeps Stage and
+// RawStage, so a caller that needs the difference between "experimental"
+// and "removed" reads the Feature. Support answers only the question the
+// type exists to answer — how firmly is this established.
 //
 //   - stable and enabled is Supported;
-//   - stable and disabled is ConfigGated — cux would have it if the user
-//     turned it on, which is exactly what ConfigGated means;
-//   - experimental and under-development are NOT the stable surface, and
-//     a thing that may change or vanish next release is not something to
-//     build a swap on. Reported as their own stage, never Supported;
+//   - stable and disabled is ConfigGated. Exactly the documented
+//     meaning: turning it on in Codex's config makes it available;
+//   - experimental, under development and deprecated are Unsupported.
+//     Not because they are absent — they are right there — but because
+//     Support records what cux may build on, and the binary does not
+//     promise these. A thing that may change or vanish next release is
+//     not something to hang a swap on, and an earlier draft that mapped
+//     them to ConfigGated said something false twice over: that cux
+//     implements them, and that an ALREADY-ENABLED experimental feature
+//     is waiting on configuration;
 //   - removed is Unsupported;
 //   - a stage cux does not recognise is Unresolved, not a guess.
 func (f Feature) Support() provider.Support {
@@ -197,12 +220,7 @@ func (f Feature) Support() provider.Support {
 			return provider.Supported
 		}
 		return provider.ConfigGated
-	case StageExperimental, StageUnderDevelopment, StageDeprecated:
-		// Present in the binary, not part of what it promises. Config
-		// still gates it, so a caller can see it is reachable — but it
-		// never reads as Supported.
-		return provider.ConfigGated
-	case StageRemoved:
+	case StageExperimental, StageUnderDevelopment, StageDeprecated, StageRemoved:
 		return provider.Unsupported
 	case StageUnrecognised:
 		return provider.Unresolved
@@ -234,27 +252,36 @@ func Capabilities(ctx context.Context, want []string) (map[string]provider.Suppo
 
 	seen := make(map[string]Feature, len(features))
 	for _, f := range features {
+		// Last row wins, and it does not matter: Codex prints each
+		// feature once. Noted so a future duplicate is a known
+		// behaviour rather than a discovered one.
 		seen[f.Name] = f
 	}
+	// "Not listed" only means "genuinely absent" when the whole table
+	// was readable. With a partial table, a name's absence may simply
+	// be the row cux could not parse — and reporting that as Unsupported
+	// is the exact lie Unresolved exists to prevent, produced by the
+	// very function whose doc promises otherwise.
+	complete := err == nil
 	for _, name := range want {
 		f, ok := seen[name]
-		if !ok {
-			// The probe answered and this binary has no such feature.
-			// That is a real "no", unlike a probe that never ran.
+		switch {
+		case ok:
+			out[name] = f.Support()
+		case complete:
+			// The probe answered in full and this binary has no such
+			// feature. That is a real "no".
 			out[name] = provider.Unsupported
-			continue
+		default:
+			out[name] = provider.Unresolved
 		}
-		out[name] = f.Support()
 	}
 	return out, err
 }
 
-// Names returns the feature names, sorted, for diagnostics.
-func Names(features []Feature) []string {
-	out := make([]string, 0, len(features))
-	for _, f := range features {
-		out = append(out, f.Name)
-	}
-	sort.Strings(out)
-	return out
-}
+// A feature that has been RENAMED is the one change that yields a
+// confident falsehood rather than an error: the old name is simply not
+// in a fully-readable table, so it reports Unsupported. There is no
+// second source to catch it from here. Every other drift — a new stage,
+// a reordered or extra column, colour, a translated table — degrades to
+// Unresolved or to an outright error.

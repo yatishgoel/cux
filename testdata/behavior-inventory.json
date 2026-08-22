@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 303,
+    "INTENDED": 307,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2556,8 +2556,8 @@
       "id": "CODEXCAP-001",
       "area": "providers/codex",
       "classification": "INTENDED",
-      "test": "internal/providers/codex.TestTheProbeAsksForNothingButFeaturesList",
-      "source": "codex.featuresArgv",
+      "test": "internal/providers/codex.TestRunRefusesAnyArgvNobodyVouchedFor",
+      "source": "codex.allowedProbes",
       "future_phase": 6
     },
     {
@@ -2614,6 +2614,38 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestAHungProbeHonoursTheCallersDeadline",
       "source": "codex.Features",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-009",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheProbeNeitherReadsStdinNorCarriesCredentials",
+      "source": "codex.withoutCredentials",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-010",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestALeadingHeaderRowIsToleratedWithoutHidingRealDamage",
+      "source": "codex.parseFeatures",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-011",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestNeitherColumnCanRepaintTheTerminal",
+      "source": "codex.parseFeatures",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXCAP-012",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAStageWithNoCaseAtAllAnswersUnresolved",
+      "source": "codex.Feature.Support",
       "future_phase": 6
     }
   ]
