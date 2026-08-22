@@ -51,7 +51,17 @@ jobs:
         # The concurrency work in #14, #33 and #35 is only meaningfully
         # covered under -race; these are the packages that serialise
         # file-backed read-modify-write cycles.
-        run: go test -race ./internal/store/... ./internal/history/... ./internal/switcher/... ./internal/wrapper/...
+        #
+        # providers/codex and monitor were added after a Phase 6 audit
+        # pointed out the gap: codex spawns subprocesses, races a
+        # completing write against a retry loop, and runs an HTTP client,
+        # while monitor coalesces refreshes across goroutines. Both are
+        # exactly the shape this step exists for, and neither was in it.
+        run: >
+          go test -race
+          ./internal/store/... ./internal/history/... ./internal/switcher/...
+          ./internal/wrapper/... ./internal/providers/... ./internal/monitor/...
+          ./internal/status/...
 
   cross-build:
     name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
