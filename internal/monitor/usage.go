@@ -196,10 +196,18 @@ func poll(src UsageSource, req provider.UsageRequest) (usage.AccountUsage, error
 	// consumer reads as room, so a fully exhausted account reported
 	// capacity with a fresh timestamp and no error.
 	//
-	// #82 removed that premise: unmodelled windows are preserved rather
-	// than dropped, so an all-unmodelled reading is now a real reading.
-	// What is left to check is the thing the old guard was standing in
-	// for — that nothing went missing on the way in.
+	// #82 removed that premise twice over: unmodelled windows are
+	// preserved, and a known id with the wrong role or a duplicate goes
+	// to Other rather than being dropped. So conversion is total and
+	// nothing can currently make this fire — removing it changes no
+	// test, which is stated here rather than discovered by someone
+	// deleting it as dead.
+	//
+	// It stays because totality is a property of two functions in
+	// another package, and the cost of checking it here is one integer
+	// comparison on a path that then makes an HTTPS request.
+	// TestConversionKeepsEveryWindow pins the property; this catches the
+	// day it stops holding, in production rather than in a test.
 	if got, want := converted.WindowCount(), len(snap.Windows); got != want {
 		return usage.AccountUsage{}, fmt.Errorf(
 			"monitor: the reading has %d window(s) and %d survived conversion; "+

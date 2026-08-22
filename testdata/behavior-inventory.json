@@ -4,7 +4,7 @@
   "phase": 5,
   "counts": {
     "INTENDED": 274,
-    "UNRESOLVED": 6,
+    "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
   "behaviors": [
@@ -2028,7 +2028,7 @@
       "id": "USAGESRC-004",
       "area": "monitor",
       "classification": "INTENDED",
-      "test": "internal/monitor.TestPollRefusesAReadingThatLosesAWindow",
+      "test": "internal/monitor.TestConversionKeepsEveryWindow",
       "source": "monitor.poll",
       "future_phase": 5
     },
@@ -2332,7 +2332,7 @@
       "id": "USAGECACHE-002",
       "area": "usage",
       "classification": "INTENDED",
-      "test": "internal/usage.TestCacheKeysAreProviderNamespacedExceptClaude",
+      "test": "internal/usage.TestNoTwoProviderKeyPairsShareACacheKey",
       "source": "usage.CacheKeyFor",
       "future_phase": 6
     },
@@ -2351,6 +2351,14 @@
       "test": "internal/usage.TestUnmodelledWindowsDoNotDriveThresholds",
       "source": "usage.IsOverThreshold",
       "future_phase": 6
+    },
+    {
+      "id": "USAGECACHE-005",
+      "area": "monitor",
+      "classification": "UNRESOLVED",
+      "test": "internal/monitor.TestEveryCachedAccountIsClaudeWhileReadersDoNotNamespace",
+      "source": "monitor.refreshOne",
+      "future_phase": 7
     },
     {
       "id": "ARCH-004",

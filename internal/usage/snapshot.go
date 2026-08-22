@@ -93,6 +93,10 @@ var windowSpecs = []windowSpecEntry{
 // "no information" — never as zero utilisation and never as exhausted.
 // Emitting it as a zero-valued window would turn "unknown" into "empty",
 // which reads as room.
+// Note on ordering: the named four are emitted in windowSpecs order and
+// Other follows, so a provider that interleaved them sees them
+// regrouped on the way back out. Display order only — nothing decides on
+// position.
 func (u AccountUsage) Snapshot(account provider.AccountRef) provider.UsageSnapshot {
 	s := provider.UsageSnapshot{
 		Account:      account,
@@ -152,6 +156,23 @@ func FromSnapshot(s provider.UsageSnapshot) AccountUsage {
 	u := AccountUsage{PolledAt: s.PolledAt, TokenExpired: s.TokenExpired}
 	for _, w := range s.Windows {
 		spec, known := byID[w.ID]
+		if known && (w.Role != spec.role || spec.get(u) != nil) {
+			// A known id whose role disagrees with the spec, or a second
+			// window claiming an id already filled.
+			//
+			// Neither may be written into the field: the first is the
+			// laundering this function exists to refuse — a
+			// deprioritising window read back as decisive — and the
+			// second would silently overwrite the first.
+			//
+			// Neither may be dropped either, now that losing a window
+			// fails the whole poll. Dropping made the anti-laundering
+			// rule and the anti-loss guard contradict each other, and a
+			// provider that tripped it would have had every poll fail
+			// forever with its cache entry never updating. Kept as
+			// unmodelled instead: preserved, and inert.
+			known = false
+		}
 		if !known {
 			// Not one of Claude's four. Kept rather than dropped: a
 			// provider whose windows are none of these used to convert
@@ -169,14 +190,8 @@ func FromSnapshot(s provider.UsageSnapshot) AccountUsage {
 			})
 			continue
 		}
-		// The role must match, not just the id. Writing a window marked
-		// ignored into a field IsOverThreshold reads would launder it
-		// into a decision — converting a role-annotated shape into a
-		// role-free one is exactly where that annotation can be lost, so
-		// it is checked here rather than trusted.
-		if w.Role != spec.role {
-			continue
-		}
+		// The role match is checked above, where a mismatch is routed to
+		// Other rather than dropped.
 		spec.set(&u, &Window{Utilization: w.Utilization, ResetsAt: w.ResetsAt})
 	}
 	return u

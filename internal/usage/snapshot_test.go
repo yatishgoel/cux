@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 func ref() provider.AccountRef {
@@ -631,5 +632,67 @@ func TestUnmodelledWindowsDoNotDriveThresholds(t *testing.T) {
 	over, reason := IsOverThreshold(entry, Thresholds{FiveHour: 80, SevenDay: 80})
 	if over {
 		t.Errorf("an unmodelled window drove a threshold decision: %q", reason)
+	}
+}
+
+// Claude's keys pass through verbatim — including a pathological one.
+//
+// An earlier version escaped the separator, which made the invariant
+// "Claude keys are unchanged" false for exactly one input. The length
+// prefix closes the collision without touching any key, so the
+// invariant is now unconditional and the residual risk is bounded by
+// validation instead — see TestRealCacheKeysContainNoSeparator.
+func TestClaudeKeysArePassedThroughUnconditionally(t *testing.T) {
+	for _, key := range []string{"a@x.test", "uuid|org", "", "a\x00b", "5\x00codexa@x.test"} {
+		if got := CacheKeyFor(provider.Claude, key); got != key {
+			t.Errorf("CacheKeyFor(claude, %q) = %q, want it unchanged", key, got)
+		}
+	}
+}
+
+// Injectivity is a property of the function, not of its callers.
+//
+// Two earlier versions were not injective. The first escaped nothing, so
+// a Claude key that looked namespaced forged one. The second escaped the
+// separator and then joined with it, which merges runs — ("a", "\x00")
+// and ("a\x00", "") both mapped to "a\x00\x00\x00". A length prefix
+// makes the id unambiguously recoverable.
+func TestNoTwoProviderKeyPairsShareACacheKey(t *testing.T) {
+	ids := []provider.ID{provider.Codex, "gemini", "", "a\x00", "a", "10", "1"}
+	keys := []string{"a@x.test", "", "a\x00b", "b", "codex\x00a@x.test", "\x00", "0\x00a"}
+
+	seen := map[string][2]string{}
+	for _, id := range ids {
+		for _, k := range keys {
+			got := CacheKeyFor(id, k)
+			if prev, dup := seen[got]; dup {
+				t.Errorf("(%q,%q) and (%q,%q) both map to %q", id, k, prev[0], prev[1], got)
+			}
+			seen[got] = [2]string{string(id), k}
+		}
+	}
+}
+
+// The one collision the design accepts, and why it cannot be reached.
+//
+// A Claude key is returned verbatim, so one shaped like a namespaced key
+// — digits, a NUL, a provider id — would collide. Closing that would
+// mean tagging Claude's keys too, moving every entry in every existing
+// usage-cache.json.
+//
+// The trade holds because no real key contains a NUL. That is asserted
+// here rather than left as a comment about a validator in another file.
+func TestRealCacheKeysContainNoSeparator(t *testing.T) {
+	for _, email := range []string{"a@x.test", "first.last+tag@sub.example.co.uk", "A_b-c%d@e.io"} {
+		if err := store.ValidateEmail(email); err != nil {
+			t.Fatalf("fixture %q is not a valid email: %v", email, err)
+		}
+		if strings.Contains(email, "\x00") {
+			t.Errorf("a valid email contains the separator: %q", email)
+		}
+	}
+	// And the validator refuses one that does.
+	if err := store.ValidateEmail("a\x00b@x.test"); err == nil {
+		t.Error("ValidateEmail admitted a NUL, which would let a key forge a namespace")
 	}
 }

@@ -23,7 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+	"strconv"
 	"time"
 
 	"github.com/yatishgoel/cux/internal/atomicfile"
@@ -100,6 +100,11 @@ type NamedWindow struct {
 // AccountUsage stopped being comparable with == when it gained a slice.
 // Written out rather than reached for with reflect.DeepEqual so that a
 // field added later has to be considered here.
+//
+// Order in Other is significant: it is the order the provider reported,
+// Snapshot preserves it, and two readings that differ only by a reorder
+// compare unequal. A caller asking "did the reading change?" will see a
+// pure reorder as a change.
 func (u AccountUsage) Equal(v AccountUsage) bool {
 	if !u.PolledAt.Equal(v.PolledAt) || u.TokenExpired != v.TokenExpired {
 		return false
@@ -162,22 +167,31 @@ type Cache map[string]AccountUsage
 // this is a key derivation, not an authorisation, and the refusals live
 // where a provider is actually acted on.
 func CacheKeyFor(id provider.ID, key string) string {
-	// Escaped first, in every branch. A Claude key containing the
-	// separator would otherwise equal a namespaced one — CacheKeyFor
-	// (Claude, "codex\x00a@x.test") and CacheKeyFor(Codex, "a@x.test")
-	// are the same string — so one provider's entry could be forged
-	// through the other's.
-	//
-	// Not reachable through store.ValidateEmail, which admits no NUL,
-	// nor through a uuid. Escaped anyway: "the validator prevents it" is
-	// a property of a different file, and a real Claude key has no
-	// separator so this leaves every one of them byte-identical.
-	key = strings.ReplaceAll(key, cacheKeySep, cacheKeySep+cacheKeySep)
 	if id == provider.Claude {
 		return key
 	}
-	return string(id) + cacheKeySep + key
+	// Length-prefixed, not escaped.
+	//
+	// Escaping the separator and then joining with it is not injective:
+	// the runs merge. ("a", "\x00") and ("a\x00", "") both escape-and-join
+	// to "a\x00\x00\x00", so two different providers could share a cache
+	// entry. The injectivity test found that, having already found the
+	// unescaped version.
+	//
+	// A length prefix makes the id unambiguously recoverable, so no two
+	// (provider, key) pairs collide for any inputs at all.
+	return strconv.Itoa(len(id)) + cacheKeySep + string(id) + key
 }
+
+// The one input for which this is not injective is a CLAUDE key that
+// happens to look like a namespaced one — digits, a NUL, a provider id.
+// Closing it would mean tagging Claude's keys too, which would move
+// every entry in every existing usage-cache.json.
+//
+// That trade is deliberate: compatibility with what users already have,
+// against a collision that needs a NUL inside an email or a uuid.
+// store.ValidateEmail admits no NUL, and TestRealCacheKeysContainNoSeparator
+// is what says so here rather than in a comment about another file.
 
 // cacheKeySep cannot appear in an email, a uuid, or a provider id, which
 // is why it separates them.
@@ -432,12 +446,6 @@ func cachePath() string {
 	return filepath.Join(paths.RuntimeDir(), cacheFileName)
 }
 
-// HasAnyWindow reports whether this reading carries any window at all.
-//
-// The distinction it exists for is between "every window is at zero" and
-// "cux modelled none of what was reported". Both look like an
-// AccountUsage with four nil pointers, and nil reads as no information,
-// which reads as room.
 // WindowCount is how many windows this reading holds, named and other.
 //
 // Used to prove a conversion lost nothing. A count rather than a
@@ -451,9 +459,4 @@ func (u AccountUsage) WindowCount() int {
 		}
 	}
 	return n
-}
-
-func (u AccountUsage) HasAnyWindow() bool {
-	return u.FiveHour != nil || u.SevenDay != nil ||
-		u.SevenDaySonnet != nil || u.SevenDayOpus != nil || len(u.Other) > 0
 }
