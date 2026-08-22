@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 274,
+    "INTENDED": 286,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2383,6 +2383,102 @@
       "test": "internal/proc.TestReapStraysAnnouncesWhatItReaped",
       "source": "proc.ReapStrays",
       "future_phase": 5
+    },
+    {
+      "id": "CODEXAUTH-001",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestReadingNeverTouchesTheFilesItReads",
+      "source": "codex.Account",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-002",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestNoOutcomeEverSurfacesCredentialMaterial",
+      "source": "codex.identityClaims",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-003",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestCredentialsOutsideTheFileAreRefused",
+      "source": "codex.credentialsAreInFile",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-004",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnUnreadableStoreModeIsRefusedRatherThanAssumed",
+      "source": "codex.tomlString",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-005",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestATornReadIsRetriedUntilTheWriteLands",
+      "source": "codex.readAuthFile",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-006",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAPermanentlyMalformedFileIsReportedNotPolledForever",
+      "source": "codex.readAuthFile",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-007",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheUserIsTheAccountAndTheChatGPTAccountIsTheWorkspace",
+      "source": "codex.Account",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-008",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestACodexAccountNeverCollidesWithAClaudeOne",
+      "source": "provider.AccountRef",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-009",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnExpiredTokenStillNamesItsAccount",
+      "source": "codex.Login",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-010",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnAPIKeyLoginIsRefusedRatherThanNamed",
+      "source": "codex.Account",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-011",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnUnreadableAuthFileIsReportedNotSwallowed",
+      "source": "codex.readAuthFileOnce",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-012",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAskingAboutAnAbsentHomeDoesNotCreateIt",
+      "source": "codex.Home",
+      "future_phase": 6
     }
   ]
 }
