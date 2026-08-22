@@ -78,6 +78,22 @@ func usageSourceFor(pctx provider.Context) (monitor.UsageSource, error) {
 	return nil, fmt.Errorf("cux: no usage source for provider %q", pctx.Provider)
 }
 
+// eventsFor picks the event source for a provider.
+//
+// Fail-closed. Claude's transport is cux's own hook signals; handing
+// them to another provider would mean it consuming events cux's Claude
+// hooks wrote — one agent's turns driving another's supervisor.
+func eventsFor(pctx provider.Context) (wrapper.EventSource, error) {
+	if err := pctx.Valid(); err != nil {
+		return nil, err
+	}
+	switch pctx.Provider {
+	case provider.Claude:
+		return claude.NewEvents(), nil
+	}
+	return nil, fmt.Errorf("cux: no event source for provider %q", pctx.Provider)
+}
+
 // installProviderServices wires the process-wide provider services.
 //
 // One call, at the top of main, because it covers every entry point: a

@@ -146,3 +146,28 @@ func TestInstallProviderServicesInstallsTheUsageSource(t *testing.T) {
 		t.Fatalf("installProviderServices left the usage source unset: %v", err)
 	}
 }
+
+// SAFETY-004: a non-Claude provider gets no event source.
+//
+// The transport is cux's own hook signals, and Claude Code is what runs
+// those hooks. A provider handed this source would consume events cux's
+// Claude hooks wrote — one agent's turns driving another's supervisor,
+// its rate limits triggering the other's swaps.
+func TestANonClaudeProviderGetsNoEventSource(t *testing.T) {
+	for _, id := range []provider.ID{provider.Codex, "gemini", "", "Claude"} {
+		es, err := eventsFor(provider.Context{Provider: id})
+		if err == nil {
+			t.Errorf("provider %q obtained an event source", id)
+		}
+		if es != nil {
+			t.Errorf("provider %q was refused but still got an event source", id)
+		}
+	}
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if es, err := eventsFor(pctx); err != nil || es == nil {
+		t.Fatalf("claude did not get an event source: %v", err)
+	}
+}

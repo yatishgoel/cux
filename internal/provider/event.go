@@ -201,6 +201,23 @@ type Event struct {
 	// kind name alone cannot express it.
 	Resumed bool
 
+	// ResumePrompt is text the requester wants delivered as the first
+	// prompt after work resumes.
+	//
+	// Carried, after Phase 4 deliberately dropped it as "a cux-minted
+	// string chosen at consumption time". That was wrong about where it
+	// is chosen: it is minted by the hook that intercepts a prompt
+	// before a threshold swap and travels in the signal, and it is the
+	// entire difference between "the user asked to switch" and "cux took
+	// the user's prompt away and owes it back". Dropping it deletes the
+	// prompt the user typed.
+	//
+	// Not folded into Detail. Detail is prose a judgement was read from,
+	// shown to a human; this is input to replay into a model. A consumer
+	// that confused them would either print a prompt as a reason or
+	// replay a reason as a prompt.
+	ResumePrompt string
+
 	// Dispatched records that a submitted prompt was passed to the
 	// runtime rather than handled by cux itself.
 	//

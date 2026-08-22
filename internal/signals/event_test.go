@@ -265,3 +265,108 @@ func TestUndecodablePayloadDoesNotBecomeAZeroDatedEvent(t *testing.T) {
 		t.Error("a zero-byte marker produced an event with no timestamp")
 	}
 }
+
+// EVENT-SESSION: the session comes from the payload, not the consumer.
+//
+// Phase 4 had this backwards: Event.Session was taken from the
+// EventContext the consumer supplied. But at the moment the supervisor
+// consumes session-started, the id is precisely what it does NOT know —
+// it is learning it from that payload. Taking the context's session
+// there overwrites what was just learned with what was already believed,
+// and every swap relaunches into a fresh session, discarding the
+// conversation.
+func TestPayloadSessionOutranksTheContextSession(t *testing.T) {
+	believed := provider.SessionRef{Provider: provider.Claude, ID: "what-cux-believed"}
+	ctx := EventContext{Session: believed}
+
+	for _, c := range []struct {
+		name Name
+		body any
+	}{
+		{SessionStarted, SessionStartedPayload{SessionID: "learned-from-hook", Timestamp: time.Now().UTC()}},
+		{Stopped, StoppedPayload{SessionID: "learned-from-hook", Timestamp: time.Now().UTC()}},
+	} {
+		b, err := json.Marshal(c.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, ok := ToEvent(c.name, b, ctx)
+		if !ok {
+			t.Fatalf("%s did not convert", c.name)
+		}
+		if e.Session.ID != "learned-from-hook" {
+			t.Errorf("%s: session = %q, want the payload's", c.name, e.Session.ID)
+		}
+		if e.Session.Provider != provider.Claude {
+			t.Errorf("%s: session provider = %q", c.name, e.Session.Provider)
+		}
+	}
+
+	// The four payloads that carry no session still take the consumer's,
+	// which is the only thing available and is legitimately what it
+	// believes.
+	b, err := json.Marshal(RateLimitedPayload{Timestamp: time.Now().UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := ToEvent(RateLimited, b, ctx)
+	if !ok {
+		t.Fatal("rate-limited did not convert")
+	}
+	if e.Session != believed {
+		t.Errorf("session = %+v, want the context's %+v", e.Session, believed)
+	}
+}
+
+// The intercepted prompt survives conversion. It is the entire
+// difference between "the user asked to switch" and "cux took the user's
+// prompt away and owes it back".
+func TestSwitchRequestCarriesItsResumePrompt(t *testing.T) {
+	b, err := json.Marshal(SwitchRequestedPayload{
+		Target:        "b@x.test",
+		ResumeMessage: "carry on with the migration",
+		Timestamp:     time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := ToEvent(SwitchRequested, b, EventContext{})
+	if !ok {
+		t.Fatal("did not convert")
+	}
+	if e.ResumePrompt != "carry on with the migration" {
+		t.Errorf("ResumePrompt = %q; the user's prompt was dropped", e.ResumePrompt)
+	}
+	if e.Target != "b@x.test" {
+		t.Errorf("Target = %q", e.Target)
+	}
+	// Not folded into Detail: one is prose for a human, the other is
+	// input to replay into a model.
+	if e.Detail != "" {
+		t.Errorf("Detail = %q, want empty", e.Detail)
+	}
+}
+
+// ToObservation reports presence even when the payload will not parse,
+// which ToEvent alone cannot express.
+func TestToObservationSeparatesPresenceFromPayload(t *testing.T) {
+	obs, ok := ToObservation(Stopped, []byte("{not json"), EventContext{})
+	if !ok {
+		t.Fatal("an unreadable stop was discarded entirely")
+	}
+	if obs.Kind != provider.TurnCompleted {
+		t.Errorf("kind = %v", obs.Kind)
+	}
+	if obs.Decoded {
+		t.Error("reported as decoded")
+	}
+
+	b, err := json.Marshal(StoppedPayload{SessionID: "s", Timestamp: time.Now().UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	obs, ok = ToObservation(Stopped, b, EventContext{})
+	if !ok || !obs.Decoded || obs.Event.Session.ID != "s" {
+		t.Errorf("a good payload did not decode: %+v", obs)
+	}
+}

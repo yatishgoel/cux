@@ -84,6 +84,15 @@ type EventContext struct {
 // signal carries the moment its hook fired, and today nothing reads it,
 // so the neutral event is the first thing that does.
 //
+// The session comes from the payload where the payload has one, and from
+// the context otherwise. That direction matters and Phase 4 had it
+// backwards: two of the six signals carry a session id, and at the
+// moment the supervisor consumes them the id is precisely what it does
+// NOT know — it is learning it. Taking the consumer's session there
+// would overwrite what was just learned with what was already believed,
+// and every swap would relaunch into a fresh session, discarding the
+// conversation.
+//
 // Returns false for a signal with no neutral meaning. There are none
 // today; the case exists so adding a signal does not silently produce a
 // zero-valued event.
@@ -110,9 +119,39 @@ func ToEvent(name Name, body []byte, ctx EventContext) (provider.Event, bool) {
 	}
 	e.Target = fields.target
 	e.Detail = fields.detail
+	e.ResumePrompt = fields.resumePrompt
 	e.Resumed = fields.resumed
 	e.Dispatched = fields.dispatched
-	return e.WithSession(ctx.Session).WithAccount(ctx.Account), true
+
+	session := ctx.Session
+	if fields.session != "" {
+		session = provider.SessionRef{Provider: provider.Claude, ID: fields.session}
+	}
+	return e.WithSession(session).WithAccount(ctx.Account), true
+}
+
+// ToObservation converts one consumed signal into something the
+// supervisor can act on, whether or not its payload parsed.
+//
+// A signal's presence and its payload are different facts. The
+// supervisor records that a turn ended from the presence of a stop,
+// before any decoding, and falls back to a default message when a
+// rate-limit payload will not parse rather than ignoring the rate limit.
+// ToEvent alone cannot express that: it returns false for an
+// undecodable payload, so a corrupt stop file — which today still proves
+// a turn happened — would vanish.
+//
+// Returns false only for a signal with no neutral meaning at all.
+func ToObservation(name Name, body []byte, ctx EventContext) (provider.Observation, bool) {
+	kind, ok := eventKindFor[name]
+	if !ok {
+		return provider.Observation{}, false
+	}
+	e, ok := ToEvent(name, body, ctx)
+	if !ok {
+		return provider.Unreadable(kind), true
+	}
+	return provider.Observed(e), true
 }
 
 // payloadFields is what a signal carries beyond its timestamp that the
@@ -124,10 +163,12 @@ func ToEvent(name Name, body []byte, ctx EventContext) (provider.Event, bool) {
 // consumption time rather than a property of the event. Both are
 // recorded here so the omission is a decision rather than an oversight.
 type payloadFields struct {
-	target     string
-	detail     string
-	resumed    bool
-	dispatched bool
+	session      string
+	target       string
+	detail       string
+	resumePrompt string
+	resumed      bool
+	dispatched   bool
 }
 
 // decode reads one payload, returning false if it will not parse.
@@ -138,13 +179,13 @@ func decode(name Name, body []byte) (at time.Time, f payloadFields, ok bool) {
 		if err != nil {
 			return at, f, false
 		}
-		return p.Timestamp, payloadFields{resumed: p.Source == "resume"}, true
+		return p.Timestamp, payloadFields{session: p.SessionID, resumed: p.Source == "resume"}, true
 	case Stopped:
 		p, err := DecodeStopped(body)
 		if err != nil {
 			return at, f, false
 		}
-		return p.Timestamp, f, true
+		return p.Timestamp, payloadFields{session: p.SessionID}, true
 	case RateLimited:
 		p, err := DecodeRateLimited(body)
 		if err != nil {
@@ -156,7 +197,7 @@ func decode(name Name, body []byte) (at time.Time, f payloadFields, ok bool) {
 		if err != nil {
 			return at, f, false
 		}
-		return p.Timestamp, payloadFields{target: p.Target}, true
+		return p.Timestamp, payloadFields{target: p.Target, resumePrompt: p.ResumeMessage}, true
 	case TurnFailed:
 		p, err := DecodeTurnFailed(body)
 		if err != nil {

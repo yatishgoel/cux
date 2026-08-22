@@ -133,7 +133,11 @@ func TestTheStartFailureMessageIsUnchangedAcrossTheSeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = wrapper.Run(pctx, rt, ss, nil, io.Discard)
+	es, err := eventsFor(pctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = wrapper.Run(pctx, rt, ss, es, nil, io.Discard)
 	if err == nil {
 		t.Fatal("running a non-program succeeded")
 	}
