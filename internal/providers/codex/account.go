@@ -133,6 +133,12 @@ type authFile struct {
 	Tokens              struct {
 		IDToken   string `json:"id_token"`
 		AccountID string `json:"account_id"`
+
+		// AccessToken is declared so the usage source can borrow it for
+		// one request. It is never returned by Account, never stored,
+		// never logged, and never placed in an AccountRef — see
+		// credential.go for the rules and the redaction tests.
+		AccessToken string `json:"access_token"`
 	} `json:"tokens"`
 }
 
@@ -182,6 +188,15 @@ func Account(ctx context.Context) (Login, error) {
 		return Login{}, err
 	}
 
+	return loginFrom(af, cfg)
+}
+
+// loginFrom turns a parsed auth file into an identity.
+//
+// Split out so the usage source reaches the same answer through the same
+// code. Two readers of one credential file that disagree about which
+// account it names is a bug waiting for a second Codex account.
+func loginFrom(af authFile, cfg config) (Login, error) {
 	claims, err := identityClaims(af.Tokens.IDToken)
 	if err != nil {
 		return Login{}, err
