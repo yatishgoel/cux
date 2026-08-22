@@ -187,23 +187,31 @@ func poll(src UsageSource, req provider.UsageRequest) (usage.AccountUsage, error
 	if err != nil {
 		return converted, err
 	}
-	// A reading whose windows cux cannot model is not an empty reading.
+	// A conversion that lost a window is not a smaller reading, it is a
+	// wrong one.
 	//
-	// FromSnapshot drops a window whose id it does not know, silently and
-	// correctly — that is how Claude tolerates Anthropic adding windows.
-	// But a provider whose windows are none of Claude's four converts to
-	// an AccountUsage with every window nil, and nil means "no
-	// information", which every consumer reads as room. With a stamped
-	// PolledAt the reading looks fresh, so a fully exhausted account
-	// would report capacity with no error and no log line.
+	// This guard used to refuse a reading whose windows cux modelled
+	// NONE of, because such a reading converted to an AccountUsage with
+	// every field nil — and nil means "no information", which every
+	// consumer reads as room, so a fully exhausted account reported
+	// capacity with a fresh timestamp and no error.
 	//
-	// This cannot fire for Claude: its source builds the snapshot from
-	// the same table FromSnapshot reads. It fires for the second provider
-	// on its first poll, which is where the answer is cheap.
-	if len(snap.Windows) > 0 && !converted.HasAnyWindow() {
+	// #82 removed that premise twice over: unmodelled windows are
+	// preserved, and a known id with the wrong role or a duplicate goes
+	// to Other rather than being dropped. So conversion is total and
+	// nothing can currently make this fire — removing it changes no
+	// test, which is stated here rather than discovered by someone
+	// deleting it as dead.
+	//
+	// It stays because totality is a property of two functions in
+	// another package, and the cost of checking it here is one integer
+	// comparison on a path that then makes an HTTPS request.
+	// TestConversionKeepsEveryWindow pins the property; this catches the
+	// day it stops holding, in production rather than in a test.
+	if got, want := converted.WindowCount(), len(snap.Windows); got != want {
 		return usage.AccountUsage{}, fmt.Errorf(
-			"monitor: the reading has %d window(s) and cux models none of them; "+
-				"a provider's windows must map onto the usage cache before it can be polled", len(snap.Windows))
+			"monitor: the reading has %d window(s) and %d survived conversion; "+
+				"a reading that loses windows would read as capacity it does not have", want, got)
 	}
 	return converted, nil
 }

@@ -93,6 +93,10 @@ var windowSpecs = []windowSpecEntry{
 // "no information" — never as zero utilisation and never as exhausted.
 // Emitting it as a zero-valued window would turn "unknown" into "empty",
 // which reads as room.
+// Note on ordering: the named four are emitted in windowSpecs order and
+// Other follows, so a provider that interleaved them sees them
+// regrouped on the way back out. Display order only — nothing decides on
+// position.
 func (u AccountUsage) Snapshot(account provider.AccountRef) provider.UsageSnapshot {
 	s := provider.UsageSnapshot{
 		Account:      account,
@@ -113,6 +117,19 @@ func (u AccountUsage) Snapshot(account provider.AccountRef) provider.UsageSnapsh
 			Duration:    spec.duration,
 		})
 	}
+	// Windows this struct has no field for, in the order they were
+	// stored. Emitted after the named four so a Claude reading — which
+	// never has any — produces exactly the snapshot it always did.
+	for _, w := range u.Other {
+		s.Windows = append(s.Windows, provider.UsageWindow{
+			ID:          w.ID,
+			Label:       w.Label,
+			Role:        provider.WindowRole(w.Role),
+			Utilization: w.Utilization,
+			ResetsAt:    w.ResetsAt,
+			Duration:    w.Duration,
+		})
+	}
 	return s
 }
 
@@ -124,9 +141,12 @@ func (u AccountUsage) Snapshot(account provider.AccountRef) provider.UsageSnapsh
 // it "the conversion loses nothing" would be an assertion rather than a
 // property.
 //
-// A window the neutral snapshot carries but Claude has no field for is
-// dropped, which mirrors the decoder: the endpoint has added windows over
-// time and cux tolerates ones it does not model.
+// A window Claude has no field for is preserved in Other rather than
+// dropped. It used to be dropped, which mirrored the decoder — the
+// endpoint has added windows over time and cux tolerates ones it does
+// not model — but "tolerate" and "discard" are different, and for a
+// provider whose windows are ALL unmodelled the difference is a fully
+// exhausted account reporting capacity.
 func FromSnapshot(s provider.UsageSnapshot) AccountUsage {
 	byID := map[string]*windowSpecEntry{}
 	for i := range windowSpecs {
@@ -136,17 +156,42 @@ func FromSnapshot(s provider.UsageSnapshot) AccountUsage {
 	u := AccountUsage{PolledAt: s.PolledAt, TokenExpired: s.TokenExpired}
 	for _, w := range s.Windows {
 		spec, known := byID[w.ID]
+		if known && (w.Role != spec.role || spec.get(u) != nil) {
+			// A known id whose role disagrees with the spec, or a second
+			// window claiming an id already filled.
+			//
+			// Neither may be written into the field: the first is the
+			// laundering this function exists to refuse — a
+			// deprioritising window read back as decisive — and the
+			// second would silently overwrite the first.
+			//
+			// Neither may be dropped either, now that losing a window
+			// fails the whole poll. Dropping made the anti-laundering
+			// rule and the anti-loss guard contradict each other, and a
+			// provider that tripped it would have had every poll fail
+			// forever with its cache entry never updating. Kept as
+			// unmodelled instead: preserved, and inert.
+			known = false
+		}
 		if !known {
+			// Not one of Claude's four. Kept rather than dropped: a
+			// provider whose windows are none of these used to convert
+			// to an AccountUsage with every field nil, and nil means
+			// "no information", which every consumer reads as room.
+			// With a stamped PolledAt that reading looked fresh, so a
+			// fully exhausted account reported capacity.
+			u.Other = append(u.Other, NamedWindow{
+				ID:          w.ID,
+				Label:       w.Label,
+				Role:        int(w.Role),
+				Utilization: w.Utilization,
+				ResetsAt:    w.ResetsAt,
+				Duration:    w.Duration,
+			})
 			continue
 		}
-		// The role must match, not just the id. Writing a window marked
-		// ignored into a field IsOverThreshold reads would launder it
-		// into a decision — converting a role-annotated shape into a
-		// role-free one is exactly where that annotation can be lost, so
-		// it is checked here rather than trusted.
-		if w.Role != spec.role {
-			continue
-		}
+		// The role match is checked above, where a mismatch is routed to
+		// Other rather than dropped.
 		spec.set(&u, &Window{Utilization: w.Utilization, ResetsAt: w.ResetsAt})
 	}
 	return u

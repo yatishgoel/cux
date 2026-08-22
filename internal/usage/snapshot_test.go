@@ -1,10 +1,13 @@
 package usage
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 func ref() provider.AccountRef {
@@ -450,5 +453,246 @@ func TestRoleLaunderingIsRefused(t *testing.T) {
 	}
 	if got := FromSnapshot(ok); got.FiveHour == nil || got.FiveHour.Utilization != 100 {
 		t.Error("a correctly-roled window did not convert")
+	}
+}
+
+// USAGECACHE-002: Claude's keys are byte-identical; everyone else is
+// namespaced.
+//
+// usage-cache.json already holds Claude's keys and `cux usage show`
+// prints them, so moving them would make every entry a user has miss.
+// And store.Account.CacheKey falls back to the bare email whenever an
+// account has no uuid and no org — which is every personal Claude
+// account — so without a namespace a Codex account sharing an email
+// shares the entry, and the fresher poll answers for both.
+func TestCacheKeysAreProviderNamespacedExceptClaude(t *testing.T) {
+	const key = "a@x.test"
+
+	if got := CacheKeyFor(provider.Claude, key); got != key {
+		t.Errorf("Claude key = %q, want it unchanged as %q", got, key)
+	}
+
+	codex := CacheKeyFor(provider.Codex, key)
+	if codex == key {
+		t.Fatal("a Codex account with the same email collides with Claude's entry")
+	}
+	if !strings.Contains(codex, string(provider.Codex)) {
+		t.Errorf("codex key = %q, want it to name the provider", codex)
+	}
+
+	// Distinct providers, distinct keys, for the same account identity.
+	seen := map[string]provider.ID{}
+	for _, id := range append(provider.All(), provider.ID("gemini")) {
+		k := CacheKeyFor(id, key)
+		if other, dup := seen[k]; dup {
+			t.Errorf("%s and %s share the cache key %q", id, other, k)
+		}
+		seen[k] = id
+	}
+
+	// The separator cannot be produced by a real key, so a crafted email
+	// cannot forge another provider's namespace.
+	forged := CacheKeyFor(provider.Claude, string(provider.Codex)+"\x00"+key)
+	if forged == codex {
+		t.Error("a Claude key forged a Codex namespace")
+	}
+}
+
+// USAGECACHE-003: a cache written by an earlier cux still reads, and
+// what this cux writes for Claude is byte-identical to what that one
+// wrote.
+//
+// usage-cache.json is a user-facing contract — `cux usage show` prints
+// it — so the format could be extended and not replaced. This is the
+// test that says so.
+func TestAnExistingClaudeCacheStillReadsAndWritesIdentically(t *testing.T) {
+	// Exactly what a pre-#82 cux wrote: four named windows, no
+	// "windows" key, keys unprefixed.
+	const legacy = `{
+  "a@x.test": {
+    "five_hour": {"utilization": 12.5, "resets_at": "2026-01-01T00:00:00Z"},
+    "seven_day": {"utilization": 40},
+    "polled_at": "2026-01-01T00:00:00Z"
+  },
+  "uuid-1|org-1": {
+    "seven_day_opus": {"utilization": 90},
+    "polled_at": "2026-01-01T00:00:00Z",
+    "token_expired": true
+  }
+}`
+	var c Cache
+	if err := json.Unmarshal([]byte(legacy), &c); err != nil {
+		t.Fatalf("a cache from an earlier cux does not decode: %v", err)
+	}
+	if len(c) != 2 {
+		t.Fatalf("decoded %d entries, want 2", len(c))
+	}
+
+	a := c["a@x.test"]
+	if a.FiveHour == nil || a.FiveHour.Utilization != 12.5 || a.FiveHour.ResetsAt == nil {
+		t.Errorf("five_hour lost: %+v", a.FiveHour)
+	}
+	if a.SevenDay == nil || a.SevenDay.Utilization != 40 {
+		t.Errorf("seven_day lost: %+v", a.SevenDay)
+	}
+	if len(a.Other) != 0 {
+		t.Errorf("a legacy entry gained %d unmodelled windows", len(a.Other))
+	}
+	if b := c["uuid-1|org-1"]; !b.TokenExpired || b.SevenDayOpus == nil {
+		t.Errorf("seat entry lost detail: %+v", b)
+	}
+
+	// Re-encoding a Claude entry produces no new keys.
+	out, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	for k := range got {
+		switch k {
+		case "five_hour", "seven_day", "seven_day_sonnet", "seven_day_opus", "polled_at", "token_expired":
+		default:
+			t.Errorf("a Claude entry gained the key %q; the on-disk format is not what it was", k)
+		}
+	}
+	if _, extra := got["windows"]; extra {
+		t.Error("a Claude entry emitted an empty windows key")
+	}
+}
+
+// USAGECACHE-004: an arbitrary window round-trips through the cache
+// without loss, including its role.
+//
+// Role especially: dropping it would let a deprioritising window be read
+// back as decisive, which is the laundering FromSnapshot already refuses
+// for the named four.
+func TestArbitraryWindowsRoundTripThroughTheCache(t *testing.T) {
+	resets := time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC)
+	snap := provider.UsageSnapshot{
+		PolledAt: time.Date(2026, 5, 6, 0, 0, 0, 0, time.UTC),
+		Windows: []provider.UsageWindow{
+			{ID: "primary", Label: "primary", Role: provider.WindowIgnored,
+				Utilization: 73.5, ResetsAt: &resets, Duration: 5 * time.Hour},
+			{ID: "secondary", Label: "secondary", Role: provider.WindowDeprioritising,
+				Utilization: 12},
+		},
+	}
+
+	// snapshot -> cache shape -> JSON -> cache shape -> snapshot
+	entry := FromSnapshot(snap)
+	if entry.WindowCount() != 2 {
+		t.Fatalf("conversion kept %d of 2 windows", entry.WindowCount())
+	}
+	blob, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back AccountUsage
+	if err := json.Unmarshal(blob, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !back.Equal(entry) {
+		t.Fatalf("a round trip through JSON changed the entry:\n got %+v\nwant %+v", back, entry)
+	}
+
+	out := back.Snapshot(provider.AccountRef{})
+	if len(out.Windows) != 2 {
+		t.Fatalf("rebuilt snapshot has %d windows", len(out.Windows))
+	}
+	for i, w := range out.Windows {
+		want := snap.Windows[i]
+		if w.ID != want.ID || w.Label != want.Label || w.Role != want.Role ||
+			w.Utilization != want.Utilization || w.Duration != want.Duration {
+			t.Errorf("window %d = %+v, want %+v", i, w, want)
+		}
+		if (w.ResetsAt == nil) != (want.ResetsAt == nil) {
+			t.Errorf("window %d reset time lost", i)
+		} else if w.ResetsAt != nil && !w.ResetsAt.Equal(*want.ResetsAt) {
+			t.Errorf("window %d resets at %v, want %v", i, w.ResetsAt, want.ResetsAt)
+		}
+	}
+}
+
+// An unmodelled window never reaches Claude's threshold logic.
+//
+// Codex usage is read-only in Phase 6, and a window that arrived with no
+// field of its own must not start driving swap decisions by the back
+// door.
+func TestUnmodelledWindowsDoNotDriveThresholds(t *testing.T) {
+	entry := FromSnapshot(provider.UsageSnapshot{
+		PolledAt: time.Now().UTC(),
+		Windows: []provider.UsageWindow{
+			{ID: "primary", Role: provider.WindowIgnored, Utilization: 100},
+			{ID: "secondary", Role: provider.WindowIgnored, Utilization: 100},
+		},
+	})
+	over, reason := IsOverThreshold(entry, Thresholds{FiveHour: 80, SevenDay: 80})
+	if over {
+		t.Errorf("an unmodelled window drove a threshold decision: %q", reason)
+	}
+}
+
+// Claude's keys pass through verbatim — including a pathological one.
+//
+// An earlier version escaped the separator, which made the invariant
+// "Claude keys are unchanged" false for exactly one input. The length
+// prefix closes the collision without touching any key, so the
+// invariant is now unconditional and the residual risk is bounded by
+// validation instead — see TestRealCacheKeysContainNoSeparator.
+func TestClaudeKeysArePassedThroughUnconditionally(t *testing.T) {
+	for _, key := range []string{"a@x.test", "uuid|org", "", "a\x00b", "5\x00codexa@x.test"} {
+		if got := CacheKeyFor(provider.Claude, key); got != key {
+			t.Errorf("CacheKeyFor(claude, %q) = %q, want it unchanged", key, got)
+		}
+	}
+}
+
+// Injectivity is a property of the function, not of its callers.
+//
+// Two earlier versions were not injective. The first escaped nothing, so
+// a Claude key that looked namespaced forged one. The second escaped the
+// separator and then joined with it, which merges runs — ("a", "\x00")
+// and ("a\x00", "") both mapped to "a\x00\x00\x00". A length prefix
+// makes the id unambiguously recoverable.
+func TestNoTwoProviderKeyPairsShareACacheKey(t *testing.T) {
+	ids := []provider.ID{provider.Codex, "gemini", "", "a\x00", "a", "10", "1"}
+	keys := []string{"a@x.test", "", "a\x00b", "b", "codex\x00a@x.test", "\x00", "0\x00a"}
+
+	seen := map[string][2]string{}
+	for _, id := range ids {
+		for _, k := range keys {
+			got := CacheKeyFor(id, k)
+			if prev, dup := seen[got]; dup {
+				t.Errorf("(%q,%q) and (%q,%q) both map to %q", id, k, prev[0], prev[1], got)
+			}
+			seen[got] = [2]string{string(id), k}
+		}
+	}
+}
+
+// The one collision the design accepts, and why it cannot be reached.
+//
+// A Claude key is returned verbatim, so one shaped like a namespaced key
+// — digits, a NUL, a provider id — would collide. Closing that would
+// mean tagging Claude's keys too, moving every entry in every existing
+// usage-cache.json.
+//
+// The trade holds because no real key contains a NUL. That is asserted
+// here rather than left as a comment about a validator in another file.
+func TestRealCacheKeysContainNoSeparator(t *testing.T) {
+	for _, email := range []string{"a@x.test", "first.last+tag@sub.example.co.uk", "A_b-c%d@e.io"} {
+		if err := store.ValidateEmail(email); err != nil {
+			t.Fatalf("fixture %q is not a valid email: %v", email, err)
+		}
+		if strings.Contains(email, "\x00") {
+			t.Errorf("a valid email contains the separator: %q", email)
+		}
+	}
+	// And the validator refuses one that does.
+	if err := store.ValidateEmail("a\x00b@x.test"); err == nil {
+		t.Error("ValidateEmail admitted a NUL, which would let a key forge a namespace")
 	}
 }

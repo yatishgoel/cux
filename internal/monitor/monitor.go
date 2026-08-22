@@ -101,7 +101,7 @@ func refreshAll(maxAge time.Duration) (usage.Cache, []error) {
 	var wg sync.WaitGroup
 	fetched := 0
 	for slot, a := range state.Accounts {
-		if u, ok := cache[a.CacheKey()]; ok && freshEnough(u.PolledAt, maxAge, now) {
+		if u, ok := cache[usage.CacheKeyFor(a.Ref().Provider, a.CacheKey())]; ok && freshEnough(u.PolledAt, maxAge, now) {
 			continue
 		}
 		fetched++
@@ -115,7 +115,7 @@ func refreshAll(maxAge time.Duration) (usage.Cache, []error) {
 		go func(slot int, a store.Account, others []store.Account) {
 			defer wg.Done()
 			entry, err := refreshOne(a.Ref().Provider, slot, a.Email, a.OrgUUID, others)
-			ch <- result{cacheKey: a.CacheKey(), entry: entry, err: err, email: a.Email}
+			ch <- result{cacheKey: usage.CacheKeyFor(a.Ref().Provider, a.CacheKey()), entry: entry, err: err, email: a.Email}
 		}(slot, a, others)
 	}
 	wg.Wait()
@@ -187,7 +187,7 @@ func RefreshActive(email string) error {
 		// Network blips shouldn't blow away the prior entry.
 		return err
 	}
-	cache[acct.CacheKey()] = entry
+	cache[usage.CacheKeyFor(acct.Ref().Provider, acct.CacheKey())] = entry
 	return usage.SaveCache(cache)
 }
 

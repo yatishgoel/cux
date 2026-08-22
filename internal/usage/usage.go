@@ -23,10 +23,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/yatishgoel/cux/internal/atomicfile"
 	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // The endpoint, the beta header and their env overrides moved to
@@ -54,12 +56,146 @@ type AccountUsage struct {
 	SevenDayOpus   *Window   `json:"seven_day_opus,omitempty"`
 	PolledAt       time.Time `json:"polled_at"`
 	TokenExpired   bool      `json:"token_expired,omitempty"`
+
+	// Other holds windows this struct has no field for.
+	//
+	// Claude reports four windows and they have fields, so a Claude
+	// entry never populates this and its on-disk shape is byte-identical
+	// to what every previous version wrote. That is the whole design
+	// constraint: usage-cache.json is user-facing — `cux usage show`
+	// prints it — so the format could not be replaced, only extended.
+	//
+	// A provider whose windows are none of the four puts them here
+	// rather than being flattened into names that do not describe it.
+	// Codex reports `primary` and `secondary`, positional rather than
+	// named, and calling one of them `five_hour` would be inventing a
+	// duration the API never stated.
+	//
+	// Omitted when empty, so an older cux reading a newer cache decodes
+	// every field it knows and ignores this one. It will erase these
+	// windows on its next save — that is what wholesale rewriting means
+	// and no additive field escapes it — but it degrades an entry to
+	// "no extra windows", not to an empty reading with a fresh
+	// timestamp.
+	Other []NamedWindow `json:"windows,omitempty"`
+}
+
+// NamedWindow is a window the four fields cannot hold.
+//
+// It carries what the neutral shape carries, because the point is to
+// round-trip provider.UsageWindow without loss — dropping Role would
+// let a deprioritising window be read back as decisive, which is the
+// laundering FromSnapshot already refuses for the named four.
+type NamedWindow struct {
+	ID          string        `json:"id"`
+	Label       string        `json:"label,omitempty"`
+	Role        int           `json:"role"`
+	Utilization float64       `json:"utilization"`
+	ResetsAt    *time.Time    `json:"resets_at,omitempty"`
+	Duration    time.Duration `json:"duration,omitempty"`
+}
+
+// Equal reports whether two readings are the same.
+//
+// AccountUsage stopped being comparable with == when it gained a slice.
+// Written out rather than reached for with reflect.DeepEqual so that a
+// field added later has to be considered here.
+//
+// Order in Other is significant: it is the order the provider reported,
+// Snapshot preserves it, and two readings that differ only by a reorder
+// compare unequal. A caller asking "did the reading change?" will see a
+// pure reorder as a change.
+func (u AccountUsage) Equal(v AccountUsage) bool {
+	if !u.PolledAt.Equal(v.PolledAt) || u.TokenExpired != v.TokenExpired {
+		return false
+	}
+	if !sameWindow(u.FiveHour, v.FiveHour) || !sameWindow(u.SevenDay, v.SevenDay) ||
+		!sameWindow(u.SevenDaySonnet, v.SevenDaySonnet) || !sameWindow(u.SevenDayOpus, v.SevenDayOpus) {
+		return false
+	}
+	if len(u.Other) != len(v.Other) {
+		return false
+	}
+	for i := range u.Other {
+		a, b := u.Other[i], v.Other[i]
+		if a.ID != b.ID || a.Label != b.Label || a.Role != b.Role ||
+			a.Utilization != b.Utilization || a.Duration != b.Duration ||
+			!sameTime(a.ResetsAt, b.ResetsAt) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameWindow(a, b *Window) bool {
+	switch {
+	case a == nil || b == nil:
+		return a == b
+	default:
+		return a.Utilization == b.Utilization && sameTime(a.ResetsAt, b.ResetsAt)
+	}
+}
+
+func sameTime(a, b *time.Time) bool {
+	switch {
+	case a == nil || b == nil:
+		return a == b
+	default:
+		return a.Equal(*b)
+	}
 }
 
 // Cache is the on-disk usage cache, keyed by Account.CacheKey() —
 // "uuid|org", so each organization seat gets its own entry. Lookup
 // falls back to the bare email for caches written before seat keying.
 type Cache map[string]AccountUsage
+
+// CacheKeyFor namespaces a cache key by provider.
+//
+// Claude's keys are returned unchanged, and that is the constraint that
+// shapes this: usage-cache.json already holds them, `cux usage show`
+// prints them, and every entry a user has would miss if the key moved.
+// So Claude keeps what it has and everyone else gets a prefix.
+//
+// Without it, a Codex account and a Claude account sharing an email
+// share a cache entry — and store.Account.CacheKey falls back to the
+// bare email whenever an account has no uuid and no org, which is every
+// personal Claude account today. One provider's reading would answer for
+// the other's, and the fresher poll would win.
+//
+// An unknown provider is namespaced too rather than being refused here:
+// this is a key derivation, not an authorisation, and the refusals live
+// where a provider is actually acted on.
+func CacheKeyFor(id provider.ID, key string) string {
+	if id == provider.Claude {
+		return key
+	}
+	// Length-prefixed, not escaped.
+	//
+	// Escaping the separator and then joining with it is not injective:
+	// the runs merge. ("a", "\x00") and ("a\x00", "") both escape-and-join
+	// to "a\x00\x00\x00", so two different providers could share a cache
+	// entry. The injectivity test found that, having already found the
+	// unescaped version.
+	//
+	// A length prefix makes the id unambiguously recoverable, so no two
+	// (provider, key) pairs collide for any inputs at all.
+	return strconv.Itoa(len(id)) + cacheKeySep + string(id) + key
+}
+
+// The one input for which this is not injective is a CLAUDE key that
+// happens to look like a namespaced one — digits, a NUL, a provider id.
+// Closing it would mean tagging Claude's keys too, which would move
+// every entry in every existing usage-cache.json.
+//
+// That trade is deliberate: compatibility with what users already have,
+// against a collision that needs a NUL inside an email or a uuid.
+// store.ValidateEmail admits no NUL, and TestRealCacheKeysContainNoSeparator
+// is what says so here rather than in a comment about another file.
+
+// cacheKeySep cannot appear in an email, a uuid, or a provider id, which
+// is why it separates them.
+const cacheKeySep = "\x00"
 
 // StaleAfter is how long a cached reading may stand in for a live one.
 // Past it the entry records what was true once, not what is true now, and
@@ -310,12 +446,17 @@ func cachePath() string {
 	return filepath.Join(paths.RuntimeDir(), cacheFileName)
 }
 
-// HasAnyWindow reports whether this reading carries any window at all.
+// WindowCount is how many windows this reading holds, named and other.
 //
-// The distinction it exists for is between "every window is at zero" and
-// "cux modelled none of what was reported". Both look like an
-// AccountUsage with four nil pointers, and nil reads as no information,
-// which reads as room.
-func (u AccountUsage) HasAnyWindow() bool {
-	return u.FiveHour != nil || u.SevenDay != nil || u.SevenDaySonnet != nil || u.SevenDayOpus != nil
+// Used to prove a conversion lost nothing. A count rather than a
+// comparison because the two shapes are different by construction —
+// what must match is that every window that went in came out somewhere.
+func (u AccountUsage) WindowCount() int {
+	n := len(u.Other)
+	for _, w := range []*Window{u.FiveHour, u.SevenDay, u.SevenDaySonnet, u.SevenDayOpus} {
+		if w != nil {
+			n++
+		}
+	}
+	return n
 }

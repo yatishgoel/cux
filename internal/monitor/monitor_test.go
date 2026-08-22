@@ -12,6 +12,7 @@ import (
 	"github.com/yatishgoel/cux/internal/creds"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
 	"github.com/yatishgoel/cux/internal/usage"
 )
 
@@ -334,33 +335,120 @@ type stubSource struct {
 
 func (s stubSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) { return s.snap, s.err }
 
-// A reading whose windows cux does not model is a failure, not an empty
-// reading.
+// USAGECACHE-001: a reading whose windows cux has no field for is
+// preserved, not refused.
 //
-// FromSnapshot drops an unknown window id silently — that is how Claude
-// tolerates Anthropic adding windows. But a provider whose windows are
-// none of Claude's four converts to an AccountUsage with every window
-// nil, and nil means "no information", which every consumer reads as
-// room. With a stamped PolledAt it would look fresh, so a fully
-// exhausted account would report capacity with no error and no log line.
-func TestPollRefusesAReadingWhoseWindowsAreAllUnmodelled(t *testing.T) {
+// This test asserted the opposite through Phase 5, and correctly: such a
+// reading converted to an AccountUsage with every field nil, nil means
+// "no information", and every consumer reads that as room — so a fully
+// exhausted account reported capacity with a fresh timestamp and no
+// error. Refusing was the only safe answer available.
+//
+// #82 removed the premise. Unmodelled windows are kept, so the reading
+// is real and the guard that remains is about LOSS.
+func TestAReadingWhoseWindowsAreAllUnmodelledIsPreserved(t *testing.T) {
 	src := stubSource{snap: provider.UsageSnapshot{
 		PolledAt: time.Now().UTC(),
 		Windows: []provider.UsageWindow{
-			{ID: "weekly", Role: provider.WindowDecisive, Utilization: 99},
-			{ID: "monthly", Role: provider.WindowDecisive, Utilization: 99},
+			{ID: "primary", Label: "primary", Role: provider.WindowIgnored, Utilization: 99},
+			{ID: "secondary", Label: "secondary", Role: provider.WindowIgnored, Utilization: 40},
 		},
 	}}
 
 	got, err := poll(src, provider.UsageRequest{Token: "tok"})
-	if err == nil {
-		t.Fatal("a reading cux models none of converted to an empty one and was accepted")
+	if err != nil {
+		t.Fatalf("a reading cux has no fields for was refused: %v", err)
 	}
-	if !strings.Contains(err.Error(), "models none of them") {
-		t.Errorf("err = %q, want it to say the windows were not modelled", err)
+	if got.WindowCount() != 2 {
+		t.Fatalf("kept %d of 2 windows", got.WindowCount())
 	}
-	if got != (usage.AccountUsage{}) {
-		t.Errorf("got %+v, want nothing rather than a fresh-looking empty reading", got)
+	if got.WindowCount() == 0 {
+		t.Error("a reading with two windows reports having none, which reads as room")
+	}
+	// And none of them was laundered into a field that drives Claude's
+	// threshold logic.
+	if got.FiveHour != nil || got.SevenDay != nil || got.SevenDaySonnet != nil || got.SevenDayOpus != nil {
+		t.Error("an unmodelled window was written into one of Claude's named fields")
+	}
+}
+
+// Conversion is total: every window that goes in comes out somewhere.
+//
+// That is what makes the guard in poll a backstop rather than a live
+// branch — after #82 there is no snapshot that loses a window, because a
+// known id goes to its field and everything else, including a
+// role-mismatched or duplicate known id, goes to Other.
+//
+// Asserted as the property rather than by constructing a loss, because
+// a loss can no longer be constructed. If a future converter change
+// reintroduces one, this fails and the guard catches it in production.
+func TestConversionKeepsEveryWindow(t *testing.T) {
+	resets := time.Now().UTC().Add(time.Hour)
+	cases := map[string][]provider.UsageWindow{
+		"claude's four": {
+			{ID: usage.WindowFiveHour, Role: provider.WindowDecisive, Utilization: 1, ResetsAt: &resets},
+			{ID: usage.WindowSevenDay, Role: provider.WindowDecisive, Utilization: 2},
+			{ID: usage.WindowSevenDaySonnet, Role: provider.WindowDeprioritising, Utilization: 3},
+			{ID: usage.WindowSevenDayOpus, Role: provider.WindowDeprioritising, Utilization: 4},
+		},
+		"none of claude's": {
+			{ID: "primary", Role: provider.WindowIgnored, Utilization: 90},
+			{ID: "secondary", Role: provider.WindowIgnored, Utilization: 10},
+		},
+		"a mixture": {
+			{ID: "primary", Role: provider.WindowIgnored, Utilization: 90},
+			{ID: usage.WindowFiveHour, Role: provider.WindowDecisive, Utilization: 5},
+		},
+		"a known id with the wrong role": {
+			{ID: usage.WindowFiveHour, Role: provider.WindowIgnored, Utilization: 100},
+		},
+		"the same known id twice": {
+			{ID: usage.WindowFiveHour, Role: provider.WindowDecisive, Utilization: 10},
+			{ID: usage.WindowFiveHour, Role: provider.WindowDecisive, Utilization: 20},
+		},
+		"an unknown role": {
+			{ID: "weekly", Role: provider.WindowRole(99), Utilization: 50},
+		},
+		"none at all": nil,
+	}
+	for name, windows := range cases {
+		t.Run(name, func(t *testing.T) {
+			src := stubSource{snap: provider.UsageSnapshot{PolledAt: time.Now().UTC(), Windows: windows}}
+			got, err := poll(src, provider.UsageRequest{Token: "tok"})
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if got.WindowCount() != len(windows) {
+				t.Errorf("kept %d of %d windows", got.WindowCount(), len(windows))
+			}
+		})
+	}
+}
+
+// A role-mismatched or duplicate known id is preserved as unmodelled,
+// not dropped and not laundered into the field it names.
+func TestAMismatchedKnownWindowIsKeptAsUnmodelled(t *testing.T) {
+	src := stubSource{snap: provider.UsageSnapshot{
+		PolledAt: time.Now().UTC(),
+		Windows: []provider.UsageWindow{
+			// Right id, wrong role: must not become Claude's 5h window.
+			{ID: usage.WindowFiveHour, Role: provider.WindowDeprioritising, Utilization: 100},
+		},
+	}}
+
+	got, err := poll(src, provider.UsageRequest{Token: "tok"})
+	if err != nil {
+		t.Fatalf("a mismatched window failed the whole poll: %v", err)
+	}
+	if got.FiveHour != nil {
+		t.Error("a deprioritising window was laundered into the decisive five-hour field")
+	}
+	if got.WindowCount() != 1 {
+		t.Errorf("kept %d of 1 window", got.WindowCount())
+	}
+	over, reason := usage.IsOverThreshold(got, usage.Thresholds{FiveHour: 80, SevenDay: 80})
+	if over {
+		t.Errorf("a mismatched window drove a threshold decision: %q", reason)
 	}
 }
 
@@ -390,5 +478,44 @@ func TestPollAcceptsAReadingWithNoWindows(t *testing.T) {
 	src := stubSource{snap: provider.UsageSnapshot{PolledAt: time.Now().UTC()}}
 	if _, err := poll(src, provider.UsageRequest{Token: "tok"}); err != nil {
 		t.Fatalf("an empty reading was refused: %v", err)
+	}
+}
+
+// USAGECACHE-005: the namespace is applied at the write sites only, and
+// that is safe exactly as long as every account is Claude's.
+//
+// monitor namespaces the three sites it owns. Roughly two dozen other
+// places index the cache directly — strategy, wrapper, hooks, cmd/cux,
+// and Cache.Lookup's own email fallback — and none of them namespace,
+// because none of them has an account's provider in hand.
+//
+// That is inert today for one reason: store.Account.Ref hardcodes
+// Claude, so CacheKeyFor returns every key verbatim and the mechanism is
+// dormant. The moment an account carries a real provider, monitor would
+// write "codex\x00a@x.test" while every reader looks up "a@x.test" and
+// misses — and worse than missing, several of them fall back to the bare
+// email, which for a personal Claude account IS the Claude entry's key.
+// A Codex account would be shown, and swapped on, using the Claude
+// account's reading.
+//
+// So the premise is pinned here rather than assumed. When Ref starts
+// answering something else, this fails and names the work: every reader
+// must namespace before any writer does.
+func TestEveryCachedAccountIsClaudeWhileReadersDoNotNamespace(t *testing.T) {
+	for _, a := range []store.Account{
+		{},
+		{Slot: 1, Email: "a@x.test"},
+		{Slot: 2, Email: "b@x.test", UUID: "u", OrgUUID: "o"},
+		{Slot: 3, Email: "c@x.test", OrgUUID: "o"},
+	} {
+		id := a.Ref().Provider
+		if id != provider.Claude {
+			t.Fatalf("account %+v now reports provider %q; the usage cache has ~two dozen "+
+				"read sites that do not namespace, and they must be migrated in the same "+
+				"change that makes Ref answer this", a, id)
+		}
+		if got := usage.CacheKeyFor(id, a.CacheKey()); got != a.CacheKey() {
+			t.Errorf("account %+v: key %q != un-namespaced %q", a, got, a.CacheKey())
+		}
 	}
 }
