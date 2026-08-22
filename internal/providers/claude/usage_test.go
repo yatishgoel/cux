@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // Nothing tested the usage HTTP path before #63.

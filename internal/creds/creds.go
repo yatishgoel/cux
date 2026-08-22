@@ -44,8 +44,8 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // macKeychainServices are the generic-password service names Claude Code is

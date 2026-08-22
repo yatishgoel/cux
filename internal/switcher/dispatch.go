@@ -3,8 +3,8 @@ package switcher
 import (
 	"fmt"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // Verifier dispatch.

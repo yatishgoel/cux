@@ -3,10 +3,10 @@ package claude
 import (
 	"fmt"
 
-	"github.com/inulute/cux/internal/claudecfg"
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/claudecfg"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // Swapper writes Claude Code's live login.

@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/history"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/signals"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/history"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/signals"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // Characterization tests for the Claude failure classifier, covering the

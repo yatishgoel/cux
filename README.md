@@ -7,29 +7,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/inulute/cux/releases/latest">
+  <a href="https://github.com/yatishgoel/cux/releases/latest">
     <img alt="latest release"
-         src="https://img.shields.io/github/v/release/inulute/cux?style=for-the-badge&label=Release&color=c8763a&labelColor=0e1116&logo=github&logoColor=f0ead6">
+         src="https://img.shields.io/github/v/release/yatishgoel/cux?style=for-the-badge&label=Release&color=c8763a&labelColor=0e1116&logo=github&logoColor=f0ead6">
   </a>
   &nbsp;
-  <a href="https://www.npmjs.com/package/@inulute/cux">
+  <a href="https://www.npmjs.com/package/@yatishgoel/cux">
     <img alt="npm version"
-         src="https://img.shields.io/npm/v/@inulute/cux?style=for-the-badge&label=npm&color=c8763a&labelColor=0e1116&logo=npm&logoColor=f0ead6">
+         src="https://img.shields.io/npm/v/@yatishgoel/cux?style=for-the-badge&label=npm&color=c8763a&labelColor=0e1116&logo=npm&logoColor=f0ead6">
   </a>
   &nbsp;
-  <a href="https://github.com/inulute/cux/blob/main/LICENSE">
+  <a href="https://github.com/yatishgoel/cux/blob/main/LICENSE">
     <img alt="license"
          src="https://img.shields.io/badge/License-GPL--3.0-c8763a?style=for-the-badge&labelColor=0e1116&logo=gnu&logoColor=f0ead6">
   </a>
   &nbsp;
-  <a href="https://support.inulute.com">
-    <img alt="support"
-         src="https://img.shields.io/badge/Support-%E2%99%A5-c8763a?style=for-the-badge&labelColor=0e1116&logo=githubsponsors&logoColor=f0ead6">
-  </a>
-  &nbsp;
-  <a href="https://cux.inulute.com/docs">
+  <a href="https://github.com/yatishgoel/cux/tree/main/docs">
     <img alt="docs"
-         src="https://img.shields.io/badge/Docs-cux.inulute.com-c8763a?style=for-the-badge&labelColor=0e1116&logo=readthedocs&logoColor=f0ead6">
+         src="https://img.shields.io/badge/Docs-GitHub-c8763a?style=for-the-badge&labelColor=0e1116&logo=readthedocs&logoColor=f0ead6">
   </a>
 </p>
 
@@ -83,7 +78,7 @@ all install the same `cux` binary.
 Works on Linux, macOS and Windows. Requires Node.js 18 or newer.
 
 ```bash
-npm install -g @inulute/cux
+npm install -g @yatishgoel/cux
 ```
 
 ### Option 2 — shell installer
@@ -91,7 +86,7 @@ npm install -g @inulute/cux
 Works on Linux, macOS, WSL and Git Bash on Windows.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/inulute/cux/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
 ```
 
 ### Option 3 — manual binary
@@ -100,7 +95,7 @@ Works everywhere. Useful if you don't want Node.js and can't run
 shell scripts (e.g. native Windows PowerShell or cmd.exe).
 
 1. Download the matching artefact from the
-   [releases page](https://github.com/inulute/cux/releases):
+   [releases page](https://github.com/yatishgoel/cux/releases):
    - `cux-linux-amd64`, `cux-linux-arm64`
    - `cux-darwin-amd64`, `cux-darwin-arm64`
    - `cux-windows-amd64.exe`
@@ -123,7 +118,7 @@ afterwards so it picks them up.
 | Credential storage | file (0600) | Keychain | file (0600) | Credential Manager |
 | Hooks + `/switch` and `/cux:*` slash commands | ✅ | ✅ | ✅ | ✅ |
 | Auto-resume on swap | ✅ | ✅ | ✅ | ✅ † |
-| `npm install -g @inulute/cux` | ✅ | ✅ | ✅ | ✅ |
+| `npm install -g @yatishgoel/cux` | ✅ | ✅ | ✅ | ✅ |
 | `curl … \| sh` shell installer | ✅ | ✅ | ✅ | ❌ |
 | Manual binary download | ✅ | ✅ | ✅ | ✅ |
 
@@ -131,11 +126,11 @@ afterwards so it picks them up.
 can't send `SIGINT` cross-process there). The `Stop` hook still
 flushes the transcript before the wrapper acts, so the resumed
 conversation is intact — but if you see anything unexpected, please
-[open an issue](https://github.com/inulute/cux/issues).
+[open an issue](https://github.com/yatishgoel/cux/issues).
 
 ## Quick start
 
-Website: https://cux.inulute.com
+Website: https://github.com/yatishgoel/cux
 
 ```bash
 cux setup           # install /switch, /cux:* + Claude Code hooks
@@ -416,7 +411,7 @@ $ cux history
 ## Building from source
 
 ```bash
-git clone https://github.com/inulute/cux
+git clone https://github.com/yatishgoel/cux
 cd cux
 go build -o cux ./cmd/cux
 ./cux help
@@ -434,13 +429,12 @@ state, usage cache, or OS keychain.
 [GPL-3.0-only](./LICENSE). Modifying and redistributing `cux` is
 welcome; if you do, your changes need to ship under GPL-3.0 too.
 
-## Socials
+## Upstream
 
-All inulute social channels live at
-**[socials.inulute.com](https://socials.inulute.com)** — one place
-for updates, other projects, and how to reach me.
+`cux` was created by [inulute](https://github.com/inulute); this
+repository is a derivative work maintained independently. The original
+project lives at **[github.com/inulute/cux](https://github.com/inulute/cux)**
+and remains the place to support that author's work.
 
----
-
-If `cux` saves you time, you can support development at
-[support.inulute.com](https://support.inulute.com).
+The derivation, the changes made relative to upstream, and the original
+copyright holders are recorded in [`NOTICE`](NOTICE).

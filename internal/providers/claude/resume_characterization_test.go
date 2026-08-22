@@ -3,7 +3,7 @@ package claude
 import (
 	"testing"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // Characterization tests for cross-function invariants in Claude's argv

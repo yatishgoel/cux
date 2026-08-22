@@ -1,6 +1,6 @@
 package wrapper
 
-import "github.com/inulute/cux/internal/provider"
+import "github.com/yatishgoel/cux/internal/provider"
 
 // EventSource is how the supervisor learns what happened, without
 // knowing how the provider told it.

@@ -3,9 +3,9 @@ package wrapper
 import (
 	"testing"
 
-	"github.com/inulute/cux/internal/history"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/history"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // Characterization tests for the swap-history seat key.

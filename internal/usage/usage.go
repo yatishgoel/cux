@@ -25,8 +25,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // The endpoint, the beta header and their env overrides moved to

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // These moved from cmd/cux with the code they pin (#66). The assertions

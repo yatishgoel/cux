@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // API endpoint and beta header. Both can be overridden via env vars

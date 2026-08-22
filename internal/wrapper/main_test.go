@@ -4,8 +4,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/inulute/cux/internal/providers/claude"
-	"github.com/inulute/cux/internal/switcher"
+	"github.com/yatishgoel/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/switcher"
 )
 
 // The supervisor calls switcher.SwitchTo from three places, so the suite

@@ -21,9 +21,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/lockfile"
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/lockfile"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // lockTimeout matches every other lock user in the tree.

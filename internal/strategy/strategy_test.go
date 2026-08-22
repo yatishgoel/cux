@@ -3,7 +3,7 @@ package strategy
 import (
 	"testing"
 
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/usage"
 	"time"
 )
 

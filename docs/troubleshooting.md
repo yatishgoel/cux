@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Full docs online: **https://cux.inulute.com/docs**
+Full docs online: **https://github.com/yatishgoel/cux/tree/main/docs**
 
 Common problems and how to fix them. For platform-specific detail see [Windows](./windows.md), [macOS](./macos.md), [Linux](./linux.md).
 
@@ -31,8 +31,8 @@ See [Windows PATH fix](./installation.md#windows-path-fix) in the installation g
 **Symptom**
 
 ```
-cux: binary not found at C:\...\node_modules\@inulute\cux\bin\cux.exe.
-Postinstall may have failed; try `npm install -g @inulute/cux --force`
+cux: binary not found at C:\...\node_modules\@yatishgoel\cux\bin\cux.exe.
+Postinstall may have failed; try `npm install -g @yatishgoel/cux --force`
 ```
 
 **Cause**
@@ -44,10 +44,10 @@ The npm postinstall script downloads the native binary from GitHub Releases. If 
 Re-run the install with `--force` to trigger the postinstall again:
 
 ```bash
-npm install -g @inulute/cux --force
+npm install -g @yatishgoel/cux --force
 ```
 
-If that still fails (e.g. corporate proxy, offline environment), download the binary manually from the [releases page](https://github.com/inulute/cux/releases/latest) and place it at the path shown in the error message (rename it to `cux.exe` on Windows or `cux` on Linux/macOS).
+If that still fails (e.g. corporate proxy, offline environment), download the binary manually from the [releases page](https://github.com/yatishgoel/cux/releases/latest) and place it at the path shown in the error message (rename it to `cux.exe` on Windows or `cux` on Linux/macOS).
 
 ---
 
@@ -125,10 +125,10 @@ cux   # instead of: claude
 
 **Fix**
 
-Download the latest binary manually from the [releases page](https://github.com/inulute/cux/releases/latest) and replace your existing binary, or re-install via npm:
+Download the latest binary manually from the [releases page](https://github.com/yatishgoel/cux/releases/latest) and replace your existing binary, or re-install via npm:
 
 ```bash
-npm install -g @inulute/cux
+npm install -g @yatishgoel/cux
 ```
 
 ---
@@ -204,7 +204,7 @@ Then reload: `source ~/.bashrc` or open a new terminal.
 
 ## Still stuck?
 
-Open an issue at [github.com/inulute/cux/issues](https://github.com/inulute/cux/issues) and include:
+Open an issue at [github.com/yatishgoel/cux/issues](https://github.com/yatishgoel/cux/issues) and include:
 
 - Your OS and version
 - Output of `cux --version` (if it runs)

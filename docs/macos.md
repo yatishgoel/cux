@@ -5,7 +5,7 @@
 All three methods work on macOS. npm is the fastest:
 
 ```bash
-npm install -g @inulute/cux
+npm install -g @yatishgoel/cux
 cux setup
 ```
 
@@ -94,7 +94,7 @@ The arm64 binary (`cux-darwin-arm64`) is downloaded automatically. No Rosetta ne
 ## Shell installer
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/inulute/cux/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
 ```
 
 The installer places the binary at `~/.local/bin/cux`. Ensure `~/.local/bin` is on your `PATH`:

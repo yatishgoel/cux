@@ -1,6 +1,6 @@
 # Installation
 
-Full docs online: **https://cux.inulute.com/docs**
+Full docs online: **https://github.com/yatishgoel/cux/tree/main/docs**
 
 Three ways to install `cux`. Pick the one that fits your setup.
 
@@ -11,7 +11,7 @@ Three ways to install `cux`. Pick the one that fits your setup.
 Works on Linux, macOS, and Windows. Requires Node.js 18 or newer.
 
 ```bash
-npm install -g @inulute/cux
+npm install -g @yatishgoel/cux
 ```
 
 After install, run the setup command once:
@@ -33,7 +33,7 @@ cux setup
 Works on Linux, macOS, WSL, and Git Bash on Windows. Does **not** work in native PowerShell or cmd.exe.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/inulute/cux/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
 ```
 
 ---
@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/inulute/cux/main/scripts/install.sh
 
 Works everywhere, including native Windows without Node.js.
 
-1. Go to the [releases page](https://github.com/inulute/cux/releases/latest) and download the binary for your platform:
+1. Go to the [releases page](https://github.com/yatishgoel/cux/releases/latest) and download the binary for your platform:
 
    | Platform | File |
    |---|---|
@@ -139,7 +139,7 @@ If `cux` runs but prints "binary not found", the postinstall script could not re
 Re-trigger it:
 
 ```bash
-npm install -g @inulute/cux --force
+npm install -g @yatishgoel/cux --force
 ```
 
 **Corporate proxy:**
@@ -148,16 +148,16 @@ npm install -g @inulute/cux --force
 # Set proxy before install
 export HTTPS_PROXY=http://proxy.corp.example.com:8080   # Linux/macOS
 set HTTPS_PROXY=http://proxy.corp.example.com:8080      # Windows cmd
-npm install -g @inulute/cux --force
+npm install -g @yatishgoel/cux --force
 ```
 
-**Fully offline:** Download the binary directly from the [releases page](https://github.com/inulute/cux/releases/latest) and drop it at the path shown in the error message (`…/bin/cux` on Linux/macOS, `…\bin\cux.exe` on Windows).
+**Fully offline:** Download the binary directly from the [releases page](https://github.com/yatishgoel/cux/releases/latest) and drop it at the path shown in the error message (`…/bin/cux` on Linux/macOS, `…\bin\cux.exe` on Windows).
 
 ---
 
 ## WSL
 
-Run `npm install -g @inulute/cux` inside WSL — it downloads the Linux binary. Do not use the Windows cux binary from within WSL. See [Linux guide](./linux.md#wsl-windows-subsystem-for-linux) for PATH and interop notes.
+Run `npm install -g @yatishgoel/cux` inside WSL — it downloads the Linux binary. Do not use the Windows cux binary from within WSL. See [Linux guide](./linux.md#wsl-windows-subsystem-for-linux) for PATH and interop notes.
 
 ---
 

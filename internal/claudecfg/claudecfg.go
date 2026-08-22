@@ -14,8 +14,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // OAuthAccount is the subset of the oauthAccount block we identify

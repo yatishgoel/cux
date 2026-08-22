@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providers/claude"
 )
 
 // INSTALL-001: a provider with nothing to install is not incomplete.

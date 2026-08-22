@@ -3,8 +3,8 @@ package wrapper
 import (
 	"testing"
 
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // TestAllTokensExpired pins waitForReset's only remaining hard exit:

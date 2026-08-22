@@ -3,12 +3,12 @@ package main
 import (
 	"fmt"
 
-	"github.com/inulute/cux/internal/monitor"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/providers/claude"
-	"github.com/inulute/cux/internal/ptyhost"
-	"github.com/inulute/cux/internal/switcher"
-	"github.com/inulute/cux/internal/wrapper"
+	"github.com/yatishgoel/cux/internal/monitor"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/ptyhost"
+	"github.com/yatishgoel/cux/internal/switcher"
+	"github.com/yatishgoel/cux/internal/wrapper"
 )
 
 // runtimeFor picks the runtime for a provider.

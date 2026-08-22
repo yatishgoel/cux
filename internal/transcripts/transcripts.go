@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // Stats aggregates one project's transcript activity.

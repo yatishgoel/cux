@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // Tests for the stored-account → neutral-identity boundary.

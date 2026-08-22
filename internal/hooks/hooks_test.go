@@ -10,17 +10,17 @@ import (
 	"time"
 
 	"errors"
-	"github.com/inulute/cux/internal/monitor"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/signals"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/monitor"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/signals"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 func TestRenderPromptSupportIncludesURL(t *testing.T) {
 	out := renderPromptSupport()
-	if !strings.Contains(out, "https://support.inulute.com") {
+	if !strings.Contains(out, "https://github.com/inulute/cux") {
 		t.Fatalf("support output missing URL: %q", out)
 	}
 	if strings.Contains(out, "\x1b[") {

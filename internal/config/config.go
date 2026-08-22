@@ -28,9 +28,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/strategy"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/strategy"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // StrategyConfig is the on-disk form of a strategy choice. We keep it

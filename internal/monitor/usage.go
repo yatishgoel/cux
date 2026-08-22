@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // UsageSource reads how much capacity one credential has left.

@@ -1,4 +1,4 @@
-module github.com/inulute/cux
+module github.com/yatishgoel/cux
 
 go 1.25.9
 

@@ -3,7 +3,7 @@ package signals
 import (
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // Conversion from Claude's file-based signals to neutral events.

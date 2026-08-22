@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // blobFor builds a credentials blob carrying one account token, the shape

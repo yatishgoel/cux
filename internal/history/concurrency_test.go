@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/lockfile"
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/lockfile"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // Tests for serialised history writes.

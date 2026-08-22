@@ -4,13 +4,13 @@
 
 **npm:**
 ```bash
-npm install -g @inulute/cux
+npm install -g @yatishgoel/cux
 cux setup
 ```
 
 **Shell installer:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/inulute/cux/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
 ```
 
 **Manual binary:**

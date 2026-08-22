@@ -6,7 +6,7 @@
 // config.UpdateCheckConfig, and the README all still described the old
 // behavior until #41.
 //
-// The check hits the GitHub Releases API for the inulute/cux
+// The check hits the GitHub Releases API for the yatishgoel/cux
 // repo, compares the latest tag to the running binary's version, and
 // returns either nothing or a Result describing the newer version.
 // Results are cached on disk so we ping GitHub at most once per the
@@ -24,12 +24,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 const (
-	defaultRepo    = "inulute/cux"
+	defaultRepo    = "yatishgoel/cux"
 	envRepo        = "CUX_RELEASE_REPO"
 	releasesAPIFmt = "https://api.github.com/repos/%s/releases/latest"
 	cacheFileName  = "update-cache.json"
@@ -127,6 +127,14 @@ func fetchLatest(current string) (Result, error) {
 		return Result{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// A 404 here is not a network problem, and reporting it as one
+		// sends the user looking at their connection. It means the
+		// configured repository has no releases — which is exactly what
+		// a fresh fork looks like before its first release is cut.
+		return Result{}, fmt.Errorf("updater: no releases found for %s; "+
+			"set CUX_RELEASE_REPO to point at a repository that has them", repo)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return Result{}, fmt.Errorf("updater: HTTP %d", resp.StatusCode)
 	}

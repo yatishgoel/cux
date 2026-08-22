@@ -25,8 +25,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // Name identifies the kind of signal. Keep these as exported constants

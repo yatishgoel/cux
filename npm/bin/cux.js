@@ -16,9 +16,9 @@ const binPath = join(here, binName);
 if (!existsSync(binPath)) {
   console.error(
     `cux: binary not found at ${binPath}.\n` +
-    "Postinstall may have failed; try `npm install -g @inulute/cux --force`, " +
+    "Postinstall may have failed; try `npm install -g @yatishgoel/cux --force`, " +
     "or download the binary manually from " +
-    "https://github.com/inulute/cux/releases",
+    "https://github.com/yatishgoel/cux/releases",
   );
   process.exit(1);
 }

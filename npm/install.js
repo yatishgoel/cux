@@ -19,8 +19,8 @@ import { parseChecksumSidecar } from "./checksum.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
 const version = pkg.version;
-const docsURL = "https://cux.inulute.com/docs";
-const supportURL = "https://support.inulute.com";
+const docsURL = "https://github.com/yatishgoel/cux/tree/main/docs";
+const upstreamURL = "https://github.com/inulute/cux";
 
 // Banner. Mirrors internal/branding/branding.go and scripts/install.sh.
 // Suppressed by:
@@ -78,13 +78,13 @@ const asset = targets[key];
 if (!asset) {
   console.error(
     `cux: no prebuilt binary for ${key}. ` +
-    "Open an issue at https://github.com/inulute/cux/issues, " +
-    "or build from source: https://github.com/inulute/cux#building-from-source",
+    "Open an issue at https://github.com/yatishgoel/cux/issues, " +
+    "or build from source: https://github.com/yatishgoel/cux#building-from-source",
   );
   process.exit(0); // soft-fail; peers shouldn't break
 }
 
-const repo = process.env.CUX_RELEASE_REPO || "inulute/cux";
+const repo = process.env.CUX_RELEASE_REPO || "yatishgoel/cux";
 const baseURL = `https://github.com/${repo}/releases/download/v${version}`;
 
 const binDir = join(here, "bin");
@@ -162,7 +162,7 @@ function printNextSteps() {
   console.error("  3. Start Claude with `cux` instead of `claude`.");
   console.error("");
   console.error(`Docs: ${docsURL}`);
-  console.error(`Support development: ${supportURL}`);
+  console.error(`Derived from cux by inulute: ${upstreamURL}`);
   npmGlobalBinHint();
 }
 

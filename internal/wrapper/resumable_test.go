@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // TestResumableSession pins the policy: when cux will resume, given what

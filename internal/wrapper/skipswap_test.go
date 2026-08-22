@@ -3,7 +3,7 @@ package wrapper
 import (
 	"testing"
 
-	"github.com/inulute/cux/internal/history"
+	"github.com/yatishgoel/cux/internal/history"
 )
 
 func TestSkipSwapOnCapacity(t *testing.T) {

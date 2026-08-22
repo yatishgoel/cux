@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 func ctx() EventContext {

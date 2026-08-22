@@ -27,15 +27,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/history"
-	"github.com/inulute/cux/internal/monitor"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/signals"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/strategy"
-	"github.com/inulute/cux/internal/switcher"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/history"
+	"github.com/yatishgoel/cux/internal/monitor"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/signals"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/strategy"
+	"github.com/yatishgoel/cux/internal/switcher"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 const (
@@ -709,7 +709,7 @@ func renderPromptConfig(args []string) (string, error) {
 }
 
 func renderPromptSupport() string {
-	return "CUX SUPPORT\n\nSupport cux development:\nhttps://support.inulute.com"
+	return "CUX SUPPORT\n\nDerived from the cux project by inulute:\nhttps://github.com/inulute/cux"
 }
 
 func displayConfigValue(v string) string {

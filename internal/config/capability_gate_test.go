@@ -3,7 +3,7 @@ package config
 import (
 	"testing"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // CAP-010: the attach capabilities are config-gated because attach is

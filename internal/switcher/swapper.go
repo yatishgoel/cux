@@ -4,8 +4,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // Swapper is the credential half of a swap: the surfaces themselves.

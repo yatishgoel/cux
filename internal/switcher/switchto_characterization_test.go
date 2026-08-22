@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // Characterization tests for the SwitchTo transaction.

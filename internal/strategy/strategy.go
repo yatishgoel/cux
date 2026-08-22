@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // Kind selects which strategy to apply.
