@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 286,
+    "INTENDED": 290,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2413,7 +2413,7 @@
       "area": "providers/codex",
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestAnUnreadableStoreModeIsRefusedRatherThanAssumed",
-      "source": "codex.tomlString",
+      "source": "codex.scanTOML",
       "future_phase": 6
     },
     {
@@ -2453,15 +2453,15 @@
       "area": "providers/codex",
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestAnExpiredTokenStillNamesItsAccount",
-      "source": "codex.Login",
+      "source": "codex.Login.IdentityTokenExpired",
       "future_phase": 6
     },
     {
       "id": "CODEXAUTH-010",
       "area": "providers/codex",
       "classification": "INTENDED",
-      "test": "internal/providers/codex.TestAnAPIKeyLoginIsRefusedRatherThanNamed",
-      "source": "codex.Account",
+      "test": "internal/providers/codex.TestAStaleChatGPTTokenUnderAnAPIKeyModeIsNotReportedAsTheAccount",
+      "source": "codex.authFile.identifiable",
       "future_phase": 6
     },
     {
@@ -2478,6 +2478,38 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestAskingAboutAnAbsentHomeDoesNotCreateIt",
       "source": "codex.Home",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-013",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAWorkspaceExcludedByPolicyIsRefused",
+      "source": "codex.workspaceIsAllowed",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-014",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestACodexRefIsNeverKeyedOnEmailAlone",
+      "source": "codex.Account",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-015",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestANonRegularFileIsRefusedRatherThanOpened",
+      "source": "codex.openRegular",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-016",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAFloatingPointExpiryDoesNotDiscardTheIdentity",
+      "source": "codex.idClaims",
       "future_phase": 6
     }
   ]

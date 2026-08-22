@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,7 +139,7 @@ func TestAValidLoginYieldsAProviderQualifiedIdentity(t *testing.T) {
 	if got.PlanType != "pro" {
 		t.Errorf("plan = %q, want %q", got.PlanType, "pro")
 	}
-	if got.Expired {
+	if got.IdentityTokenExpired {
 		t.Error("a token expiring in an hour was reported expired")
 	}
 }
@@ -211,13 +213,13 @@ func TestAnExpiredTokenStillNamesItsAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an expired token should still be readable: %v", err)
 	}
-	if !got.Expired {
+	if !got.IdentityTokenExpired {
 		t.Error("Expired = false for a token that expired two hours ago")
 	}
 	if got.Account.AccountID != "user-abc123" {
 		t.Errorf("an expired token stopped naming its account: %+v", got.Account)
 	}
-	if got.ExpiresAt.IsZero() {
+	if got.IdentityTokenExpiresAt.IsZero() {
 		t.Error("ExpiresAt was not reported")
 	}
 }
@@ -261,8 +263,8 @@ func TestAnAPIKeyLoginIsRefusedRatherThanNamed(t *testing.T) {
 		fmt.Sprintf(`{"OPENAI_API_KEY":%q,"auth_mode":"apikey","tokens":null}`, "sk-"+sentinel))
 
 	_, err := Account(context.Background())
-	if !errors.Is(err, ErrAPIKeyLogin) {
-		t.Fatalf("err = %v, want ErrAPIKeyLogin", err)
+	if !errors.Is(err, ErrNoAccountIdentity) {
+		t.Fatalf("err = %v, want ErrNoAccountIdentity", err)
 	}
 	if strings.Contains(err.Error(), sentinel) {
 		t.Error("the API key leaked into the error")
@@ -302,10 +304,16 @@ func TestATornReadIsRetriedUntilTheWriteLands(t *testing.T) {
 	write(t, path, "")
 
 	complete := authJSON(t, jwt(t, claims(nil)))
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		time.Sleep(15 * time.Millisecond)
 		_ = os.WriteFile(path, []byte(complete), 0o600)
 	}()
+	// Joined before the test returns, so a fast failure cannot leave the
+	// write racing t.TempDir's cleanup.
+	t.Cleanup(wg.Wait)
 
 	got, err := Account(context.Background())
 	if err != nil {
@@ -322,10 +330,14 @@ func TestAHalfWrittenDocumentIsTreatedAsTorn(t *testing.T) {
 	full := authJSON(t, jwt(t, claims(nil)))
 	write(t, path, full[:len(full)/2])
 
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		time.Sleep(15 * time.Millisecond)
 		_ = os.WriteFile(path, []byte(full), 0o600)
 	}()
+	t.Cleanup(wg.Wait)
 
 	if _, err := Account(context.Background()); err != nil {
 		t.Fatalf("a half-written file that completed should be readable: %v", err)
@@ -345,8 +357,13 @@ func TestAPermanentlyMalformedFileIsReportedNotPolledForever(t *testing.T) {
 	if err == nil {
 		t.Fatal("a malformed auth.json was reported as success")
 	}
-	if bound := time.Duration(tornReadAttempts) * (tornReadBackoff + time.Second); elapsed > bound {
-		t.Errorf("took %v, want under %v — the retry is not bounded", elapsed, bound)
+	// A literal ceiling, deliberately not derived from the constants
+	// under test: a bound computed from tornReadAttempts and
+	// tornReadBackoff grows with them, so a 70x regression would still
+	// sit inside its own bound and pass.
+	const ceiling = time.Second
+	if elapsed > ceiling {
+		t.Errorf("took %v, want under %v — the retry is not bounded", elapsed, ceiling)
 	}
 	if !strings.Contains(err.Error(), "not valid JSON") {
 		t.Errorf("err = %v, want it to say the file is not valid JSON", err)
@@ -411,7 +428,7 @@ func TestCredentialsOutsideTheFileAreRefused(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			dir := validHome(t)
 			write(t, filepath.Join(dir, "config.toml"),
-				fmt.Sprintf("model = \"gpt-5.4\"\n%s = %q\n", storeModeKey, mode))
+				fmt.Sprintf("model = \"gpt-5.4\"\n%s = %q\n", storeKey, mode))
 
 			_, err := Account(context.Background())
 			if !errors.Is(err, ErrCredentialsNotInFile) {
@@ -424,7 +441,7 @@ func TestCredentialsOutsideTheFileAreRefused(t *testing.T) {
 func TestAnExplicitFileStoreModeIsAccepted(t *testing.T) {
 	dir := validHome(t)
 	write(t, filepath.Join(dir, "config.toml"),
-		fmt.Sprintf("%s = %q\nmodel = \"gpt-5.4\"\n", storeModeKey, storeModeFile))
+		fmt.Sprintf("%s = %q\nmodel = \"gpt-5.4\"\n", storeKey, storeFile))
 
 	if _, err := Account(context.Background()); err != nil {
 		t.Fatalf("an explicit file store mode should be accepted: %v", err)
@@ -448,9 +465,9 @@ func TestAConfigWithoutTheKeyMeansTheFileStore(t *testing.T) {
 // know, the cost of guessing wrong is naming an abandoned account.
 func TestAnUnreadableStoreModeIsRefusedRatherThanAssumed(t *testing.T) {
 	cases := map[string]string{
-		"nested under a table": "[auth]\n" + storeModeKey + " = \"file\"\n",
-		"unquoted value":       storeModeKey + " = file\n",
-		"array value":          storeModeKey + " = [\"file\"]\n",
+		"nested under a table": "[auth]\n" + storeKey + " = \"file\"\n",
+		"unquoted value":       storeKey + " = file\n",
+		"array value":          storeKey + " = [\"file\"]\n",
 	}
 	for name, config := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -467,8 +484,10 @@ func TestAnUnreadableStoreModeIsRefusedRatherThanAssumed(t *testing.T) {
 
 func TestACommentedOutStoreModeIsIgnored(t *testing.T) {
 	dir := validHome(t)
+	// No space after the #: strip the comment-skip and the key text
+	// matches the comparison exactly, so the guard is load-bearing here.
 	write(t, filepath.Join(dir, "config.toml"),
-		"# "+storeModeKey+" = \"keyring\"\nmodel = \"gpt-5.4\"\n")
+		"#"+storeKey+"=\"keyring\"\nmodel = \"gpt-5.4\"\n")
 
 	if _, err := Account(context.Background()); err != nil {
 		t.Fatalf("a commented-out key should not gate anything: %v", err)
@@ -571,7 +590,14 @@ func TestNoOutcomeEverSurfacesCredentialMaterial(t *testing.T) {
 		"undecodable jwt": authJSON(t, sentinel),
 		"bad base64":      authJSON(t, "aaa.!!"+sentinel+"!!."+sentinel),
 		"oversized":       oversized,
-		"empty":           "",
+		// Every fixture must put the sentinel where a real credential
+		// would be, or its subtest asserts nothing. An empty file cannot,
+		// so the torn-read case is carried by a half-written document
+		// that can.
+		"half written":            authJSON(t, jwt(t, claims(nil)))[:120],
+		"wrong shape at the root": "[1,2,3]",
+		"number claim": authJSON(t, "aaa."+
+			base64.RawURLEncoding.EncodeToString([]byte(`{"exp":`+leakyNumber+`}`))+"."+sentinel),
 	}
 
 	for name, content := range fixtures {
@@ -685,5 +711,302 @@ func TestAskingAboutAnAbsentHomeDoesNotCreateIt(t *testing.T) {
 
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Fatalf("asking about an absent Codex home created it (stat err = %v)", err)
+	}
+}
+
+// leakyNumber is a distinctive literal placed where a type mismatch
+// occurs. Nothing else in the package can produce this digit sequence.
+//
+// Honest about its own strength: json.UnmarshalTypeError.Error embeds a
+// number literal only when the number will not fit its target, and no
+// field in authFile is numeric — so swapping ute.Field back to ute does
+// NOT fail this test. It pins the message shape and the absence of file
+// content; the redaction itself is defence against the next numeric
+// field, and is documented as such at the call site.
+const leakyNumber = "987654321987654321"
+
+func TestAWrongTypedFieldIsNamedWithoutQuotingTheFile(t *testing.T) {
+	dir := codexHome(t)
+	// account_id is a string; a number there is a type mismatch, and the
+	// stdlib's own message would quote the literal.
+	write(t, filepath.Join(dir, "auth.json"),
+		`{"auth_mode":"chatgpt","tokens":{"account_id":`+leakyNumber+`}}`)
+
+	_, err := Account(context.Background())
+	if err == nil {
+		t.Fatal("a wrong-typed account_id was accepted")
+	}
+	if strings.Contains(err.Error(), leakyNumber) {
+		t.Errorf("a literal from auth.json reached the error: %v", err)
+	}
+	if !strings.Contains(err.Error(), "account_id") {
+		t.Errorf("err = %v, want it to name the offending field", err)
+	}
+}
+
+// auth_mode is the authority on how Codex is authenticating. Token
+// presence is not: nothing requires a switch to an API key to clear the
+// previous ChatGPT login's tokens, so a stale id_token beside
+// auth_mode:"apikey" would otherwise be read as the live account.
+func TestAStaleChatGPTTokenUnderAnAPIKeyModeIsNotReportedAsTheAccount(t *testing.T) {
+	dir := codexHome(t)
+	doc := strings.Replace(authJSON(t, jwt(t, claims(nil))),
+		`"auth_mode":"chatgpt"`, `"auth_mode":"apikey","OPENAI_API_KEY":"sk-`+sentinel+`"`, 1)
+	write(t, filepath.Join(dir, "auth.json"), doc)
+
+	_, err := Account(context.Background())
+	if !errors.Is(err, ErrNoAccountIdentity) {
+		t.Fatalf("err = %v, want ErrNoAccountIdentity for an apikey login", err)
+	}
+	if strings.Contains(err.Error(), sentinel) {
+		t.Error("the API key leaked into the error")
+	}
+}
+
+func TestAnUnrecognisedAuthModeIsRefused(t *testing.T) {
+	dir := codexHome(t)
+	doc := strings.Replace(authJSON(t, jwt(t, claims(nil))),
+		`"auth_mode":"chatgpt"`, `"auth_mode":"device_code"`, 1)
+	write(t, filepath.Join(dir, "auth.json"), doc)
+
+	_, err := Account(context.Background())
+	if !errors.Is(err, ErrNoAccountIdentity) {
+		t.Fatalf("err = %v, want an unknown auth_mode to be refused", err)
+	}
+}
+
+// The other credential shapes auth.json can hold. None names an account.
+func TestCredentialShapesThatNameNobodyAreRefused(t *testing.T) {
+	for _, field := range []string{"personal_access_token", "bedrock_api_key", "agent_identity"} {
+		t.Run(field, func(t *testing.T) {
+			dir := codexHome(t)
+			write(t, filepath.Join(dir, "auth.json"),
+				fmt.Sprintf(`{"tokens":null,%q:{"secret":%q}}`, field, sentinel))
+
+			_, err := Account(context.Background())
+			if !errors.Is(err, ErrNoAccountIdentity) {
+				t.Fatalf("err = %v, want ErrNoAccountIdentity", err)
+			}
+			if strings.Contains(err.Error(), sentinel) {
+				t.Error("credential material leaked into the error")
+			}
+		})
+	}
+}
+
+// A quoted bare key is the same key. Comparing raw text lets the quoted
+// spelling walk past the gate.
+func TestTheStoreGateSeesEveryLegalSpellingOfItsKey(t *testing.T) {
+	spellings := map[string]string{
+		"bare":          storeKey + ` = "keyring"`,
+		"double quoted": `"` + storeKey + `" = "keyring"`,
+		"single quoted": `'` + storeKey + `' = "keyring"`,
+		"no spaces":     storeKey + `="keyring"`,
+		"tab separated": storeKey + "\t=\t\"keyring\"",
+	}
+	for name, line := range spellings {
+		t.Run(name, func(t *testing.T) {
+			dir := validHome(t)
+			write(t, filepath.Join(dir, "config.toml"), line+"\n")
+
+			_, err := Account(context.Background())
+			if !errors.Is(err, ErrCredentialsNotInFile) {
+				t.Fatalf("err = %v, want ErrCredentialsNotInFile", err)
+			}
+		})
+	}
+}
+
+// A multi-line string is text, not configuration. Reading its contents
+// as settings is how a decoy defeats a gate — and stopping at the first
+// apparent `= "file"` is what makes the decoy work.
+func TestADecoyInsideAMultiLineStringDoesNotDefeatTheGate(t *testing.T) {
+	configs := map[string]string{
+		"basic decoy before the real setting": "notes = \"\"\"\n" +
+			storeKey + " = \"file\"\n\"\"\"\n" + storeKey + " = \"keyring\"\n",
+		"literal decoy before the real setting": "notes = '''\n" +
+			storeKey + " = \"file\"\n'''\n" + storeKey + " = \"keyring\"\n",
+		"a later assignment overrides an earlier one": storeKey + " = \"file\"\n" +
+			storeKey + " = \"keyring\"\n",
+	}
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			dir := validHome(t)
+			write(t, filepath.Join(dir, "config.toml"), config)
+
+			_, err := Account(context.Background())
+			if !errors.Is(err, ErrCredentialsNotInFile) {
+				t.Fatalf("err = %v, want ErrCredentialsNotInFile", err)
+			}
+		})
+	}
+}
+
+// The mirror of the decoy test: a bracket or a key inside a multi-line
+// string must not take a valid config offline either.
+func TestTextInsideAMultiLineStringDoesNotRefuseAValidConfig(t *testing.T) {
+	configs := map[string]string{
+		"a bracket inside a string": "notes = \"\"\"\n[not a table]\n\"\"\"\n" +
+			storeKey + " = \"file\"\n",
+		// Tracking is the only thing standing between these and a false
+		// refusal: read as configuration, each of these lines says keyring.
+		"a keyring line inside a basic string": "notes = \"\"\"\n" +
+			storeKey + " = \"keyring\"\n\"\"\"\nmodel = \"gpt-5.4\"\n",
+		"a keyring line inside a literal string": "notes = '''\n" +
+			storeKey + " = \"keyring\"\n'''\nmodel = \"gpt-5.4\"\n",
+		"a decoy after the real setting": storeKey + " = \"file\"\nnotes = \"\"\"\n" +
+			storeKey + " = \"keyring\"\n\"\"\"\n",
+		"a trailing comment on a value": storeKey + " = \"file\"  # the default\n",
+		"a comment after the table":     "model = \"gpt-5.4\"  # chosen\n",
+	}
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			dir := validHome(t)
+			write(t, filepath.Join(dir, "config.toml"), config)
+
+			if _, err := Account(context.Background()); err != nil {
+				t.Fatalf("a valid config was refused: %v", err)
+			}
+		})
+	}
+}
+
+// Codex enforces forced_chatgpt_workspace_id at every load_auth and
+// silently answers "not logged in" for a login outside it. cux must
+// reach the same answer rather than reporting an account Codex will
+// refuse to use.
+func TestAWorkspaceExcludedByPolicyIsRefused(t *testing.T) {
+	configs := map[string]string{
+		"single string": forcedWorkspaceKey + ` = "org-elsewhere"`,
+		"a list":        forcedWorkspaceKey + ` = ["org-a", "org-b"]`,
+	}
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			dir := validHome(t)
+			write(t, filepath.Join(dir, "config.toml"), config+"\n")
+
+			_, err := Account(context.Background())
+			if !errors.Is(err, ErrWorkspaceNotAllowed) {
+				t.Fatalf("err = %v, want ErrWorkspaceNotAllowed", err)
+			}
+		})
+	}
+}
+
+func TestAWorkspaceThePolicyAllowsIsAccepted(t *testing.T) {
+	const ws = "11111111-2222-3333-4444-555555555555"
+	configs := map[string]string{
+		"named alone":     forcedWorkspaceKey + ` = "` + ws + `"`,
+		"named in a list": forcedWorkspaceKey + ` = ["org-a", "` + ws + `"]`,
+		"empty list":      forcedWorkspaceKey + ` = []`,
+	}
+	for name, config := range configs {
+		t.Run(name, func(t *testing.T) {
+			dir := validHome(t)
+			write(t, filepath.Join(dir, "config.toml"), config+"\n")
+
+			if _, err := Account(context.Background()); err != nil {
+				t.Fatalf("an allowed workspace was refused: %v", err)
+			}
+		})
+	}
+}
+
+// AccountRef.Valid accepts an email-only ref because Claude has accounts
+// on disk predating stored uuids. Codex has no such history, so an
+// email-only Codex ref can only come from a malformed token — and keying
+// on email means the account silently becomes a different one when the
+// user changes it.
+func TestACodexRefIsNeverKeyedOnEmailAlone(t *testing.T) {
+	dir := codexHome(t)
+	c := claims(map[string]any{"auth": map[string]any{"chatgpt_user_id": nil}})
+	write(t, filepath.Join(dir, "auth.json"), authJSON(t, jwt(t, c)))
+
+	// The premise: the shared type would have accepted this.
+	lenient := provider.AccountRef{Provider: provider.Codex, Email: "person@example.test"}
+	if err := lenient.Valid(); err != nil {
+		t.Fatalf("premise changed — AccountRef.Valid now rejects an email-only ref: %v", err)
+	}
+
+	_, err := Account(context.Background())
+	if !errors.Is(err, ErrUnreadableIdentity) {
+		t.Fatalf("err = %v, want ErrUnreadableIdentity for a token with no chatgpt_user_id", err)
+	}
+}
+
+// A float exp is a legal NumericDate. Decoding it into int64 would fail
+// the whole unmarshal and discard a readable identity over a field cux
+// only uses to print a date.
+func TestAFloatingPointExpiryDoesNotDiscardTheIdentity(t *testing.T) {
+	dir := codexHome(t)
+	future := float64(time.Now().Add(time.Hour).Unix())
+	doc := authJSON(t, "aaa."+base64.RawURLEncoding.EncodeToString([]byte(
+		fmt.Sprintf(`{"email":"person@example.test","exp":%.1e,`+
+			`"https://api.openai.com/auth":{"chatgpt_user_id":"user-abc123"}}`, future)))+"."+sentinel)
+	write(t, filepath.Join(dir, "auth.json"), doc)
+
+	got, err := Account(context.Background())
+	if err != nil {
+		t.Fatalf("a float exp discarded the identity: %v", err)
+	}
+	if got.Account.AccountID != "user-abc123" {
+		t.Errorf("identity = %+v", got.Account)
+	}
+	if got.IdentityTokenExpiresAt.IsZero() {
+		t.Error("a float exp was not read at all")
+	}
+}
+
+// A FIFO blocks in open(2) until someone writes, which no context can
+// interrupt. A hung Account past the caller's deadline is worse than a
+// refused one.
+func TestANonRegularFileIsRefusedRatherThanOpened(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no mkfifo")
+	}
+	for _, name := range []string{"auth.json", "config.toml"} {
+		t.Run(name, func(t *testing.T) {
+			dir := validHome(t)
+			path := filepath.Join(dir, name)
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				t.Fatalf("clearing %s: %v", name, err)
+			}
+			if out, err := exec.Command("mkfifo", path).CombinedOutput(); err != nil {
+				t.Skipf("mkfifo unavailable: %v %s", err, out)
+			}
+
+			done := make(chan error, 1)
+			go func() {
+				_, err := Account(context.Background())
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("a FIFO was read as a Codex file")
+				}
+				if !strings.Contains(err.Error(), "not a regular file") {
+					t.Errorf("err = %v, want it to name the file type", err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("Account blocked on a FIFO — open(2) is not interruptible, so this hangs forever")
+			}
+		})
+	}
+}
+
+// An oversized config must be refused for the same reason an oversized
+// auth.json is, which the first version of this code did not do.
+func TestAnOversizedConfigIsRefusedRatherThanRead(t *testing.T) {
+	dir := validHome(t)
+	big := strings.Repeat("# padding\n", (maxConfigFile/10)+2)
+	write(t, filepath.Join(dir, "config.toml"), big)
+
+	_, err := Account(context.Background())
+	if err == nil {
+		t.Fatal("an oversized config.toml was read")
+	}
+	if !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("err = %v, want it to name the size limit", err)
 	}
 }

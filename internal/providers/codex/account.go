@@ -49,14 +49,10 @@ const (
 	tornReadAttempts = 3
 	tornReadBackoff  = 40 * time.Millisecond
 
-	// storeModeKey names Codex's credential-store selector.
-	//
-	// Absent from the 0.146.0 binary on this machine — that build has no
-	// keyring path at all. Honoured anyway because the build that adds
-	// it is the one where guessing is dangerous, and a gate that only
-	// arrives with the hazard arrives too late.
-	storeModeKey  = "cli_auth_credentials_store_mode"
-	storeModeFile = "file"
+	// authModeChatGPT is the only login shape that carries an account
+	// identity. The binary also knows apikey, and auth.json can hold
+	// personal_access_token, bedrock_api_key and agent_identity blobs.
+	authModeChatGPT = "chatgpt"
 )
 
 // ErrNoCodexHome means there is no Codex state to read here.
@@ -65,20 +61,21 @@ var ErrNoCodexHome = errors.New("codex: no Codex home")
 // ErrNotLoggedIn means the home exists but holds no ChatGPT login.
 var ErrNotLoggedIn = errors.New("codex: no Codex login stored")
 
-// ErrAPIKeyLogin means Codex is authenticated with an API key.
+// ErrNoAccountIdentity means Codex is authenticated in a way that names
+// no account.
 //
-// An API key names no user, no workspace and no email. There is nothing
-// for cux to report, and inventing one from the key would be both wrong
-// and a way to leak key material into an identity field.
-var ErrAPIKeyLogin = errors.New("codex: Codex is using an API key, which carries no account identity")
+// An API key, a personal access token and a Bedrock key identify a
+// caller to a service; none of them names a user, a workspace or an
+// email. There is nothing for cux to report, and the only strings
+// available to invent one from are the credentials themselves.
+var ErrNoAccountIdentity = errors.New("codex: this Codex login carries no account identity")
 
 // ErrCredentialsNotInFile means the credentials live somewhere cux will
 // not read.
-//
-// The keyring store's save() DELETES auth.json, so a cux that read the
-// file regardless would be reading the leftovers of a login that has
-// moved — and confidently naming an account the user is no longer on.
 var ErrCredentialsNotInFile = errors.New("codex: Codex credentials are not stored in auth.json")
+
+// ErrWorkspaceNotAllowed means an enterprise policy excludes this login.
+var ErrWorkspaceNotAllowed = errors.New("codex: this login's workspace is excluded by Codex policy")
 
 // ErrUnreadableIdentity means the file parsed but the identity did not.
 //
@@ -95,32 +92,36 @@ type Login struct {
 	// so. Descriptive only — nothing in cux decides from it.
 	PlanType string
 
-	// Expired reports that the identity token's own expiry has passed.
+	// IdentityTokenExpired reports that the id_token's own exp has
+	// passed.
 	//
-	// Reported, never acted on. An expired token still NAMES the
-	// account, and refreshing it to find out is the one thing that must
-	// not happen.
-	//
-	// Not a proxy for "logged out", and measurably so: on a working
-	// 0.146.0 install this was already true, the id_token having expired
-	// three weeks earlier while Codex itself worked fine. The refresh
-	// token outlives the identity token, and Codex renews lazily. Refuse
-	// on Expired and cux reports no Codex account on a machine that has
-	// one.
-	Expired bool
+	// Named for the token it measures, because it is NOT the session's
+	// expiry: Codex's session outlives the id_token, whose exp is the
+	// only expiry an identity read can see. On the working 0.146.0
+	// install used for the read-only smoke test this was already true,
+	// the id_token having expired three weeks earlier while Codex worked
+	// fine. A caller deciding whether a slot is usable must not read
+	// this field as the answer.
+	IdentityTokenExpired bool
 
-	// ExpiresAt is when it claims to expire, zero if it does not say.
-	ExpiresAt time.Time
+	// IdentityTokenExpiresAt is when it claims to expire, zero if it
+	// does not say.
+	IdentityTokenExpiresAt time.Time
 }
 
 // authFile is the subset of auth.json cux reads.
 //
 // The id token is declared because reaching the identity claims needs
-// it. It is never stored, returned, or logged.
+// it. It is never stored, returned, or logged. The other credential
+// shapes are declared as bare presence flags so a login cux cannot
+// identify is recognised rather than misread.
 type authFile struct {
-	APIKey   *string `json:"OPENAI_API_KEY"`
-	AuthMode string  `json:"auth_mode"`
-	Tokens   struct {
+	APIKey              *string         `json:"OPENAI_API_KEY"`
+	AuthMode            string          `json:"auth_mode"`
+	PersonalAccessToken json.RawMessage `json:"personal_access_token"`
+	BedrockAPIKey       json.RawMessage `json:"bedrock_api_key"`
+	AgentIdentity       json.RawMessage `json:"agent_identity"`
+	Tokens              struct {
 		IDToken   string `json:"id_token"`
 		AccountID string `json:"account_id"`
 	} `json:"tokens"`
@@ -131,9 +132,14 @@ type authFile struct {
 // Only these. Decoding the whole payload would mean holding more of a
 // credential in memory than the question needs, and the question is only
 // "which account is this".
+//
+// exp is a json.Number because a NumericDate may legally arrive as a
+// float. Decoding it straight into int64 makes one odd timestamp fail
+// the whole unmarshal, which would discard a perfectly readable identity
+// over a field cux only uses to print a date.
 type idClaims struct {
-	Email string `json:"email"`
-	Exp   int64  `json:"exp"`
+	Email string      `json:"email"`
+	Exp   json.Number `json:"exp"`
 	Auth  struct {
 		ChatGPTAccountID string `json:"chatgpt_account_id"`
 		ChatGPTUserID    string `json:"chatgpt_user_id"`
@@ -151,7 +157,11 @@ func Account(ctx context.Context) (Login, error) {
 		return Login{}, ErrNoCodexHome
 	}
 
-	if err := credentialsAreInFile(filepath.Join(home, "config.toml")); err != nil {
+	config, err := readConfig(filepath.Join(home, "config.toml"))
+	if err != nil {
+		return Login{}, err
+	}
+	if err := credentialsAreInFile(config); err != nil {
 		return Login{}, err
 	}
 
@@ -159,11 +169,8 @@ func Account(ctx context.Context) (Login, error) {
 	if err != nil {
 		return Login{}, err
 	}
-	if af.Tokens.IDToken == "" {
-		if af.APIKey != nil && *af.APIKey != "" {
-			return Login{}, ErrAPIKeyLogin
-		}
-		return Login{}, ErrNotLoggedIn
+	if err := af.identifiable(); err != nil {
+		return Login{}, err
 	}
 
 	claims, err := identityClaims(af.Tokens.IDToken)
@@ -172,12 +179,23 @@ func Account(ctx context.Context) (Login, error) {
 	}
 
 	// Strongest identifier first, per provider.AccountRef: the account
-	// is chatgpt_user_id, the workspace is chatgpt_account_id. account_id
-	// sits beside the tokens and agrees with the claim, so it is the
-	// fallback for a token that omits it — not the primary.
+	// is chatgpt_user_id, the workspace is chatgpt_account_id.
+	// account_id sits beside the tokens and agrees with the claim, so it
+	// is the fallback for a token that omits it — not the primary.
 	workspace := claims.Auth.ChatGPTAccountID
 	if workspace == "" {
 		workspace = af.Tokens.AccountID
+	}
+
+	// A Codex ref must carry the account id. AccountRef.Valid accepts an
+	// email-only ref, but that leniency exists for Claude accounts
+	// recorded before uuids were stored — Codex has no such history, so
+	// an email-only Codex ref can only come from a malformed token. Left
+	// unchecked it would key an account on a mutable attribute, and the
+	// account would silently become a different one when the user
+	// changed their ChatGPT email.
+	if claims.Auth.ChatGPTUserID == "" {
+		return Login{}, fmt.Errorf("%w: the token names no chatgpt_user_id", ErrUnreadableIdentity)
 	}
 	ref := provider.AccountRef{
 		Provider:    provider.Codex,
@@ -186,85 +204,95 @@ func Account(ctx context.Context) (Login, error) {
 		Email:       claims.Email,
 	}
 	if err := ref.Valid(); err != nil {
-		// ref.Valid reports only which fields are empty, never their
+		// Valid reports only which fields are empty, never their
 		// contents, so wrapping it cannot surface token material.
 		return Login{}, fmt.Errorf("%w: %v", ErrUnreadableIdentity, err)
 	}
+	if err := workspaceIsAllowed(config, ref.WorkspaceID); err != nil {
+		return Login{}, err
+	}
 
 	out := Login{Account: ref, PlanType: claims.Auth.PlanType}
-	if claims.Exp > 0 {
-		out.ExpiresAt = time.Unix(claims.Exp, 0).UTC()
-		out.Expired = time.Now().After(out.ExpiresAt)
+	if exp, err := claims.Exp.Float64(); err == nil && exp > 0 {
+		out.IdentityTokenExpiresAt = time.Unix(int64(exp), 0).UTC()
+		out.IdentityTokenExpired = time.Now().After(out.IdentityTokenExpiresAt)
 	}
 	return out, nil
 }
 
-// credentialsAreInFile refuses when config.toml points the credential
-// store somewhere other than auth.json.
+// identifiable reports whether this login names an account at all.
 //
-// It scans for one key rather than parsing TOML, which is enough because
-// the key is a top-level scalar. Anything it cannot read confidently —
-// the key nested under a section, an unquoted or unexpected value — is
-// refused rather than assumed, because the cost of guessing wrong is
-// reporting an account the user has left, and the cost of refusing is
-// only that cux says it does not know.
-func credentialsAreInFile(path string) error {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil // no config, so the default: file.
-		}
-		return fmt.Errorf("codex: cannot read config.toml: %w", err)
+// Gated on auth_mode rather than on token presence. Codex writes the
+// mode into the same document, and nothing requires it to clear a
+// previous ChatGPT login's tokens when the user switches to an API key —
+// so "tokens are present" is not evidence that the tokens are what Codex
+// is using. Fail-closed on every mode but chatgpt.
+func (a authFile) identifiable() error {
+	switch mode := strings.TrimSpace(a.AuthMode); {
+	case mode == authModeChatGPT:
+	case mode == "":
+		// Older files predate the field. Fall through to token presence,
+		// which is all such a file offers.
+	default:
+		return fmt.Errorf("%w: auth_mode is %q", ErrNoAccountIdentity, mode)
 	}
 
-	topLevel := true
-	for _, line := range strings.Split(string(b), "\n") {
-		s := strings.TrimSpace(line)
-		if s == "" || strings.HasPrefix(s, "#") {
-			continue
-		}
-		if strings.HasPrefix(s, "[") {
-			topLevel = false
-			continue
-		}
-		key, value, ok := strings.Cut(s, "=")
-		if !ok || strings.TrimSpace(key) != storeModeKey {
-			continue
-		}
-		if !topLevel {
-			return fmt.Errorf("%w: %s appears under a table, where cux cannot read it reliably",
-				ErrCredentialsNotInFile, storeModeKey)
-		}
-		mode, ok := tomlString(value)
-		if !ok {
-			return fmt.Errorf("%w: %s is not a plain string", ErrCredentialsNotInFile, storeModeKey)
-		}
-		if mode != storeModeFile {
-			return fmt.Errorf("%w: %s is %q", ErrCredentialsNotInFile, storeModeKey, mode)
-		}
+	if a.Tokens.IDToken != "" {
 		return nil
 	}
-	return nil
+	if (a.APIKey != nil && *a.APIKey != "") ||
+		hasJSON(a.PersonalAccessToken) || hasJSON(a.BedrockAPIKey) || hasJSON(a.AgentIdentity) {
+		return ErrNoAccountIdentity
+	}
+	return ErrNotLoggedIn
 }
 
-// tomlString reads a quoted scalar, rejecting anything it is not sure of.
-func tomlString(v string) (string, bool) {
-	s := strings.TrimSpace(v)
-	if i := strings.Index(s, "#"); i >= 0 && !strings.HasPrefix(s, `"`) && !strings.HasPrefix(s, "'") {
-		s = strings.TrimSpace(s[:i])
+func hasJSON(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "null"
+}
+
+// readConfig reads config.toml, bounded, or returns empty when absent.
+func readConfig(path string) (string, error) {
+	f, err := openRegular(path, maxConfigFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil // no config, so every default applies.
+		}
+		return "", fmt.Errorf("codex: cannot read config.toml: %w", err)
 	}
-	if len(s) < 2 {
-		return "", false
+	defer f.Close()
+
+	b, err := io.ReadAll(io.LimitReader(f, maxConfigFile))
+	if err != nil {
+		return "", fmt.Errorf("codex: cannot read config.toml: %w", err)
 	}
-	q := s[0]
-	if (q != '"' && q != '\'') || s[len(s)-1] != q {
-		return "", false
+	return string(b), nil
+}
+
+// openRegular opens a plain file, refusing anything else.
+//
+// Two hazards it closes. A FIFO blocks in open(2) until someone writes,
+// which no context can interrupt — so a mistaken CODEX_HOME would hang
+// the call past every deadline the caller set. A device like /dev/zero
+// reads forever, so a size cap taken from Stat means nothing.
+//
+// Stat-then-open leaves a window in which the path could change. It is
+// the user's own directory, and the alternative — O_NONBLOCK — is not
+// portable to Windows, where cux also builds.
+func openRegular(path string, max int64) (*os.File, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
 	}
-	inner := s[1 : len(s)-1]
-	if strings.ContainsAny(inner, `"'\`) {
-		return "", false
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
 	}
-	return inner, true
+	if fi.Size() > max {
+		return nil, fmt.Errorf("%s is %d bytes, larger than the %d cux will read",
+			filepath.Base(path), fi.Size(), max)
+	}
+	return os.Open(path)
 }
 
 // readAuthFile reads and parses auth.json, tolerating a concurrent
@@ -272,6 +300,9 @@ func tomlString(v string) (string, bool) {
 func readAuthFile(ctx context.Context, path string) (authFile, error) {
 	var last error
 	for attempt := 0; attempt < tornReadAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return authFile{}, err
+		}
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
@@ -310,9 +341,9 @@ func isTornRead(err error) bool {
 }
 
 func readAuthFileOnce(path string) (authFile, error) {
-	f, err := os.Open(path)
+	f, err := openRegular(path, maxAuthFile)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return authFile{}, ErrNotLoggedIn
 		}
 		// Includes permission denied, which is itself an answer: cux can
@@ -321,23 +352,15 @@ func readAuthFileOnce(path string) (authFile, error) {
 	}
 	defer f.Close()
 
-	fi, err := f.Stat()
+	b, err := io.ReadAll(io.LimitReader(f, maxAuthFile))
 	if err != nil {
-		return authFile{}, fmt.Errorf("codex: cannot stat auth.json: %w", err)
+		// A read that fails partway is itself a sign of a file changing
+		// underneath.
+		return authFile{}, tornReadError{err}
 	}
-	if fi.Size() > maxAuthFile {
-		return authFile{}, fmt.Errorf("codex: auth.json is %d bytes, larger than the %d cux will read",
-			fi.Size(), maxAuthFile)
-	}
-	if fi.Size() == 0 {
+	if len(b) == 0 {
 		// The visible half of truncate-then-write.
 		return authFile{}, tornReadError{errors.New("auth.json is empty")}
-	}
-
-	b := make([]byte, fi.Size())
-	if _, err := io.ReadFull(f, b); err != nil {
-		// A short read is itself a sign of a file shrinking underneath.
-		return authFile{}, tornReadError{err}
 	}
 
 	var af authFile
@@ -345,10 +368,23 @@ func readAuthFileOnce(path string) (authFile, error) {
 		var ute *json.UnmarshalTypeError
 		if errors.As(err, &ute) {
 			// Well-formed JSON whose fields are the wrong types. Waiting
-			// will not change that, and the message names a field, not a
-			// value.
-			return authFile{}, fmt.Errorf("codex: auth.json field %q is not the expected type",
-				ute.Field)
+			// will not change that.
+			//
+			// ute.Field, not ute. UnmarshalTypeError.Error embeds the
+			// offending literal when a number will not fit its target,
+			// and the input here is a credential file. No field in
+			// authFile is numeric today, so that path is currently
+			// unreachable and a sabotage swapping this back goes
+			// undetected — this is a guard against the next field
+			// somebody adds, not a live one. Kept because it costs
+			// nothing and the alternative fails open. Field is derived
+			// from the struct, so it can only be a name declared above.
+			where := ute.Field
+			if where == "" {
+				where = "the document root"
+			}
+			_ = where
+			return authFile{}, fmt.Errorf("codex: auth.json is not the expected shape at %s", where)
 		}
 		// A syntax error is exactly what half a document looks like.
 		return authFile{}, tornReadError{errors.New("auth.json is not valid JSON")}
@@ -371,14 +407,11 @@ func identityClaims(token string) (idClaims, error) {
 	if len(parts) != 3 {
 		return idClaims{}, ErrUnreadableIdentity
 	}
-	if len(parts[1]) > maxAuthFile {
-		return idClaims{}, ErrUnreadableIdentity
-	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		// Note what is NOT in this error: the token. An error quoting
-		// "eyJ..." puts credential material into logs, terminals, and
-		// pasted bug reports.
+		// Note what is NOT in this error: the token, and not the decoder's
+		// error either. An error quoting "eyJ..." puts credential material
+		// into logs, terminals, and pasted bug reports.
 		return idClaims{}, ErrUnreadableIdentity
 	}
 	var c idClaims
