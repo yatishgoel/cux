@@ -1,0 +1,104 @@
+package status
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providers/codex"
+)
+
+// The Codex reporter.
+//
+// Lives here rather than in the codex package for the reason ARCH-003
+// exists: internal/providers/codex is an adapter, and a status snapshot
+// is a consumer of one. It also lets the reporter answer questions the
+// adapter has no opinion about — "can cux drive this runtime" is a fact
+// about cux, not about Codex.
+
+// probeCapabilities is the small set worth asking about.
+//
+// Not every one of the 100 features Codex reports: a status snapshot is
+// read by a person, and a hundred rows is not a report. These are the
+// ones whose presence would change what a later phase can build.
+var probeCapabilities = []string{
+	"hooks",
+	"remote_control",
+	"apps",
+	"code_mode_host",
+}
+
+// CodexReporter describes the Codex installation on this machine.
+type CodexReporter struct{}
+
+// NewCodexReporter returns the Codex reporter.
+func NewCodexReporter() *CodexReporter { return &CodexReporter{} }
+
+// Report answers what cux knows about Codex, without touching it.
+//
+// Every failure becomes a diagnostic on this provider and nothing else.
+// A Codex that cannot be read must not cost the caller what it knows
+// about Claude.
+func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
+	out := ProviderStatus{
+		Provider: provider.Codex,
+
+		// Stated, not left to inference. cux can observe Codex and
+		// cannot drive it: there is no Codex runtime, no session
+		// adoption, no swap, and account switching is explicitly out of
+		// scope until a later phase.
+		RuntimeControl: ControlNone,
+		ControlNote:    "cux can read this installation and cannot drive it; launching, swapping and resuming Codex are not implemented",
+	}
+
+	install := codex.Detect(ctx)
+	switch {
+	case install.Found:
+		out.Installed = Present
+		out.Version = install.RawVersion
+	case install.Err != nil:
+		// Could not tell. NOT Absent — a broken override or an
+		// unreadable binary is not the same as no Codex.
+		out.Installed = Unknown
+		out.Diagnostics = append(out.Diagnostics, Diagnostic{Summary: install.Err.Error()})
+	default:
+		out.Installed = Absent
+	}
+
+	// Identity is independent of the binary: a machine can hold a login
+	// with no Codex on PATH, and saying so is more useful than saying
+	// nothing.
+	login, err := codex.Account(ctx)
+	switch {
+	case err == nil:
+		out.Login = Present
+		out.Accounts = []Account{{Ref: login.Account}}
+	case errors.Is(err, codex.ErrNoCodexHome), errors.Is(err, codex.ErrNotLoggedIn):
+		out.Login = Absent
+	default:
+		// Unreadable, wrong store, malformed, no identity: each is a
+		// real answer that is not "logged out".
+		out.Login = Unknown
+		out.Diagnostics = append(out.Diagnostics, Diagnostic{Summary: err.Error()})
+	}
+
+	if out.Installed == Present {
+		caps, err := codex.Capabilities(ctx, probeCapabilities)
+		out.Capabilities = caps
+		if err != nil {
+			out.Diagnostics = append(out.Diagnostics,
+				Diagnostic{Summary: fmt.Sprintf("capability probe: %v", err)})
+		}
+	} else {
+		// No binary to ask, so every answer is unresolved — never
+		// Unsupported, which would read as "this provider does not have
+		// it" when the truth is "cux could not ask".
+		out.Capabilities = map[string]provider.Support{}
+		for _, name := range probeCapabilities {
+			out.Capabilities[name] = provider.Unresolved
+		}
+	}
+
+	return out
+}

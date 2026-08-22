@@ -411,3 +411,67 @@ func forEachGoFile(t *testing.T, fn func(rel string, f *ast.File, fset *token.Fi
 		t.Fatal(err)
 	}
 }
+
+// ARCH-005: assembling a status snapshot cannot reach Claude.
+//
+//	internal/status    may import provider and adapters
+//	                   may NOT import any orchestrator, nor store,
+//	                   paths, creds, or any Claude-specific package
+//
+// A provider-neutral status report is exactly the kind of thing that
+// acquires a Claude assumption one convenient import at a time — the
+// PID file to see whether a session is live, the transcript layout to
+// count turns, the swapper to say whether a swap is possible. Each is
+// reasonable in isolation and each makes the report Claude-shaped.
+//
+// The rule is enforced rather than remembered, because the alternative
+// is that nobody notices until a second provider renders wrongly. What
+// Claude contributes reaches the snapshot as DATA, assembled by cmd/cux,
+// which is the one package allowed to know both.
+func TestStatusNeverReachesClaudeSpecificPackages(t *testing.T) {
+	root := repoRoot(t)
+	statusDir := filepath.Join(root, "internal", "status")
+	if _, err := os.Stat(statusDir); os.IsNotExist(err) {
+		t.Log("no internal/status yet; the rule is vacuously true and this test is here to stay that way")
+		return
+	}
+
+	// Orchestrators, plus every package whose contents are Claude's
+	// layout rather than a neutral vocabulary.
+	forbidden := map[string]string{
+		"internal/wrapper":          "the Claude supervisor",
+		"internal/hooks":            "Claude's hook transport",
+		"internal/monitor":          "the usage orchestrator",
+		"internal/switcher":         "the account swapper",
+		"internal/store":            "Claude's on-disk account state",
+		"internal/paths":            "Claude's file layout, including ClaudePIDFile",
+		"internal/creds":            "Claude's credential custody",
+		"internal/signals":          "Claude's event transport",
+		"internal/hookinstall":      "the Claude integration installer",
+		"internal/providers/claude": "the Claude adapter",
+	}
+
+	fset := token.NewFileSet()
+	err := filepath.Walk(statusDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		f, perr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if perr != nil {
+			return perr
+		}
+		rel, _ := filepath.Rel(root, path)
+		for _, imp := range f.Imports {
+			p := strings.Trim(imp.Path.Value, `"`)
+			short := strings.TrimPrefix(p, "github.com/yatishgoel/cux/")
+			if why, bad := forbidden[short]; bad {
+				t.Errorf("%s imports %s (%s); a status snapshot that can reach Claude will end up shaped like Claude",
+					rel, short, why)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

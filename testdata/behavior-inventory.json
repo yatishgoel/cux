@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 323,
+    "INTENDED": 333,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2774,6 +2774,86 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestAReadingIsRefusedWhenItIsNotTheAccountAskedAbout",
       "source": "codex.ErrWrongAccount",
+      "future_phase": 6
+    },
+    {
+      "id": "ARCH-005",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestStatusNeverReachesClaudeSpecificPackages",
+      "source": "internal/status imports",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-001",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestBothProvidersAppearInOneSnapshot",
+      "source": "status.Collect",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-002",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestAnUnreadableClaudeStateDoesNotEraseCodex",
+      "source": "status.Diagnostic",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-003",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "internal/status.TestPresenceDistinguishesUnknownFromAbsent",
+      "source": "status.Presence",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-004",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestTheSameEmailUnderBothProvidersStaysTwoAccounts",
+      "source": "status.Snapshot.Keys",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-005",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "internal/status.TestWithNoBinaryEveryCapabilityIsUnresolved",
+      "source": "status.CodexReporter.Report",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-006",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestALoginWithNoBinaryIsReportedAsBoth",
+      "source": "status.CodexReporter.Report",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-007",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestClaudeAccountsCarryTheirUsageWithRolesIntact",
+      "source": "cmd/cux.claudeReporter",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-008",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestTheSnapshotOrderIsStable",
+      "source": "status.Collect",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-009",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestNoSecretSurvivesTheAssembledSnapshot",
+      "source": "status.Account",
       "future_phase": 6
     }
   ]
