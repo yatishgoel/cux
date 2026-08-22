@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 258,
+    "INTENDED": 267,
     "UNRESOLVED": 6,
     "LEGACY-CONTRACT": 7
   },
@@ -2215,6 +2215,78 @@
       "test": "internal/inventory.TestNoProviderDispatchFallsBackToClaude",
       "source": "docs/adr/phase5-orchestration-audit.md",
       "future_phase": 5
+    },
+    {
+      "id": "CODEXDETECT-001",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnUnusableOverrideIsReportedNotIgnored",
+      "source": "codex.Detect",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-002",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestPathIsWhatWouldBeExecuted",
+      "source": "codex.Installation",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-003",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestMalformedVersionKeepsTheRawString",
+      "source": "codex.Detect",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-004",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAHungBinaryTimesOutRatherThanBlocking",
+      "source": "codex.Detect",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-005",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestHomeResolvesWithoutCreating",
+      "source": "codex.Home",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-006",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestLimitedWriterCapsWhatItKeeps",
+      "source": "codex.limitedWriter",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-007",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestChildOutputCannotRepaintTheTerminal",
+      "source": "codex.firstLine",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-008",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAPrereleaseIsNotTakenForTheRelease",
+      "source": "codex.parseVersion",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-009",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheProbeHasItsOwnDeadline",
+      "source": "codex.probeTimeout",
+      "future_phase": 6
     },
     {
       "id": "ARCH-004",
