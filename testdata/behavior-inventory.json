@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 274,
+    "INTENDED": 295,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2383,6 +2383,174 @@
       "test": "internal/proc.TestReapStraysAnnouncesWhatItReaped",
       "source": "proc.ReapStrays",
       "future_phase": 5
+    },
+    {
+      "id": "CODEXAUTH-001",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestReadingNeverTouchesAnythingUnderAnyOutcome",
+      "source": "codex.Account",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-002",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestNoOutcomeEverSurfacesCredentialMaterial",
+      "source": "codex.identityClaims",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-003",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestCredentialsOutsideTheFileAreRefused",
+      "source": "codex.config.credentialsAreInFile",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-004",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnUnparseableConfigIsRefusedWithoutQuotingIt",
+      "source": "codex.parseConfig",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-005",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestATornReadIsRetriedUntilTheWriteLands",
+      "source": "codex.readAuthFile",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-006",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAPermanentlyMalformedFileIsReportedNotPolledForever",
+      "source": "codex.readAuthFile",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-007",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheUserIsTheAccountAndTheChatGPTAccountIsTheWorkspace",
+      "source": "codex.Account",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-008",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestACodexAccountNeverCollidesWithAClaudeOne",
+      "source": "provider.AccountRef",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-009",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnExpiredTokenStillNamesItsAccount",
+      "source": "codex.Login.IdentityTokenExpired",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-010",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAStaleChatGPTTokenUnderAnAPIKeyModeIsNotReportedAsTheAccount",
+      "source": "codex.authFile.identifiable",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-011",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAnUnreadableAuthFileIsReportedNotSwallowed",
+      "source": "codex.readAuthFileOnce",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-012",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAskingAboutAnAbsentHomeDoesNotCreateIt",
+      "source": "codex.Home",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-013",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAWorkspaceExcludedByPolicyIsRefused",
+      "source": "codex.config.workspaceIsAllowed",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-014",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestACodexRefIsNeverKeyedOnEmailAlone",
+      "source": "codex.Account",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-015",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestANonRegularFileIsRefusedRatherThanOpened",
+      "source": "codex.openRegular",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-016",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAFloatingPointExpiryDoesNotDiscardTheIdentity",
+      "source": "codex.idClaims",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-017",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheSameNameUnderATableIsADifferentSetting",
+      "source": "codex.parseConfig",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-018",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAWorkspaceExcludedByPolicyIsRefused",
+      "source": "codex.config.workspaceIsAllowed",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-019",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheRetryBackoffIsInterruptible",
+      "source": "codex.readAuthFile",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-020",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAByteOrderMarkDoesNotHideTheFirstSetting",
+      "source": "codex.parseConfig",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXAUTH-021",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestNoOutcomeEverSurfacesCredentialMaterial",
+      "source": "internal/providers/codex test suite",
+      "future_phase": 6
     }
   ]
 }
