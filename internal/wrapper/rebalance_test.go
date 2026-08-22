@@ -297,8 +297,9 @@ func TestRebalanceIsWiredIntoProduction(t *testing.T) {
 // and it does not depend on an env var this package no longer owns.
 func usageRefreshFails(t *testing.T) {
 	t.Helper()
-	monitor.SetUsageSource(refusingUsageSource{})
-	t.Cleanup(func() { monitor.SetUsageSource(nil) })
+	prev := monitor.InstalledUsageSource(provider.Claude)
+	monitor.SetUsageSource(provider.Claude, refusingUsageSource{})
+	t.Cleanup(func() { monitor.SetUsageSource(provider.Claude, prev) })
 }
 
 type refusingUsageSource struct{}

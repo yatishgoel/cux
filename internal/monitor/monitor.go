@@ -114,7 +114,7 @@ func refreshAll(maxAge time.Duration) (usage.Cache, []error) {
 		}
 		go func(slot int, a store.Account, others []store.Account) {
 			defer wg.Done()
-			entry, err := refreshOne(slot, a.Email, a.OrgUUID, others)
+			entry, err := refreshOne(a.Ref().Provider, slot, a.Email, a.OrgUUID, others)
 			ch <- result{cacheKey: a.CacheKey(), entry: entry, err: err, email: a.Email}
 		}(slot, a, others)
 	}
@@ -175,7 +175,7 @@ func RefreshActive(email string) error {
 			others = append(others, other)
 		}
 	}
-	entry, err := refreshOne(slot, acct.Email, acct.OrgUUID, others)
+	entry, err := refreshOne(acct.Ref().Provider, slot, acct.Email, acct.OrgUUID, others)
 	cache, cacheErr := usage.LoadCache()
 	if cacheErr != nil {
 		return cacheErr
@@ -204,7 +204,7 @@ func RefreshActive(email string) error {
 // refreshOne polls one account. others is the rest of the managed pool, used
 // only on the post-401 fallback path to check a live token is not already
 // filed under another slot; pass nil to skip that check.
-func refreshOne(slot int, email, orgUUID string, others []store.Account) (usage.AccountUsage, error) {
+func refreshOne(pid provider.ID, slot int, email, orgUUID string, others []store.Account) (usage.AccountUsage, error) {
 	blob, err := creds.ReadBackup(slot, email)
 	if err != nil {
 		return usage.AccountUsage{}, err
@@ -234,7 +234,7 @@ func refreshOne(slot int, email, orgUUID string, others []store.Account) (usage.
 	if err != nil {
 		return usage.AccountUsage{}, err
 	}
-	src, err := usageSource()
+	src, err := usageSourceFor(pid)
 	if err != nil {
 		return usage.AccountUsage{}, err
 	}

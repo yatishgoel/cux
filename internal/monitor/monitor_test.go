@@ -119,15 +119,195 @@ func TestRefreshAllReportsUnreadableUsageCache(t *testing.T) {
 // endpoint with whatever credential it was handed — the same failure a
 // `default:` arm produces, arriving through a missing call instead.
 func TestPollWithNoSourceInstalledRefuses(t *testing.T) {
-	SetUsageSource(nil)
-	t.Cleanup(func() { SetUsageSource(nil) })
+	prev := InstalledUsageSource(provider.Claude)
+	SetUsageSource(provider.Claude, nil)
+	t.Cleanup(func() { SetUsageSource(provider.Claude, prev) })
 
-	if _, err := usageSource(); err == nil {
+	if _, err := usageSourceFor(provider.Claude); err == nil {
 		t.Fatal("an uninstalled monitor produced a usage source")
 	} else if !errors.Is(err, errNoUsageSource) {
 		t.Errorf("err = %v, want errNoUsageSource", err)
 	}
 }
+
+// USAGEROUTE-001: each provider resolves its own source.
+//
+// Phase 5 held exactly one for the whole process, so a pool with Claude
+// and Codex accounts would have polled both through whichever was
+// installed last — the same cross-provider leak the fail-closed dispatch
+// exists to prevent, arriving through a global instead of a switch arm.
+func TestEachProviderResolvesItsOwnSource(t *testing.T) {
+	calls := registerCounting(t, provider.Claude, provider.Codex)
+
+	for id := range calls {
+		src, err := usageSourceFor(id)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if _, err := src.Poll(provider.UsageRequest{Token: "tok"}); err != nil {
+			t.Fatal(err)
+		}
+		if *calls[id] != 1 {
+			t.Errorf("%s resolved to some other provider's source", id)
+		}
+		for other, n := range calls {
+			if other != id && *n != 0 {
+				t.Errorf("resolving %s reached %s", id, other)
+			}
+		}
+		*calls[id] = 0
+	}
+}
+
+// An unrecognised provider is refused before the lookup, and says so
+// differently from a provider that is simply unregistered — one is data
+// cux does not understand, the other is a wiring mistake.
+func TestAnUnknownProviderIsRefusedBeforeTheLookup(t *testing.T) {
+	for _, id := range []provider.ID{"", "gemini", "Claude", " codex"} {
+		src, err := usageSourceFor(id)
+		if err == nil {
+			t.Errorf("provider %q obtained a source", id)
+		}
+		if src != nil {
+			t.Errorf("provider %q was refused but got a source", id)
+		}
+		if errors.Is(err, errNoUsageSource) {
+			t.Errorf("provider %q reported as unregistered; it is unrecognised", id)
+		}
+	}
+}
+
+// A provider cux knows but has no source for refuses, rather than
+// borrowing another provider's.
+func TestAKnownProviderWithNoSourceRefuses(t *testing.T) {
+	// Claude registered, deliberately: with an empty map, a fallback
+	// that returns "any source" has none to return and errors anyway,
+	// so the test would pass while the fallback existed.
+	registerCounting(t, provider.Claude)
+
+	prev := InstalledUsageSource(provider.Codex)
+	RemoveUsageSource(provider.Codex)
+	t.Cleanup(func() { SetUsageSource(provider.Codex, prev) })
+
+	src, err := usageSourceFor(provider.Codex)
+	if err == nil || src != nil {
+		t.Fatalf("Codex borrowed a source: %v %v", src, err)
+	}
+	if !errors.Is(err, errNoUsageSource) {
+		t.Errorf("err = %v, want errNoUsageSource", err)
+	}
+}
+
+// USAGEROUTE-003: refreshOne polls through the ACCOUNT's provider.
+//
+// Only observable end to end with a credential the poll can reach, so
+// this seeds one — without it a sabotage routing every provider to
+// Claude's source passed every other test in the package.
+//
+// The assertion is on which source was ASKED. An earlier version signed
+// each source's snapshot and then never compared the signature, because
+// usage.FromSnapshot drops the account on the way into the cache; the
+// loop passed the very sabotage it was written for.
+func TestRefreshOnePollsThroughTheAccountsProvider(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, ".local", "share"))
+	t.Setenv("CUX_CREDS_BACKEND", "file")
+
+	const email = "a@x.test"
+	if err := creds.WriteBackup(1, email, `{"claudeAiOauth":{"accessToken":"fixture-token"}}`); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := registerCounting(t, provider.Claude, provider.Codex)
+
+	for id := range calls {
+		if _, err := refreshOne(id, 1, email, "", nil); err != nil && errors.Is(err, errNoUsageSource) {
+			t.Fatalf("%s: refreshOne did not find its own provider's source: %v", id, err)
+		}
+		if *calls[id] != 1 {
+			t.Errorf("%s: refreshOne polled through some other provider's source (asked %d times)", id, *calls[id])
+		}
+		for other, n := range calls {
+			if other != id && *n != 0 {
+				t.Errorf("refreshing %s reached %s", id, other)
+			}
+		}
+		*calls[id] = 0
+	}
+
+	// Unregister Codex only. Claude must still resolve, and Codex must
+	// refuse rather than borrowing Claude's.
+	RemoveUsageSource(provider.Codex)
+	if _, err := refreshOne(provider.Codex, 1, email, "", nil); !errors.Is(err, errNoUsageSource) {
+		t.Errorf("an unregistered provider borrowed a source: %v", err)
+	}
+	if _, err := usageSourceFor(provider.Claude); err != nil {
+		t.Errorf("unregistering Codex disturbed Claude: %v", err)
+	}
+}
+
+// registerCounting installs a recording source for each provider and
+// restores what was there.
+func registerCounting(t *testing.T, ids ...provider.ID) map[provider.ID]*int {
+	t.Helper()
+	calls := map[provider.ID]*int{}
+	for _, id := range ids {
+		n := new(int)
+		calls[id] = n
+		prev := InstalledUsageSource(id)
+		SetUsageSource(id, countingSource{n: n})
+		t.Cleanup(func() { SetUsageSource(id, prev) })
+	}
+	return calls
+}
+
+// countingSource records that it was asked, which is the only thing the
+// routing tests need to observe.
+type countingSource struct{ n *int }
+
+func (c countingSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) {
+	*c.n++
+	return provider.UsageSnapshot{PolledAt: time.Now().UTC()}, nil
+}
+
+// A typed nil unregisters rather than being stored.
+//
+// var s *codex.UsageSource; SetUsageSource(id, s) stores a non-nil
+// interface holding a nil pointer, which passes a plain nil check and
+// then panics on first use — inside the detached RefreshAllCoalesced
+// goroutine, which is unrecovered.
+func TestATypedNilSourceUnregistersRatherThanBeingStored(t *testing.T) {
+	prev := InstalledUsageSource(provider.Codex)
+	t.Cleanup(func() { SetUsageSource(provider.Codex, prev) })
+
+	SetUsageSource(provider.Codex, countingSource{n: new(int)})
+	if InstalledUsageSource(provider.Codex) == nil {
+		t.Fatal("a real source did not register")
+	}
+
+	var typedNil *nilPointerSource
+	SetUsageSource(provider.Codex, typedNil)
+	if got := InstalledUsageSource(provider.Codex); got != nil {
+		t.Fatalf("a typed nil was stored as %T; the next poll would panic", got)
+	}
+	if _, err := usageSourceFor(provider.Codex); !errors.Is(err, errNoUsageSource) {
+		t.Errorf("err = %v, want it reported as unregistered", err)
+	}
+}
+
+// nilPointerSource exists only to be a typed nil with a field, so that
+// calling through it would actually panic rather than happening to work
+// the way an empty struct does.
+type nilPointerSource struct{ endpoint string }
+
+func (s *nilPointerSource) Poll(provider.UsageRequest) (provider.UsageSnapshot, error) {
+	return provider.UsageSnapshot{Account: provider.AccountRef{Email: s.endpoint}}, nil
+}
+
+// Restored below: four tests pinning USAGESRC-001, -002 and -004 from
+// Phase 5, deleted by accident while the routing tests were rewritten.
+// The package-qualified inventory citations from #69 are what caught it.
 
 // And the conversion back into the cache's shape keeps both halves of
 // the 401 contract, which is what the cache is written from.

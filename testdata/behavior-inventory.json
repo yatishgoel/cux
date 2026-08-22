@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 267,
+    "INTENDED": 271,
     "UNRESOLVED": 6,
     "LEGACY-CONTRACT": 7
   },
@@ -1989,7 +1989,7 @@
       "area": "monitor",
       "classification": "INTENDED",
       "test": "internal/monitor.TestPollWithNoSourceInstalledRefuses",
-      "source": "monitor.usageSource",
+      "source": "monitor.usageSourceFor",
       "future_phase": 5
     },
     {
@@ -2286,6 +2286,38 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestTheProbeHasItsOwnDeadline",
       "source": "codex.probeTimeout",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGEROUTE-001",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestEachProviderResolvesItsOwnSource",
+      "source": "monitor.usageSourceFor",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGEROUTE-002",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestAnUnknownProviderIsRefusedBeforeTheLookup",
+      "source": "monitor.usageSourceFor",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGEROUTE-003",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestRefreshOnePollsThroughTheAccountsProvider",
+      "source": "monitor.refreshOne",
+      "future_phase": 6
+    },
+    {
+      "id": "USAGEROUTE-004",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestATypedNilSourceUnregistersRatherThanBeingStored",
+      "source": "monitor.SetUsageSource",
       "future_phase": 6
     },
     {
