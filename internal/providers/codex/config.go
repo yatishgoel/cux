@@ -1,22 +1,27 @@
 package codex
 
 import (
+	"errors"
 	"fmt"
-	"strings"
+
+	"github.com/BurntSushi/toml"
 )
 
-// A deliberately small TOML reader.
+// Reading the two config.toml settings that gate an identity read.
 //
-// cux needs two scalars out of config.toml and nothing else, so it reads
-// lines rather than taking a TOML dependency. That is a defensible trade
-// only if the reader is honest about its limits, because both scalars
-// are safety gates and a gate that silently mis-reads is worse than no
-// gate at all.
+// # Why this uses a real TOML parser
 //
-// So it handles the constructs that actually change the meaning of a
-// line — multi-line strings, quoted keys, comments after a quoted value,
-// table headers — and refuses anything it cannot resolve. It never
-// guesses.
+// It did not, at first. A line scanner looked proportionate for two
+// scalars — until review found it disagreeing with TOML in nine ways,
+// four of which let a `keyring` setting through and four of which
+// refused a valid config. A rewrite aimed squarely at the first set was
+// followed by a second review that found the next nine.
+//
+// The pattern is the argument. These two keys gate a security decision:
+// getting one wrong means cux either reads credentials Codex has moved
+// elsewhere, or reports nothing on a working machine. A parser that is
+// approximately right is the wrong shape for that, and every round of
+// patching bought a smaller error rather than a correct one.
 
 const (
 	// storeKey selects where Codex keeps CLI credentials.
@@ -24,12 +29,13 @@ const (
 	// The name is `cli_auth_credentials_store`, confirmed against the
 	// installed binary's own config-struct field list. An earlier note in
 	// this repo recorded it as `..._store_mode`, which appears nowhere in
-	// the binary — so the gate that used it was watching a key that does
-	// not exist and protected nobody.
+	// the binary — so the gate that used it watched a key that does not
+	// exist and protected nobody. That probe had been aimed at the Node
+	// shim on PATH rather than the Rust binary it spawns.
 	storeKey = "cli_auth_credentials_store"
 
 	// storeFile is the only value that leaves credentials in auth.json.
-	// The binary's enum is file | keyring | auto | ephemeral.
+	// The binary's enum is file, keyring, auto and ephemeral.
 	storeFile = "file"
 
 	// forcedWorkspaceKey pins an enterprise deployment to a workspace.
@@ -39,161 +45,78 @@ const (
 	// it reports an account Codex will refuse to use.
 	forcedWorkspaceKey = "forced_chatgpt_workspace_id"
 
-	// maxConfigFile bounds the config read.
-	//
-	// The same reasoning as maxAuthFile, which this originally failed to
-	// apply: an unbounded ReadFile on a path the caller does not control
-	// is a way for one stray file to take memory.
+	// maxConfigFile bounds the config read, for the reason maxAuthFile
+	// gives — which the first version of this code failed to apply here.
 	maxConfigFile = 1 << 20
 )
 
-// assignment is one top-level-or-not key/value line.
-type assignment struct {
-	key      string
-	value    string
-	topLevel bool
+// config holds the settings cux reads. Everything else in the file is
+// Codex's business.
+type config struct {
+	store         string
+	storeSet      bool
+	workspaces    []string
+	workspacesSet bool
 }
 
-// scanTOML returns every assignment in source order.
+// parseConfig reads config.toml.
 //
-// Multi-line strings are tracked so their contents cannot be mistaken
-// for settings — a `"""` block containing what looks like a table header
-// or a key assignment is text, and reading it as configuration is how a
-// decoy defeats a gate.
-func scanTOML(src string) []assignment {
-	var out []assignment
-	topLevel := true
-	var openDelim string // "" when not inside a multi-line string
-
-	for _, raw := range strings.Split(src, "\n") {
-		line := strings.TrimRight(raw, "\r")
-
-		if openDelim != "" {
-			if i := strings.Index(line, openDelim); i >= 0 {
-				openDelim = ""
-				line = line[i+len(openDelim):]
-			} else {
-				continue
-			}
+// A file Codex itself cannot parse is not a file cux will guess about.
+// The error deliberately carries no content from it: a config is not a
+// credential, but it is the user's, and there is no reason to echo it.
+func parseConfig(src string) (config, error) {
+	var raw map[string]any
+	if _, err := toml.Decode(src, &raw); err != nil {
+		var pe toml.ParseError
+		if errors.As(err, &pe) {
+			return config{}, fmt.Errorf("codex: config.toml is not valid TOML (line %d)", pe.Position.Line)
 		}
-
-		s := strings.TrimSpace(line)
-		if s == "" || strings.HasPrefix(s, "#") {
-			continue
-		}
-		if strings.HasPrefix(s, "[") {
-			topLevel = false
-			continue
-		}
-
-		key, value, ok := strings.Cut(s, "=")
-		if !ok {
-			continue
-		}
-		value = strings.TrimSpace(value)
-
-		// A value that opens a multi-line string swallows the rest of
-		// the block. Record the assignment with what is on this line and
-		// let the value parser refuse it — cux needs no multi-line value.
-		for _, d := range []string{`"""`, `'''`} {
-			if strings.HasPrefix(value, d) && !strings.Contains(value[len(d):], d) {
-				openDelim = d
-			}
-		}
-
-		out = append(out, assignment{
-			key:      normalizeKey(key),
-			value:    value,
-			topLevel: topLevel,
-		})
+		return config{}, errors.New("codex: config.toml is not valid TOML")
 	}
-	return out
+
+	var c config
+	// Top level by construction: nested tables decode into sub-maps, so a
+	// key of the same name under [auth] is a different key and is not
+	// here. That is the whole reason to decode rather than scan lines.
+	if v, ok := raw[storeKey]; ok {
+		c.storeSet = true
+		s, isString := v.(string)
+		if !isString {
+			return config{}, fmt.Errorf("%w: %s is not a string", ErrCredentialsNotInFile, storeKey)
+		}
+		c.store = s
+	}
+	if v, ok := raw[forcedWorkspaceKey]; ok {
+		c.workspacesSet = true
+		list, err := stringOrList(v)
+		if err != nil {
+			return config{}, fmt.Errorf("%w: %s %v", ErrWorkspaceNotAllowed, forcedWorkspaceKey, err)
+		}
+		c.workspaces = list
+	}
+	return c, nil
 }
 
-// normalizeKey strips the quotes TOML allows around a bare key.
-//
-// `"cli_auth_credentials_store"` and `cli_auth_credentials_store` are
-// the same key. Comparing raw text treats them as different, which lets
-// the quoted spelling walk straight past a gate.
-func normalizeKey(k string) string {
-	s := strings.TrimSpace(k)
-	if len(s) >= 2 {
-		if q := s[0]; (q == '"' || q == '\'') && s[len(s)-1] == q {
-			return s[1 : len(s)-1]
-		}
-	}
-	return s
-}
-
-// tomlString reads a single-line quoted scalar.
-//
-// A trailing comment is allowed and stripped, but only after the closing
-// quote is found — looking for `#` first refuses `= "file"  # default`,
-// which is ordinary valid TOML.
-func tomlString(v string) (string, bool) {
-	s := strings.TrimSpace(v)
-	if len(s) < 2 {
-		return "", false
-	}
-	q := s[0]
-	if q != '"' && q != '\'' {
-		return "", false
-	}
-	// Escapes would need real unescaping to compare safely, so a value
-	// containing one is refused rather than half-read.
-	if strings.Contains(s, `\`) {
-		return "", false
-	}
-	end := strings.IndexByte(s[1:], q)
-	if end < 0 {
-		return "", false
-	}
-	inner := s[1 : 1+end]
-	rest := strings.TrimSpace(s[2+end:])
-	if rest != "" && !strings.HasPrefix(rest, "#") {
-		return "", false
-	}
-	return inner, true
-}
-
-// tomlStrings reads a scalar or an inline array of scalars.
-//
-// forced_chatgpt_workspace_id takes either — the binary says so in its
-// own words: "must be a single workspace ID string or a TOML list of
+// stringOrList accepts the two shapes the binary documents for the
+// workspace pin: "must be a single workspace ID string or a TOML list of
 // strings; comma-separated strings are not supported".
-func tomlStrings(v string) ([]string, bool) {
-	s := strings.TrimSpace(v)
-	if !strings.HasPrefix(s, "[") {
-		one, ok := tomlString(s)
-		if !ok {
-			return nil, false
+func stringOrList(v any) ([]string, error) {
+	switch t := v.(type) {
+	case string:
+		return []string{t}, nil
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, e := range t {
+			s, ok := e.(string)
+			if !ok {
+				return nil, errors.New("is a list containing something other than a string")
+			}
+			out = append(out, s)
 		}
-		return []string{one}, true
+		return out, nil
+	default:
+		return nil, errors.New("is neither a string nor a list of strings")
 	}
-	end := strings.LastIndexByte(s, ']')
-	if end < 0 {
-		return nil, false
-	}
-	if rest := strings.TrimSpace(s[end+1:]); rest != "" && !strings.HasPrefix(rest, "#") {
-		return nil, false
-	}
-	body := strings.TrimSpace(s[1:end])
-	if body == "" {
-		return nil, true
-	}
-	var out []string
-	for _, part := range strings.Split(body, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		one, ok := tomlString(part)
-		if !ok {
-			return nil, false
-		}
-		out = append(out, one)
-	}
-	return out, true
 }
 
 // credentialsAreInFile refuses when config.toml puts the credentials
@@ -203,30 +126,19 @@ func tomlStrings(v string) ([]string, bool) {
 // a login the user has moved off. `auto` and `ephemeral` are refused for
 // the same reason: neither promises the file is current.
 //
-// Every unresolvable spelling is refused rather than assumed. The
-// asymmetry is deliberate — refusing costs cux saying it does not know,
-// guessing wrong costs naming an abandoned account.
-func credentialsAreInFile(config string) error {
-	for _, a := range scanTOML(config) {
-		if a.key != storeKey {
-			continue
-		}
-		if !a.topLevel {
-			return fmt.Errorf("%w: %s appears under a table, where cux cannot resolve it",
-				ErrCredentialsNotInFile, storeKey)
-		}
-		mode, ok := tomlString(a.value)
-		if !ok {
-			return fmt.Errorf("%w: %s is not a plain single-line string",
-				ErrCredentialsNotInFile, storeKey)
-		}
-		if mode != storeFile {
-			// %q escapes control bytes, so an arbitrary config value
-			// cannot repaint the terminal through this message.
-			return fmt.Errorf("%w: %s is %q", ErrCredentialsNotInFile, storeKey, mode)
-		}
-		// Keep scanning. A later assignment overrides an earlier one, and
-		// stopping at the first `= "file"` is how a decoy wins.
+// An absent key means the file store. That is Codex's documented default
+// and it is also observable: the machine used for the read-only smoke
+// test sets no store key, and its auth.json holds live tokens — which it
+// would not if the default were keyring, because that path deletes the
+// file.
+func (c config) credentialsAreInFile() error {
+	if !c.storeSet {
+		return nil
+	}
+	if c.store != storeFile {
+		// %q escapes control bytes, so an arbitrary config value cannot
+		// repaint the terminal through this message.
+		return fmt.Errorf("%w: %s is %q", ErrCredentialsNotInFile, storeKey, c.store)
 	}
 	return nil
 }
@@ -236,32 +148,22 @@ func credentialsAreInFile(config string) error {
 // Codex enforces this at every load_auth and silently answers "not
 // logged in" for a login outside the pin. Without the same check cux
 // would report an account Codex itself will not use.
-func workspaceIsAllowed(config, workspace string) error {
-	for _, a := range scanTOML(config) {
-		if a.key != forcedWorkspaceKey {
-			continue
-		}
-		if !a.topLevel {
-			return fmt.Errorf("%w: %s appears under a table, where cux cannot resolve it",
-				ErrWorkspaceNotAllowed, forcedWorkspaceKey)
-		}
-		allowed, ok := tomlStrings(a.value)
-		if !ok {
-			return fmt.Errorf("%w: %s is neither a string nor a list of strings",
-				ErrWorkspaceNotAllowed, forcedWorkspaceKey)
-		}
-		if len(allowed) == 0 {
-			continue
-		}
-		for _, w := range allowed {
-			if w == workspace {
-				return nil
-			}
-		}
-		// The stored workspace is named because it is the user's own
-		// identifier, already visible in their config; the pin is not.
-		return fmt.Errorf("%w: this login's workspace is not among the %d %s allows",
-			ErrWorkspaceNotAllowed, len(allowed), forcedWorkspaceKey)
+//
+// A pin that is set but empty allows nothing. Reading it as "no pin" is
+// the permissive guess, and this is not a setting to be permissive
+// about: an admin who writes an empty list has said something, and the
+// one thing it cannot mean is "anyone".
+func (c config) workspaceIsAllowed(workspace string) error {
+	if !c.workspacesSet {
+		return nil
 	}
-	return nil
+	for _, w := range c.workspaces {
+		if w != "" && w == workspace {
+			return nil
+		}
+	}
+	// The count is safe to state; the pinned ids are not named, and
+	// neither is the login's own workspace.
+	return fmt.Errorf("%w: this login's workspace is not among the %d %s allows",
+		ErrWorkspaceNotAllowed, len(c.workspaces), forcedWorkspaceKey)
 }

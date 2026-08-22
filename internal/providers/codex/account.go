@@ -47,13 +47,22 @@ const (
 	// it is broken — and polling it forever would turn a diagnosable
 	// problem into a hang.
 	tornReadAttempts = 3
-	tornReadBackoff  = 40 * time.Millisecond
 
 	// authModeChatGPT is the only login shape that carries an account
 	// identity. The binary also knows apikey, and auth.json can hold
 	// personal_access_token, bedrock_api_key and agent_identity blobs.
 	authModeChatGPT = "chatgpt"
 )
+
+// tornReadBackoff is how long to wait before looking again.
+//
+// A var, not a const, purely so a test can stretch it. The branch that
+// aborts this wait when the caller's context ends cannot be pinned
+// against a 40ms constant without racing the scheduler: a test tight
+// enough to tell "returned on the deadline" from "returned after one
+// sleep" is a test that fails on a loaded machine. Nothing outside the
+// package's own tests writes it.
+var tornReadBackoff = 40 * time.Millisecond
 
 // ErrNoCodexHome means there is no Codex state to read here.
 var ErrNoCodexHome = errors.New("codex: no Codex home")
@@ -157,11 +166,11 @@ func Account(ctx context.Context) (Login, error) {
 		return Login{}, ErrNoCodexHome
 	}
 
-	config, err := readConfig(filepath.Join(home, "config.toml"))
+	cfg, err := readConfig(filepath.Join(home, "config.toml"))
 	if err != nil {
 		return Login{}, err
 	}
-	if err := credentialsAreInFile(config); err != nil {
+	if err := cfg.credentialsAreInFile(); err != nil {
 		return Login{}, err
 	}
 
@@ -208,7 +217,7 @@ func Account(ctx context.Context) (Login, error) {
 		// contents, so wrapping it cannot surface token material.
 		return Login{}, fmt.Errorf("%w: %v", ErrUnreadableIdentity, err)
 	}
-	if err := workspaceIsAllowed(config, ref.WorkspaceID); err != nil {
+	if err := cfg.workspaceIsAllowed(ref.WorkspaceID); err != nil {
 		return Login{}, err
 	}
 
@@ -228,7 +237,7 @@ func Account(ctx context.Context) (Login, error) {
 // so "tokens are present" is not evidence that the tokens are what Codex
 // is using. Fail-closed on every mode but chatgpt.
 func (a authFile) identifiable() error {
-	switch mode := strings.TrimSpace(a.AuthMode); {
+	switch mode := a.AuthMode; {
 	case mode == authModeChatGPT:
 	case mode == "":
 		// Older files predate the field. Fall through to token presence,
@@ -252,22 +261,29 @@ func hasJSON(raw json.RawMessage) bool {
 	return s != "" && s != "null"
 }
 
-// readConfig reads config.toml, bounded, or returns empty when absent.
-func readConfig(path string) (string, error) {
+// readConfig reads config.toml, bounded, or returns defaults when absent.
+func readConfig(path string) (config, error) {
 	f, err := openRegular(path, maxConfigFile)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", nil // no config, so every default applies.
+			return config{}, nil // no config, so every default applies.
 		}
-		return "", fmt.Errorf("codex: cannot read config.toml: %w", err)
+		return config{}, fmt.Errorf("codex: cannot read config.toml: %w", err)
 	}
 	defer f.Close()
 
-	b, err := io.ReadAll(io.LimitReader(f, maxConfigFile))
+	// One byte past the cap, so a file that grew between the stat and
+	// the read is REFUSED rather than silently truncated. A truncation
+	// that happened to drop the store-mode line would fail open.
+	b, err := io.ReadAll(io.LimitReader(f, maxConfigFile+1))
 	if err != nil {
-		return "", fmt.Errorf("codex: cannot read config.toml: %w", err)
+		return config{}, fmt.Errorf("codex: cannot read config.toml: %w", err)
 	}
-	return string(b), nil
+	if int64(len(b)) > maxConfigFile {
+		return config{}, fmt.Errorf("codex: config.toml is larger than the %d bytes cux will read",
+			maxConfigFile)
+	}
+	return parseConfig(string(b))
 }
 
 // openRegular opens a plain file, refusing anything else.
@@ -383,7 +399,6 @@ func readAuthFileOnce(path string) (authFile, error) {
 			if where == "" {
 				where = "the document root"
 			}
-			_ = where
 			return authFile{}, fmt.Errorf("codex: auth.json is not the expected shape at %s", where)
 		}
 		// A syntax error is exactly what half a document looks like.

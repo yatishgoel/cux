@@ -2,7 +2,9 @@ package codex
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -461,13 +464,12 @@ func TestAConfigWithoutTheKeyMeansTheFileStore(t *testing.T) {
 	}
 }
 
-// Refusing beats guessing: the cost of refusing is cux saying it does not
-// know, the cost of guessing wrong is naming an abandoned account.
-func TestAnUnreadableStoreModeIsRefusedRatherThanAssumed(t *testing.T) {
+// A store setting of the wrong type is refused rather than coerced.
+func TestAStoreSettingOfTheWrongTypeIsRefused(t *testing.T) {
 	cases := map[string]string{
-		"nested under a table": "[auth]\n" + storeKey + " = \"file\"\n",
-		"unquoted value":       storeKey + " = file\n",
-		"array value":          storeKey + " = [\"file\"]\n",
+		"array value":   storeKey + " = [\"file\"]\n",
+		"integer value": storeKey + " = 1\n",
+		"boolean value": storeKey + " = true\n",
 	}
 	for name, config := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -479,6 +481,47 @@ func TestAnUnreadableStoreModeIsRefusedRatherThanAssumed(t *testing.T) {
 				t.Fatalf("err = %v, want ErrCredentialsNotInFile", err)
 			}
 		})
+	}
+}
+
+// A config Codex itself cannot parse is not one cux will guess about —
+// and the error must not echo the file back.
+func TestAnUnparseableConfigIsRefusedWithoutQuotingIt(t *testing.T) {
+	cases := map[string]string{
+		"unquoted value": storeKey + " = file\n",
+		// A duplicate key is a hard TOML error; Codex would not start.
+		"duplicate key":       storeKey + " = \"file\"\n" + storeKey + " = \"keyring\"\n",
+		"unterminated string": "notes = \"" + sentinel + "\n",
+	}
+	for name, config := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := validHome(t)
+			write(t, filepath.Join(dir, "config.toml"), config)
+
+			_, err := Account(context.Background())
+			if err == nil {
+				t.Fatal("an unparseable config.toml was accepted")
+			}
+			if !strings.Contains(err.Error(), "not valid TOML") {
+				t.Errorf("err = %v, want it to say the file is not valid TOML", err)
+			}
+			if strings.Contains(err.Error(), sentinel) {
+				t.Error("the config contents leaked into the error")
+			}
+		})
+	}
+}
+
+// A key of the same name under a table is a DIFFERENT key. The
+// hand-written scanner this replaced could not tell, so it refused —
+// taking a valid install offline to avoid a risk that was not there.
+func TestTheSameNameUnderATableIsADifferentSetting(t *testing.T) {
+	dir := validHome(t)
+	write(t, filepath.Join(dir, "config.toml"),
+		"[auth]\n"+storeKey+" = \"keyring\"\n")
+
+	if _, err := Account(context.Background()); err != nil {
+		t.Fatalf("a setting under [auth] is not the top-level key: %v", err)
 	}
 }
 
@@ -530,6 +573,14 @@ func TestATokenNamingNobodyIsRefused(t *testing.T) {
 	_, err := Account(context.Background())
 	if !errors.Is(err, ErrUnreadableIdentity) {
 		t.Fatalf("err = %v, want ErrUnreadableIdentity", err)
+	}
+	// Naming the reason, not just the sentinel. The chatgpt_user_id
+	// guard and the AccountRef.Valid fallback both wrap
+	// ErrUnreadableIdentity, so asserting only the sentinel leaves the
+	// guard pinned by nothing here — the right answer for the wrong
+	// reason.
+	if !strings.Contains(err.Error(), "chatgpt_user_id") {
+		t.Errorf("err = %v, want it to name the missing claim", err)
 	}
 }
 
@@ -594,14 +645,23 @@ func TestNoOutcomeEverSurfacesCredentialMaterial(t *testing.T) {
 		// would be, or its subtest asserts nothing. An empty file cannot,
 		// so the torn-read case is carried by a half-written document
 		// that can.
-		"half written":            authJSON(t, jwt(t, claims(nil)))[:120],
-		"wrong shape at the root": "[1,2,3]",
+		// Sliced past where the sentinel actually begins. Asserted
+		// rather than trusted: the first draft cut at 120 bytes, six
+		// short of it, so the subtest checked an empty claim while its
+		// comment said otherwise.
+		"half written":            authJSON(t, jwt(t, claims(nil)))[:200],
+		"wrong shape at the root": `[` + strconv.Quote(sentinel) + `]`,
 		"number claim": authJSON(t, "aaa."+
 			base64.RawURLEncoding.EncodeToString([]byte(`{"exp":`+leakyNumber+`}`))+"."+sentinel),
 	}
 
 	for name, content := range fixtures {
 		t.Run(name, func(t *testing.T) {
+			// The fixture must actually carry the sentinel, or the sweep
+			// below proves nothing about it.
+			if !strings.Contains(content, sentinel) {
+				t.Fatalf("fixture %q contains no sentinel, so this subtest asserts nothing", name)
+			}
 			dir := codexHome(t)
 			write(t, filepath.Join(dir, "auth.json"), content)
 
@@ -639,65 +699,124 @@ func TestNoOutcomeEverSurfacesCredentialMaterial(t *testing.T) {
 
 // Reading must not disturb what it read. cux becoming a second writer of
 // a rotating single-use credential is how a user gets logged out.
-func TestReadingNeverTouchesTheFilesItReads(t *testing.T) {
-	dir := validHome(t)
-	write(t, filepath.Join(dir, "config.toml"), "model = \"gpt-5.4\"\n")
-
-	type snap struct {
-		size int64
-		mod  time.Time
-		body string
+//
+// The first version of this test watched size, mtime and contents of two
+// files after three SUCCESSFUL reads, and review showed four real
+// mutations walking straight past it: copying auth.json to the system
+// temp dir, writing a backup inside the home on the torn-read path,
+// widening a 0600 credential to 0644, and creating then deleting a lock
+// file. Each is now covered, and by construction rather than by listing:
+//
+//   - the home's OWN mtime is in the snapshot, and creating or unlinking
+//     anything in a directory bumps it, so a transient file cannot come
+//     and go unseen;
+//   - the file mode is in the snapshot;
+//   - TMPDIR is redirected into the test's own directory and asserted
+//     empty, so a copy made anywhere os.TempDir points is caught;
+//   - every outcome is exercised, not just the happy one. A backup
+//     written only on the error path is still a backup.
+func TestReadingNeverTouchesAnythingUnderAnyOutcome(t *testing.T) {
+	fixtures := map[string]string{
+		"valid":           authJSON(t, jwt(t, claims(nil))),
+		"logged out":      `{"tokens":null}`,
+		"api key":         fmt.Sprintf(`{"auth_mode":"apikey","OPENAI_API_KEY":%q}`, "sk-"+sentinel),
+		"malformed":       "{broken " + sentinel,
+		"undecodable jwt": authJSON(t, sentinel),
+		"wrong shape":     `{"tokens":"a string"}`,
+		// Both torn shapes, because a backup written only on one error
+		// path is still a backup.
+		"empty":        "",
+		"half written": authJSON(t, jwt(t, claims(nil)))[:120],
 	}
-	take := func() map[string]snap {
-		out := map[string]snap{}
-		for _, name := range []string{"auth.json", "config.toml"} {
-			p := filepath.Join(dir, name)
-			fi, err := os.Stat(p)
-			if err != nil {
-				t.Fatalf("stat %s: %v", name, err)
+
+	for name, content := range fixtures {
+		t.Run(name, func(t *testing.T) {
+			dir := codexHome(t)
+			// Anywhere a stray copy could plausibly land.
+			tmp := t.TempDir()
+			for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
+				t.Setenv(v, tmp)
 			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				t.Fatalf("read %s: %v", name, err)
+			write(t, filepath.Join(dir, "auth.json"), content)
+			write(t, filepath.Join(dir, "config.toml"), "model = \"gpt-5.4\"\n")
+
+			before := homeSnapshot(t, dir)
+			for i := 0; i < 3; i++ {
+				_, _ = Account(context.Background())
 			}
-			out[name] = snap{fi.Size(), fi.ModTime(), string(b)}
-		}
-		return out
-	}
+			after := homeSnapshot(t, dir)
 
-	before := take()
-	for i := 0; i < 3; i++ {
-		if _, err := Account(context.Background()); err != nil {
-			t.Fatalf("read %d: %v", i, err)
-		}
-	}
-	after := take()
+			for path, b := range before {
+				a, still := after[path]
+				if !still {
+					t.Errorf("%s disappeared", path)
+					continue
+				}
+				if a != b {
+					// Never print either value: one of them is a
+					// credential file's contents.
+					t.Errorf("%s changed", path)
+				}
+			}
+			for path := range after {
+				if _, had := before[path]; !had {
+					t.Errorf("reading created %s", path)
+				}
+			}
 
-	for name, b := range before {
-		a := after[name]
-		if a.body != b.body {
-			t.Errorf("%s changed contents", name) // never print either body
-		}
-		if a.size != b.size {
-			t.Errorf("%s size %d -> %d", name, b.size, a.size)
-		}
-		if !a.mod.Equal(b.mod) {
-			t.Errorf("%s mtime %v -> %v", name, b.mod, a.mod)
-		}
+			left, err := os.ReadDir(tmp)
+			if err != nil {
+				t.Fatalf("listing the temp dir: %v", err)
+			}
+			if len(left) != 0 {
+				names := make([]string, 0, len(left))
+				for _, e := range left {
+					names = append(names, e.Name())
+				}
+				t.Errorf("reading left %v in the temp directory", names)
+			}
+		})
 	}
+}
 
-	// Nothing new either: no backup, no lockfile, no temp copy.
+// homeSnapshot fingerprints the Codex home: the directory itself, then
+// every entry, by mode, size, mtime and content hash.
+//
+// The directory's own mtime is the load-bearing part. A file created and
+// removed between two listings is invisible to a listing, but the kernel
+// bumps the containing directory's mtime on both operations.
+func homeSnapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+
+	di, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat %s: %v", dir, err)
+	}
+	out["."] = fmt.Sprintf("dir mode=%v mtime=%d", di.Mode(), di.ModTime().UnixNano())
+
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		t.Fatalf("listing home: %v", err)
+		t.Fatalf("listing %s: %v", dir, err)
 	}
-	if len(entries) != 2 {
-		names := make([]string, 0, len(entries))
-		for _, e := range entries {
-			names = append(names, e.Name())
+	for _, e := range entries {
+		fi, err := e.Info()
+		if err != nil {
+			t.Fatalf("stat %s: %v", e.Name(), err)
 		}
-		t.Errorf("Codex home holds %v, want only auth.json and config.toml", names)
+		sum := ""
+		if fi.Mode().IsRegular() {
+			b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			if err != nil {
+				t.Fatalf("read %s: %v", e.Name(), err)
+			}
+			h := sha256.Sum256(b)
+			sum = hex.EncodeToString(h[:])
+		}
+		out[e.Name()] = fmt.Sprintf("mode=%v size=%d mtime=%d sha=%s",
+			fi.Mode(), fi.Size(), fi.ModTime().UnixNano(), sum)
 	}
+	return out
 }
 
 // A home that does not exist must not be brought into existence by
@@ -826,8 +945,6 @@ func TestADecoyInsideAMultiLineStringDoesNotDefeatTheGate(t *testing.T) {
 			storeKey + " = \"file\"\n\"\"\"\n" + storeKey + " = \"keyring\"\n",
 		"literal decoy before the real setting": "notes = '''\n" +
 			storeKey + " = \"file\"\n'''\n" + storeKey + " = \"keyring\"\n",
-		"a later assignment overrides an earlier one": storeKey + " = \"file\"\n" +
-			storeKey + " = \"keyring\"\n",
 	}
 	for name, config := range configs {
 		t.Run(name, func(t *testing.T) {
@@ -879,6 +996,12 @@ func TestAWorkspaceExcludedByPolicyIsRefused(t *testing.T) {
 	configs := map[string]string{
 		"single string": forcedWorkspaceKey + ` = "org-elsewhere"`,
 		"a list":        forcedWorkspaceKey + ` = ["org-a", "org-b"]`,
+		// A pin that is set but empty allows nothing. Reading it as "no
+		// pin" is the permissive guess, and an admin who writes an empty
+		// list has said something whose one impossible meaning is
+		// "anyone".
+		"an empty list":   forcedWorkspaceKey + ` = []`,
+		"an empty string": forcedWorkspaceKey + ` = ""`,
 	}
 	for name, config := range configs {
 		t.Run(name, func(t *testing.T) {
@@ -896,9 +1019,10 @@ func TestAWorkspaceExcludedByPolicyIsRefused(t *testing.T) {
 func TestAWorkspaceThePolicyAllowsIsAccepted(t *testing.T) {
 	const ws = "11111111-2222-3333-4444-555555555555"
 	configs := map[string]string{
-		"named alone":     forcedWorkspaceKey + ` = "` + ws + `"`,
-		"named in a list": forcedWorkspaceKey + ` = ["org-a", "` + ws + `"]`,
-		"empty list":      forcedWorkspaceKey + ` = []`,
+		"named alone":       forcedWorkspaceKey + ` = "` + ws + `"`,
+		"named in a list":   forcedWorkspaceKey + ` = ["org-a", "` + ws + `"]`,
+		"a multi-line list": forcedWorkspaceKey + " = [\n  \"org-a\",\n  \"" + ws + "\",\n]",
+		"with a comment":    forcedWorkspaceKey + ` = ["` + ws + `"] # pins [org]`,
 	}
 	for name, config := range configs {
 		t.Run(name, func(t *testing.T) {
@@ -1008,5 +1132,107 @@ func TestAnOversizedConfigIsRefusedRatherThanRead(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("err = %v, want it to name the size limit", err)
+	}
+}
+
+// The retry backoff must be interruptible. Cancelling before the call
+// only exercises the check at the top of the first attempt; a caller
+// that cancels mid-read was previously held for the remaining backoff
+// with nothing noticing.
+func TestTheRetryBackoffIsInterruptible(t *testing.T) {
+	dir := codexHome(t)
+	write(t, filepath.Join(dir, "auth.json"), "{permanently truncated")
+
+	// Stretched so the two outcomes are seconds apart rather than
+	// milliseconds. Against the real 40ms the abort and one completed
+	// sleep land close enough together that the scheduler decides which
+	// the test sees, and it would pass with the abort removed.
+	restore := tornReadBackoff
+	tornReadBackoff = 4 * time.Second
+	t.Cleanup(func() { tornReadBackoff = restore })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err := Account(ctx)
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+	// It must return on the deadline, not after finishing the wait it
+	// was already in.
+	if elapsed >= tornReadBackoff {
+		t.Errorf("took %v — the wait ran to completion despite a %v deadline",
+			elapsed, 100*time.Millisecond)
+	}
+}
+
+// The documented legacy fall-through: files written before auth_mode
+// existed carry tokens and no mode, and must still be readable. Nothing
+// asserted this, so deleting the case was caught only incidentally.
+func TestALoginPredatingTheAuthModeFieldIsStillReadable(t *testing.T) {
+	dir := codexHome(t)
+	doc := strings.Replace(authJSON(t, jwt(t, claims(nil))), `"auth_mode":"chatgpt",`, "", 1)
+	if strings.Contains(doc, "auth_mode") {
+		t.Fatal("fixture still carries auth_mode, so it tests the wrong path")
+	}
+	write(t, filepath.Join(dir, "auth.json"), doc)
+
+	got, err := Account(context.Background())
+	if err != nil {
+		t.Fatalf("a file predating auth_mode was refused: %v", err)
+	}
+	if got.Account.AccountID != "user-abc123" {
+		t.Errorf("identity = %+v", got.Account)
+	}
+}
+
+// The store-gate error quotes the value with %q. Without that, a config
+// value is arbitrary bytes going straight to a terminal.
+func TestAHostileStoreValueCannotRepaintTheTerminal(t *testing.T) {
+	dir := validHome(t)
+	write(t, filepath.Join(dir, "config.toml"),
+		storeKey+" = \"keyring\\u001b[2Jgotcha\"\n")
+
+	_, err := Account(context.Background())
+	if !errors.Is(err, ErrCredentialsNotInFile) {
+		t.Fatalf("err = %v, want ErrCredentialsNotInFile", err)
+	}
+	if strings.ContainsRune(err.Error(), 0x1b) {
+		t.Error("a raw escape byte from config.toml reached the error")
+	}
+}
+
+// A workspace pin under a table is a different key, exactly as the store
+// setting is. The gate had no such case at all.
+func TestAWorkspacePinUnderATableIsADifferentSetting(t *testing.T) {
+	dir := validHome(t)
+	write(t, filepath.Join(dir, "config.toml"),
+		"[enterprise]\n"+forcedWorkspaceKey+" = \"org-elsewhere\"\n")
+
+	if _, err := Account(context.Background()); err != nil {
+		t.Fatalf("a pin under [enterprise] is not the top-level key: %v", err)
+	}
+}
+
+// A BOM must not hide the first setting. Notepad and Windows PowerShell
+// 5.1 write one by default and cux builds on Windows, so line 1 — where
+// somebody writes the setting they care about — is exactly where this
+// matters.
+//
+// cux does not strip it: the TOML library already tolerates one, which
+// was established by probe rather than assumed, and a hand-rolled strip
+// was removed once measured as dead. The test stays because the
+// behavior is depended on and now belongs to a dependency; if a future
+// version stops tolerating a BOM, this is what says so.
+func TestAByteOrderMarkDoesNotHideTheFirstSetting(t *testing.T) {
+	dir := validHome(t)
+	write(t, filepath.Join(dir, "config.toml"), "\uFEFF"+storeKey+" = \"keyring\"\n")
+
+	_, err := Account(context.Background())
+	if !errors.Is(err, ErrCredentialsNotInFile) {
+		t.Fatalf("err = %v, want ErrCredentialsNotInFile — a BOM hid the setting", err)
 	}
 }
