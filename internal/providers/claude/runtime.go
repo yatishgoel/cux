@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inulute/cux/internal/proc"
-	"github.com/inulute/cux/internal/ptyhost"
+	"github.com/yatishgoel/cux/internal/proc"
+	"github.com/yatishgoel/cux/internal/ptyhost"
 )
 
 const (

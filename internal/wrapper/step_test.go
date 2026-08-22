@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // step had no tests before #64.

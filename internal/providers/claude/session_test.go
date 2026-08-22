@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // These moved from internal/wrapper with the code they pin (#62). The

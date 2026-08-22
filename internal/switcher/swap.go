@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/inulute/cux/internal/claudecfg"
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/claudecfg"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // The verified-swap contract.

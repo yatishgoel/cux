@@ -72,7 +72,7 @@ If you use **Windows Terminal** with multiple profiles (cmd, PowerShell, Git Bas
 
 | | Native Windows (cmd / PowerShell) | WSL (Ubuntu, Debian, etc.) |
 |---|---|---|
-| Install via npm | `npm install -g @inulute/cux` | `npm install -g @inulute/cux` |
+| Install via npm | `npm install -g @yatishgoel/cux` | `npm install -g @yatishgoel/cux` |
 | Binary downloaded | `cux-windows-amd64.exe` | `cux-linux-amd64` or `cux-linux-arm64` |
 | PATH to fix | Windows `Path` (see above) | Linux `PATH` (see [Linux guide](./linux.md)) |
 | Credential storage | Windows Credential Manager | File (`~/.local/share/cux/`) |
@@ -86,7 +86,7 @@ If you use **Windows Terminal** with multiple profiles (cmd, PowerShell, Git Bas
 
 If you cannot use npm or the shell installer:
 
-1. Download `cux-windows-amd64.exe` from the [releases page](https://github.com/inulute/cux/releases/latest).
+1. Download `cux-windows-amd64.exe` from the [releases page](https://github.com/yatishgoel/cux/releases/latest).
 2. Rename it to `cux.exe`.
 3. Move it to a directory that is already on your `Path`, for example:
    - `C:\Windows\System32\` (system-wide, requires admin)
@@ -101,20 +101,20 @@ If npm install succeeds but running `cux` prints:
 
 ```
 cux: binary not found at C:\...\cux.exe.
-Postinstall may have failed; try `npm install -g @inulute/cux --force`
+Postinstall may have failed; try `npm install -g @yatishgoel/cux --force`
 ```
 
 Re-trigger the postinstall:
 
 ```cmd
-npm install -g @inulute/cux --force
+npm install -g @yatishgoel/cux --force
 ```
 
 If you are behind a corporate proxy that blocks GitHub, set the proxy first:
 
 ```cmd
 set HTTPS_PROXY=http://proxy.corp.example.com:8080
-npm install -g @inulute/cux --force
+npm install -g @yatishgoel/cux --force
 ```
 
 Or download the binary manually from the releases page and drop it at the path shown in the error.
@@ -134,6 +134,6 @@ Removing a credential here is equivalent to `cux remove <email>`.
 
 ## Auto-resume on native Windows
 
-On native Windows, `cux` hard-terminates `claude.exe` on a swap because Go cannot send `SIGINT` cross-process on Windows. The `Stop` hook still flushes the transcript before the wrapper acts, so the resumed conversation is intact. If you see unexpected behaviour, [open an issue](https://github.com/inulute/cux/issues).
+On native Windows, `cux` hard-terminates `claude.exe` on a swap because Go cannot send `SIGINT` cross-process on Windows. The `Stop` hook still flushes the transcript before the wrapper acts, so the resumed conversation is intact. If you see unexpected behaviour, [open an issue](https://github.com/yatishgoel/cux/issues).
 
 On WSL, normal `SIGINT` is used and behaviour matches Linux/macOS exactly.

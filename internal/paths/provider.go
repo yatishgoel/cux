@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // Provider-scoped paths.

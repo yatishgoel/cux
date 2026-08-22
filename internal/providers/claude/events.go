@@ -1,8 +1,8 @@
 package claude
 
 import (
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/signals"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/signals"
 )
 
 // drainOrder is the order these signals are read in.

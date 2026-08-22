@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // isolateLive sets up a temp HOME with a fake live login plus managed

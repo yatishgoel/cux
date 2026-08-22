@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/monitor"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/switcher"
+	"github.com/yatishgoel/cux/internal/monitor"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/switcher"
 )
 
 // SAFETY-001: a provider that is not Claude cannot launch Claude, even

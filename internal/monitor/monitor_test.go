@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 func TestSyncLiveIfActiveWritesOnlyMatchingLiveAccount(t *testing.T) {

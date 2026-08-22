@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/providers/claude"
-	"github.com/inulute/cux/internal/wrapper"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/wrapper"
 )
 
 // DISPATCH-010: runtime selection fails closed.

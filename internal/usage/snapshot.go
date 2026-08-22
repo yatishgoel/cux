@@ -3,7 +3,7 @@ package usage
 import (
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // Conversion between Claude's usage shape and the neutral one.

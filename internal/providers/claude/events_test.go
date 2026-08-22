@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/signals"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/signals"
 )
 
 func signalHome(t *testing.T) {

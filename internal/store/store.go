@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inulute/cux/internal/atomicfile"
-	"github.com/inulute/cux/internal/lockfile"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/atomicfile"
+	"github.com/yatishgoel/cux/internal/lockfile"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // MutateTimeout is how long a state mutation waits for the shared lock.

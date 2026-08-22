@@ -9,7 +9,7 @@ package updater
 //   - Works on Windows — handles the running-exe rename dance
 //
 // For npm installs, callers should continue to use
-// "npm install -g @inulute/cux@latest" so npm's own metadata stays correct.
+// "npm install -g @yatishgoel/cux@latest" so npm's own metadata stays correct.
 
 import (
 	"crypto/sha256"

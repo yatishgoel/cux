@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/config"
 )
 
 func idleTestConfig() *config.Config {

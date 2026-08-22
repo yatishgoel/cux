@@ -3,7 +3,7 @@ package wrapper
 import (
 	"io"
 
-	"github.com/inulute/cux/internal/ptyhost"
+	"github.com/yatishgoel/cux/internal/ptyhost"
 )
 
 // Runtime starts one attempt of a provider's agent.

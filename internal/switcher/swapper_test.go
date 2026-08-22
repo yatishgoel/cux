@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // refusingSwapper records that it was asked and writes nothing.

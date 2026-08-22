@@ -27,23 +27,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inulute/cux/internal/branding"
-	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/history"
-	"github.com/inulute/cux/internal/hooks"
-	"github.com/inulute/cux/internal/lockfile"
-	"github.com/inulute/cux/internal/monitor"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/providers/claude"
-	"github.com/inulute/cux/internal/registry"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/switcher"
-	"github.com/inulute/cux/internal/transcripts"
-	"github.com/inulute/cux/internal/updater"
-	"github.com/inulute/cux/internal/usage"
-	"github.com/inulute/cux/internal/wrapper"
+	"github.com/yatishgoel/cux/internal/branding"
+	"github.com/yatishgoel/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/history"
+	"github.com/yatishgoel/cux/internal/hooks"
+	"github.com/yatishgoel/cux/internal/lockfile"
+	"github.com/yatishgoel/cux/internal/monitor"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/registry"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/switcher"
+	"github.com/yatishgoel/cux/internal/transcripts"
+	"github.com/yatishgoel/cux/internal/updater"
+	"github.com/yatishgoel/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/wrapper"
 	"golang.org/x/term"
 )
 
@@ -57,10 +57,11 @@ import (
 var version = "0.3.11"
 
 const (
-	// donateURL is shown only by `cux version --verbose`. Subtle by
-	// design — never printed during normal use, never injected into
-	// help output, never shown by the wrapper or the slash command.
-	donateURL = "https://support.inulute.com"
+	// upstreamURL credits the original project this one is derived
+	// from. Shown only by `cux version --verbose`, `cux support`, and
+	// the /cux:support slash command — never during normal use, never
+	// injected into help output, never shown by the wrapper.
+	upstreamURL = "https://github.com/inulute/cux"
 )
 
 // knownSubcommands is the set of first-args cux handles itself.
@@ -919,7 +920,7 @@ func cmdVersion(args []string) {
 	fmt.Println("cux", version)
 	if verbose {
 		fmt.Println()
-		fmt.Println("If cux saves you time, you can support development at", donateURL)
+		fmt.Println("Derived from the cux project by inulute:", upstreamURL)
 	}
 }
 
@@ -943,7 +944,7 @@ func renderDocs(useANSI bool) string {
 	var b strings.Builder
 	b.WriteString(":: C U X   D O C S ::\n\n")
 	b.WriteString("Full documentation:\n")
-	b.WriteString("  https://cux.inulute.com/docs\n\n")
+	b.WriteString("  https://github.com/yatishgoel/cux/tree/main/docs\n\n")
 	b.WriteString("Topics covered:\n")
 	b.WriteString("  · Installation (npm, shell, manual binary)\n")
 	b.WriteString("  · Windows, macOS, Linux edge cases\n")
@@ -1758,10 +1759,10 @@ func printSetupFooter() {
 	fmt.Println()
 	fmt.Printf("%s────────────────────────────────────────────────%s\n", g, r)
 	fmt.Printf("  %s⭐  Enjoying cux? Star the repo on GitHub:%s\n", b, r)
-	fmt.Println("     https://github.com/inulute/cux")
+	fmt.Println("     https://github.com/yatishgoel/cux")
 	fmt.Println()
-	fmt.Println("  💛  Support development:")
-	fmt.Println("     https://support.inulute.com")
+	fmt.Println("  💛  Derived from cux by inulute:")
+	fmt.Println("     https://github.com/inulute/cux")
 	fmt.Printf("%s────────────────────────────────────────────────%s\n", g, r)
 	fmt.Println()
 }
@@ -1801,7 +1802,7 @@ func cmdUpgrade(args []string) {
 	if isNPMInstall(filepath.Dir(exe)) {
 		// npm manages its own package metadata (package.json, bin shims,
 		// postinstall scripts), so let npm do the upgrade itself.
-		runUpgradeCommand("npm", "install", "-g", "@inulute/cux@latest")
+		runUpgradeCommand("npm", "install", "-g", "@yatishgoel/cux@latest")
 	} else {
 		// For every other install method — shell installer, manual binary
 		// download, Homebrew tap, Windows, etc. — use the built-in Go
@@ -1844,7 +1845,7 @@ func isNPMInstall(binDir string) bool {
 	var pkg struct {
 		Name string `json:"name"`
 	}
-	return json.Unmarshal(b, &pkg) == nil && pkg.Name == "@inulute/cux"
+	return json.Unmarshal(b, &pkg) == nil && pkg.Name == "@yatishgoel/cux"
 }
 
 func sameDir(a, b string) bool {
@@ -2136,8 +2137,9 @@ func cachedAccountUsage(cache usage.Cache, acct store.Account) usage.AccountUsag
 func renderSupport(useANSI bool) string {
 	var b strings.Builder
 	b.WriteString(":: C U X   S U P P O R T ::\n\n")
-	b.WriteString("Support cux development:\n")
-	b.WriteString(donateURL)
+	b.WriteString("Derived from the cux project by inulute.\n")
+	b.WriteString("Original project:\n")
+	b.WriteString(upstreamURL)
 	b.WriteString("\n")
 	return b.String()
 }

@@ -211,7 +211,7 @@ func TestProviderPackageImportsNothingInternal(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
-			if strings.Contains(path, "inulute/cux/internal/") {
+			if strings.Contains(path, "yatishgoel/cux/internal/") {
 				t.Errorf("%s imports %s; provider must stay a leaf", e.Name(), path)
 			}
 		}
@@ -268,7 +268,7 @@ func TestProcPackageImportsOnlyPTYHost(t *testing.T) {
 				rel, _ := filepath.Rel(root, path)
 				for _, imp := range f.Imports {
 					p := strings.Trim(imp.Path.Value, `"`)
-					short := strings.TrimPrefix(p, "github.com/inulute/cux/")
+					short := strings.TrimPrefix(p, "github.com/yatishgoel/cux/")
 					if short == p { // stdlib or third party
 						continue
 					}
@@ -340,7 +340,7 @@ func TestAdapterPackagesNeverImportOrchestrators(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		for _, imp := range f.Imports {
 			p := strings.Trim(imp.Path.Value, `"`)
-			short := strings.TrimPrefix(p, "github.com/inulute/cux/")
+			short := strings.TrimPrefix(p, "github.com/yatishgoel/cux/")
 			if orchestrators[short] {
 				t.Errorf("%s imports the orchestrator %s; an adapter may not depend on its consumer", rel, short)
 			}

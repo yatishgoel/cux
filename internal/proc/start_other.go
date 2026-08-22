@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/inulute/cux/internal/ptyhost"
+	"github.com/yatishgoel/cux/internal/ptyhost"
 )
 
 // Start launches bin. With an attach host it runs on a fresh PTY slave

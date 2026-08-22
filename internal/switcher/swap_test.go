@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 // The verified-swap contract's failure matrix.

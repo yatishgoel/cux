@@ -1,6 +1,6 @@
 # cux docs
 
-Full docs online: **https://cux.inulute.com/docs**
+Full docs online: **https://github.com/yatishgoel/cux/tree/main/docs**
 
 | Guide | Description |
 |---|---|

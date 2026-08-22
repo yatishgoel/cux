@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 func writeSession(t *testing.T, dir, name string, lines ...string) {

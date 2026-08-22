@@ -1,0 +1,28 @@
+cux
+===
+
+This repository is a derivative work of the `cux` project created by
+inulute:
+
+    https://github.com/inulute/cux
+
+The original work is licensed under the GNU General Public License
+version 3 (GPL-3.0-only). This derivative is distributed under the same
+license; the full text is in LICENSE.
+
+Changes made in this repository relative to upstream:
+
+  - Go module path changed from github.com/inulute/cux to
+    github.com/yatishgoel/cux.
+  - Release, self-update, and installer endpoints repointed from the
+    upstream repository to this one.
+  - npm package identity changed from @inulute/cux to @yatishgoel/cux.
+  - Upstream project funding, documentation, and social links removed
+    or replaced with attribution to the original project.
+
+Copyright for the original work remains with its authors:
+
+  - inulute
+  - Oguz Ozcan
+  - Marvin J. Prempeh
+  - Ari Stifandi

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providers/claude"
 )
 
 // Integration is whatever a provider needs installed on the user's

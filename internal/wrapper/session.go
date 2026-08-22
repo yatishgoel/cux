@@ -3,7 +3,7 @@ package wrapper
 import (
 	"time"
 
-	"github.com/inulute/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // Sessions is how the supervisor names, finds, and continues a

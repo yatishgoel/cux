@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 func win(util float64, resetsAt *time.Time) *usage.Window {

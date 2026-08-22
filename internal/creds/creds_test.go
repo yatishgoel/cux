@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // The blobs a real install produces: the managed item owns the account

@@ -5,7 +5,7 @@
 # release, and places it at ~/.local/bin/cux (creating the dir if needed).
 # Designed to run via:
 #
-#     curl -fsSL https://raw.githubusercontent.com/inulute/cux/main/scripts/install.sh | sh
+#     curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
 #
 # The script does not write outside $HOME and does not require sudo. It
 # does, however, ask the user to add ~/.local/bin to their PATH if it is
@@ -13,7 +13,7 @@
 
 set -eu
 
-REPO="${CUX_REPO:-inulute/cux}"
+REPO="${CUX_REPO:-yatishgoel/cux}"
 INSTALL_DIR="${CUX_INSTALL_DIR:-$HOME/.local/bin}"
 BIN_NAME="cux"
 

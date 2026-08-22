@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/inulute/cux/internal/signals"
+	"github.com/yatishgoel/cux/internal/signals"
 )
 
 func rawStr(s string) json.RawMessage {

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // staleAge is comfortably past usage.StaleAfter — the 12.8 days reported in

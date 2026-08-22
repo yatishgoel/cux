@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/inulute/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/providers/claude"
 )
 
 // The transaction cannot write credentials on its own any more, so the

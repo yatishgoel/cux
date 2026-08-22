@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/inulute/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/paths"
 )
 
 // TestReapStaleAttachSockets: only sockets belonging to dead wrappers go;

@@ -21,13 +21,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/inulute/cux/internal/claudecfg"
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/lockfile"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/store"
-	"github.com/inulute/cux/internal/usage"
+	"github.com/yatishgoel/cux/internal/claudecfg"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/lockfile"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 const lockTimeout = 10 * time.Second

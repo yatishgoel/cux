@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inulute/cux/internal/hookinstall"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/hookinstall"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/providers/claude"
 )
 
 func TestRenderSupportIncludesURL(t *testing.T) {
 	out := renderSupport(false)
-	if !strings.Contains(out, donateURL) {
+	if !strings.Contains(out, upstreamURL) {
 		t.Fatalf("support output missing URL: %q", out)
 	}
 	if strings.Contains(out, "\x1b[") {

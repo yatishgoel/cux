@@ -6,7 +6,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/inulute/cux/internal/ptyhost"
+	"github.com/yatishgoel/cux/internal/ptyhost"
 )
 
 // Start launches bin on Windows. With an attach host it runs on the

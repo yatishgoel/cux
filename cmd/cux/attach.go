@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/ptyhost"
-	"github.com/inulute/cux/internal/registry"
-	"github.com/inulute/cux/internal/transcripts"
+	"github.com/yatishgoel/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/ptyhost"
+	"github.com/yatishgoel/cux/internal/registry"
+	"github.com/yatishgoel/cux/internal/transcripts"
 	"golang.org/x/term"
 )
 

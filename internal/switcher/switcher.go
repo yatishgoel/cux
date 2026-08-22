@@ -12,11 +12,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/inulute/cux/internal/claudecfg"
-	"github.com/inulute/cux/internal/creds"
-	"github.com/inulute/cux/internal/lockfile"
-	"github.com/inulute/cux/internal/paths"
-	"github.com/inulute/cux/internal/store"
+	"github.com/yatishgoel/cux/internal/claudecfg"
+	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/lockfile"
+	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/store"
 )
 
 const lockTimeout = 10 * time.Second
@@ -64,7 +64,7 @@ func AddCurrent(preferredSlot int, alias string, skipAutoAlias, force bool) (add
 				"Claude Code's stored credentials carry no account token, so there is nothing to capture — " +
 					"the login may be held by a credential provider cux does not recognise. " +
 					"Run `claude login`, then retry; if it persists, please report your Claude Code version at " +
-					"https://github.com/inulute/cux/issues")
+					"https://github.com/yatishgoel/cux/issues")
 		}
 		return store.Account{}, false, err
 	}

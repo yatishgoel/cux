@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/inulute/cux/internal/config"
-	"github.com/inulute/cux/internal/provider"
-	"github.com/inulute/cux/internal/ptyhost"
+	"github.com/yatishgoel/cux/internal/config"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/ptyhost"
 )
 
 // A runtime that is not Claude's and knows nothing about it.

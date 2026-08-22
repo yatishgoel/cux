@@ -1,5 +1,5 @@
 {
-  "name": "@inulute/cux",
+  "name": "@yatishgoel/cux",
   "version": "0.3.11",
   "description": "Run multiple Claude Code accounts as one",
   "keywords": [
@@ -11,20 +11,16 @@
     "switcher",
     "oauth"
   ],
-  "homepage": "https://cux.inulute.com",
-  "funding": {
-    "type": "individual",
-    "url": "https://support.inulute.com"
-  },
+  "homepage": "https://github.com/yatishgoel/cux",
   "bugs": {
-    "url": "https://github.com/inulute/cux/issues"
+    "url": "https://github.com/yatishgoel/cux/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/inulute/cux.git"
+    "url": "git+https://github.com/yatishgoel/cux.git"
   },
   "license": "GPL-3.0-only",
-  "author": "inulute",
+  "author": "yatishgoel",
   "type": "module",
   "bin": {
     "cux": "bin/cux.js"
@@ -38,6 +34,7 @@
     "install.js",
     "checksum.js",
     "README.md",
+    "NOTICE",
     "LICENSE"
   ],
   "engines": {
