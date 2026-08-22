@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 307,
+    "INTENDED": 308,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -2646,6 +2646,14 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestAStageWithNoCaseAtAllAnswersUnresolved",
       "source": "codex.Feature.Support",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-010",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheCapIsWiredToTheChildsPipes",
+      "source": "codex.run",
       "future_phase": 6
     }
   ]

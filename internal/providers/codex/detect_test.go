@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -204,13 +205,24 @@ func TestTheProbeHasItsOwnDeadline(t *testing.T) {
 // only one of them. With a newline before the flood, firstLine cuts at
 // the newline whatever the cap is — so removing the limitedWriter
 // entirely left this green while 5 MB was buffered in memory.
+// floodBytes is how much a "chatty binary" fixture writes.
+//
+// Eight times maxProbeOutput, which is all the headroom the bound needs
+// — and deliberately not the 5 MB this started with. Pushing 5 MB
+// through a pipe took ~2.5s per probe against a 5s probeTimeout, so on a
+// loaded machine the fixture itself tripped the deadline and the test
+// reported a good version as a failed probe. A bounding test that fails
+// when the machine is busy is a bounding test nobody trusts.
+const floodBytes = 8 * maxProbeOutput
+
 func TestOutputIsBounded(t *testing.T) {
+	flood := fmt.Sprintf(`head -c %d /dev/zero | tr '\0' 'x'`, floodBytes)
+
 	// 1. A version, then a flood behind a newline. This pins the
 	//    short-write fix: return the truncated length and io.Copy
 	//    reports ErrShortWrite, the pipe closes, and the child dies of
 	//    SIGPIPE — a good version reported as a failed probe.
-	got := detectWith(t, fakeCodex(t,
-		`echo "codex-cli 0.146.0"; head -c 5000000 /dev/zero | tr '\0' 'x'`))
+	got := detectWith(t, fakeCodex(t, `echo "codex-cli 0.146.0"; `+flood))
 	if got.Err != nil {
 		t.Fatalf("a chatty binary was reported as failing: %v", got.Err)
 	}
@@ -220,7 +232,7 @@ func TestOutputIsBounded(t *testing.T) {
 
 	// 2. A flood with NO newline at all. Only the read cap can bound
 	//    this, so it is what fails if the limitedWriter goes away.
-	got = detectWith(t, fakeCodex(t, `head -c 5000000 /dev/zero | tr '\0' 'x'`))
+	got = detectWith(t, fakeCodex(t, flood))
 	if len(got.RawVersion) > maxReportedLine {
 		t.Errorf("RawVersion kept %d bytes of an unterminated line, want at most %d",
 			len(got.RawVersion), maxReportedLine)
@@ -475,5 +487,44 @@ func TestTheProbeReaderIsCapped(t *testing.T) {
 	}
 	if kept.Len() > maxProbeOutput {
 		t.Errorf("buffered %d bytes, want at most %d", kept.Len(), maxProbeOutput)
+	}
+}
+
+// The read cap must be WIRED, not merely correct in isolation.
+//
+// TestLimitedWriterCapsWhatItKeeps unit-tests the writer; nothing pinned
+// that it is actually attached to the child's pipes. Replacing
+// `cmd.Stdout = &limitedWriter{...}` with a bare buffer left the suite
+// green, because every other assertion looks at RawVersion, which
+// firstLine caps at 256 whatever the reader did.
+//
+// run returns the captured stdout, so the wiring is directly
+// observable — which is what makes this the right level to assert it.
+func TestTheCapIsWiredToTheChildsPipes(t *testing.T) {
+	path := fakeCodex(t, fmt.Sprintf(`head -c %d /dev/zero | tr '\0' 'x'`, floodBytes))
+
+	out, err := run(context.Background(), path, "--version")
+	if err != nil {
+		t.Fatalf("probing a chatty binary: %v", err)
+	}
+	if len(out) > maxProbeOutput {
+		t.Errorf("run captured %d bytes, want at most %d — the cap is not attached to stdout",
+			len(out), maxProbeOutput)
+	}
+	if len(out) == 0 {
+		t.Error("run captured nothing, so this asserts nothing about the cap")
+	}
+}
+
+// The same for stderr, which is read into the error message.
+func TestTheCapIsWiredToStderrToo(t *testing.T) {
+	path := fakeCodex(t, fmt.Sprintf(`head -c %d /dev/zero | tr '\0' 'x' >&2; exit 1`, floodBytes))
+
+	_, err := run(context.Background(), path, "--version")
+	if err == nil {
+		t.Fatal("a failing binary reported success")
+	}
+	if len(err.Error()) > maxProbeOutput {
+		t.Errorf("the error carries %d bytes — the cap is not attached to stderr", len(err.Error()))
 	}
 }
