@@ -93,7 +93,7 @@ func TestRunRefusesANilRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := Run(pctx, nil, &scriptedSessions{}, nil, io.Discard)
+	code, err := Run(pctx, nil, &scriptedSessions{}, noEvents{}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("the supervisor ran with no runtime")
 	}
@@ -116,7 +116,7 @@ func TestRunRefusesNilSessionSupport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := Run(pctx, &fakeRuntime{}, nil, nil, io.Discard)
+	code, err := Run(pctx, &fakeRuntime{}, nil, noEvents{}, nil, io.Discard)
 	if err == nil {
 		t.Fatal("the supervisor ran with no session support")
 	}
@@ -142,7 +142,7 @@ func TestLaunchDrivesAnyRuntime(t *testing.T) {
 	rt.sess.finish()
 
 	cfg := defaultTestConfig()
-	code, _, _, _, err := launch(&discoveringSessions{}, rt, []string{"--flag", "x"}, 4242, cfg, "", nil, io.Discard)
+	code, _, _, _, err := launch(&discoveringSessions{}, rt, noEvents{}, []string{"--flag", "x"}, 4242, cfg, "", nil, io.Discard)
 	if err != nil {
 		t.Fatalf("launch: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestSupervisorSuppliesItsOwnEnvContractToAnyRuntime(t *testing.T) {
 	rt.sess.finish()
 
 	cfg := defaultTestConfig()
-	if _, _, _, _, err := launch(&discoveringSessions{}, rt, nil, 4242, cfg, "", nil, io.Discard); err != nil {
+	if _, _, _, _, err := launch(&discoveringSessions{}, rt, noEvents{}, nil, 4242, cfg, "", nil, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{"CUX_WRAPPED": "1", "CUX_WRAPPER_PID": "4242"}
@@ -187,7 +187,7 @@ func TestSupervisorSuppliesItsOwnEnvContractToAnyRuntime(t *testing.T) {
 // runtime's own words survive.
 func TestLaunchReportsAStartFailure(t *testing.T) {
 	rt := &fakeRuntime{startErr: errors.New("nothing to start")}
-	code, _, _, p, err := launch(&discoveringSessions{}, rt, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
+	code, _, _, p, err := launch(&discoveringSessions{}, rt, noEvents{}, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err == nil {
 		t.Fatal("launch succeeded with a runtime that cannot start")
 	}
@@ -205,7 +205,7 @@ func TestLaunchPropagatesAWaitFailure(t *testing.T) {
 	sess := &fakeSession{done: make(chan struct{}), exit: 3, waitErr: errors.New("wait broke")}
 	sess.finish()
 	rt := &fakeRuntime{sess: sess}
-	code, _, _, _, err := launch(&discoveringSessions{}, rt, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
+	code, _, _, _, err := launch(&discoveringSessions{}, rt, noEvents{}, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "wait broke") {
 		t.Fatalf("error = %v, want the wait failure", err)
 	}
@@ -242,7 +242,7 @@ func TestDiscoveryGoesThroughTheSeam(t *testing.T) {
 	}
 
 	found := &discoveringSessions{ref: provider.SessionRef{Provider: provider.Claude, ID: "sid-on-disk"}}
-	_, sid, _, _, err := launch(found, rt(), nil, 4242, defaultTestConfig(), "", nil, io.Discard)
+	_, sid, _, _, err := launch(found, rt(), noEvents{}, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestDiscoveryGoesThroughTheSeam(t *testing.T) {
 	// A provider with nothing to discover ends the attempt with no
 	// session, rather than inheriting another provider's.
 	none := &discoveringSessions{}
-	_, sid, _, _, err = launch(none, rt(), nil, 4242, defaultTestConfig(), "", nil, io.Discard)
+	_, sid, _, _, err = launch(none, rt(), noEvents{}, nil, 4242, defaultTestConfig(), "", nil, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,4 +298,27 @@ func claudeCtx(t *testing.T) provider.Context {
 		t.Fatal(err)
 	}
 	return pctx
+}
+
+// noEvents is a source that never reports anything — the quiet session.
+type noEvents struct{}
+
+func (noEvents) Drain(int) []provider.Observation { return nil }
+
+// RUNTIME-007: the supervisor will not run without an event source.
+func TestRunRefusesANilEventSource(t *testing.T) {
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := Run(pctx, &fakeRuntime{}, &scriptedSessions{}, nil, nil, io.Discard)
+	if err == nil {
+		t.Fatal("the supervisor ran with no event source")
+	}
+	if code == 0 {
+		t.Errorf("exit code = %d, want non-zero", code)
+	}
+	if !strings.Contains(err.Error(), "no event source") {
+		t.Errorf("error = %q, want it to say there is no event source", err)
+	}
 }

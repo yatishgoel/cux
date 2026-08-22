@@ -3,8 +3,8 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 238,
-    "UNRESOLVED": 5,
+    "INTENDED": 246,
+    "UNRESOLVED": 6,
     "LEGACY-CONTRACT": 6
   },
   "behaviors": [
@@ -2038,6 +2038,78 @@
       "classification": "INTENDED",
       "test": "internal/providers/claude.TestPollIgnoresAnAccountItDoesNotNeed",
       "source": "provider.UsageRequest",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-001",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestRateLimitOutranksTurnFailure",
+      "source": "wrapper.EventSource",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-002",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestDrainOrderDoesNotChangeTheDecision",
+      "source": "wrapper.step",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-003",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/wrapper.TestATurnIsRecordedEvenWhenAnEarlierBranchStopsTheSession",
+      "source": "wrapper.step",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-004",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "internal/signals.TestPayloadSessionOutranksTheContextSession",
+      "source": "signals.ToEvent",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-005",
+      "area": "signals",
+      "classification": "INTENDED",
+      "test": "internal/signals.TestToObservationSeparatesPresenceFromPayload",
+      "source": "signals.ToObservation",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-006",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/signals.TestSwitchRequestCarriesItsResumePrompt",
+      "source": "provider.Event",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-007",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "internal/providers/claude.TestDrainConsumesBeforeReturning",
+      "source": "claude.Events.Drain",
+      "future_phase": 5
+    },
+    {
+      "id": "SAFETY-004",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestANonClaudeProviderGetsNoEventSource",
+      "source": "eventsFor",
+      "future_phase": 5
+    },
+    {
+      "id": "EVENTSRC-008",
+      "area": "wrapper",
+      "classification": "UNRESOLVED",
+      "test": "internal/wrapper.TestTheFirstOfTwoSameKindObservationsWins",
+      "source": "wrapper.index",
       "future_phase": 5
     },
     {

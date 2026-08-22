@@ -1599,7 +1599,11 @@ func runWrapper(argv []string) {
 	if err != nil {
 		fail(err)
 	}
-	exitCode, err := wrapper.Run(pctx, rt, ss, argv, os.Stderr)
+	es, err := eventsFor(pctx)
+	if err != nil {
+		fail(err)
+	}
+	exitCode, err := wrapper.Run(pctx, rt, ss, es, argv, os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cux:", err)
 	}

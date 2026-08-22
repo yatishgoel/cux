@@ -97,7 +97,7 @@ type pending struct {
 // and that dispatch belongs at the one boundary allowed to know both the
 // supervisor and the adapters. The supervisor is handed one and never
 // asks which it is.
-func Run(pctx provider.Context, rt Runtime, ss Sessions, argv []string, w io.Writer) (int, error) {
+func Run(pctx provider.Context, rt Runtime, ss Sessions, es EventSource, argv []string, w io.Writer) (int, error) {
 	// The provider arrives from the one boundary that establishes it and
 	// is validated again here rather than trusted. A zero Context is what
 	// a struct literal produces, and a supervisor that ran anyway would
@@ -113,6 +113,9 @@ func Run(pctx provider.Context, rt Runtime, ss Sessions, argv []string, w io.Wri
 	}
 	if ss == nil {
 		return 1, fmt.Errorf("wrapper: no session support for provider %q", pctx.Provider)
+	}
+	if es == nil {
+		return 1, fmt.Errorf("wrapper: no event source for provider %q", pctx.Provider)
 	}
 
 	cfg, _ := config.Load() // garbage-config doesn't fail the wrapper; we just use defaults
@@ -241,7 +244,7 @@ func Run(pctx provider.Context, rt Runtime, ss Sessions, argv []string, w io.Wri
 				e.Detail = ""
 			})
 		}
-		exitCode, sessionID, hadTurns, p, err := launch(ss, rt, currentArgv, pid, &cfg, lastManualTarget, host, w)
+		exitCode, sessionID, hadTurns, p, err := launch(ss, rt, es, currentArgv, pid, &cfg, lastManualTarget, host, w)
 		if err != nil {
 			return exitCode, err
 		}
@@ -601,8 +604,9 @@ func setManualSwitchState(email string) {
 // read, and every decision the poll loop makes.
 //
 // ss answers everything about the conversation: what argv means, how to
-// continue a session, and what the provider left on disk.
-func launch(ss Sessions, rt Runtime, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
+// continue a session, and what the provider left on disk. es answers
+// what happened while it ran.
+func launch(ss Sessions, rt Runtime, es EventSource, argv []string, wrapperPID int, cfg *config.Config, manualTarget string, host *ptyhost.Host, w io.Writer) (int, string, bool, *pending, error) {
 	env := append(os.Environ(),
 		envWrapped+"=1",
 		envWrapperPID+"="+strconv.Itoa(wrapperPID),
@@ -639,7 +643,7 @@ func launch(ss Sessions, rt Runtime, argv []string, wrapperPID int, cfg *config.
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				step(wrapperPID, cfg, manualTarget, &mu, &sessionID, &swap, &stopRequested, &hadTurns, act, sess, w)
+				step(wrapperPID, cfg, manualTarget, &mu, &sessionID, &swap, &stopRequested, &hadTurns, act, sess, es, w)
 			}
 		}
 	}()
@@ -695,14 +699,43 @@ func step(
 	hadTurns *atomic.Bool,
 	act *activity,
 	sess Session,
+	src EventSource,
 	w io.Writer,
 ) {
-	// 1. Capture session-started if we haven't yet.
-	if b, ok, _ := signals.Read(wrapperPID, signals.SessionStarted); ok {
-		_ = signals.Consume(wrapperPID, signals.SessionStarted)
-		if p, err := signals.DecodeSessionStarted(b); err == nil && p.SessionID != "" {
+	// Everything pending, consumed, in the provider's priority order.
+	//
+	// Drained up front rather than read branch by branch, so ordering is
+	// the source's answer and not a property of how this function is
+	// laid out. The branches below still run in that same order, and
+	// still return early once a stop is requested.
+	//
+	// What must not be lost to that early return is what the supervisor
+	// LEARNED, as opposed to what it decided. Two things qualify, and
+	// both are recorded here before any branch runs:
+	//
+	//   - that a turn happened, which is what makes the session
+	//     resumable;
+	//   - which session it was, which is what --resume needs.
+	//
+	// Neither can trigger anything; they are facts, not decisions. And
+	// both arrive on the stop, whose branch an earlier stop request
+	// skips — so leaving them there would discard the user's
+	// conversation on exactly the swap meant to preserve it.
+	//
+	// Order is drain order, so a stop still overwrites a session-started
+	// in the same tick, exactly as the two branches did in sequence.
+	events := index(src.Drain(wrapperPID))
+	for _, kind := range []provider.EventKind{provider.SessionStarted, provider.TurnCompleted} {
+		e, decoded, ok := events.saw(kind)
+		if !ok {
+			continue
+		}
+		if kind == provider.TurnCompleted {
+			hadTurns.Store(true)
+		}
+		if decoded && e.Session.ID != "" {
 			mu.Lock()
-			*sessionID = p.SessionID
+			*sessionID = e.Session.ID
 			mu.Unlock()
 		}
 	}
@@ -713,15 +746,14 @@ func step(
 	//    We consume the signal even when AutoSwitchOnRateLimit is
 	//    false, so a stale signal doesn't trigger a swap once the user
 	//    re-enables it.
-	if b, ok, _ := signals.Read(wrapperPID, signals.RateLimited); ok {
-		_ = signals.Consume(wrapperPID, signals.RateLimited)
+	if e, decoded, ok := events.saw(provider.CapacityExhausted); ok {
 		if cfg.AutoSwitchOnRateLimit {
 			hasSwap := false
 			mu.Lock()
 			if *swap == nil {
 				msg := "rate-limit error from API"
-				if p, err := signals.DecodeRateLimited(b); err == nil && p.Message != "" {
-					msg = p.Message
+				if decoded && e.Detail != "" {
+					msg = e.Detail
 				}
 				lk, _ := switcher.CurrentLiveCacheKey()
 				*swap = &pending{trigger: history.TriggerRateLimit, reason: msg, fromUsage: snapshotActiveUsage(), fromKey: lk}
@@ -741,15 +773,14 @@ func step(
 	//     a backoff. The turn is already dead (StopFailure fires only
 	//     after Claude Code exhausted its own retries), so like the
 	//     rate-limit case there may be no later Stop event to wait for.
-	if b, ok, _ := signals.Read(wrapperPID, signals.TurnFailed); ok {
-		_ = signals.Consume(wrapperPID, signals.TurnFailed)
+	if e, decoded, ok := events.saw(provider.TurnFailed); ok {
 		if cfg.RetryOnAPIError {
 			hasSwap := false
 			mu.Lock()
 			if *swap == nil {
 				msg := "API error after retries"
-				if p, err := signals.DecodeTurnFailed(b); err == nil && p.Message != "" {
-					msg = p.Message
+				if decoded && e.Detail != "" {
+					msg = e.Detail
 				}
 				*swap = &pending{retryOnly: true, reason: msg}
 			}
@@ -765,21 +796,23 @@ func step(
 	// 3. Manual /switch request from the slash command. Once the local
 	//    slash command has run, there is no need to wait for another
 	//    model turn before swapping.
-	if b, ok, _ := signals.Read(wrapperPID, signals.SwitchRequested); ok {
-		_ = signals.Consume(wrapperPID, signals.SwitchRequested)
-		p, _ := signals.DecodeSwitchRequested(b)
+	if e, _, ok := events.saw(provider.SwitchRequested); ok {
+		// A payload that will not parse still switches, with no target
+		// and no replayed prompt — the zero event is what the old
+		// `p, _ := Decode...` produced, and the request itself is the
+		// user's, not the payload's.
 		hasSwap := false
 		mu.Lock()
 		if *swap == nil {
 			reason := "user requested via /switch"
-			if p.ResumeMessage != "" {
+			if e.ResumePrompt != "" {
 				reason = "prompt intercepted before threshold swap"
 			}
 			*swap = &pending{
 				trigger:        history.TriggerManual,
 				reason:         reason,
-				explicitTarget: p.Target,
-				resumeMessage:  p.ResumeMessage,
+				explicitTarget: e.Target,
+				resumeMessage:  e.ResumePrompt,
 				fromUsage:      snapshotActiveUsage(),
 			}
 		}
@@ -794,12 +827,13 @@ func step(
 	// 3b. Prompt submitted: the user is at the keyboard. Resets the idle
 	//     clock, and marks a turn in flight when the prompt actually
 	//     reached the model.
-	if b, ok, _ := signals.Read(wrapperPID, signals.PromptSubmitted); ok {
-		_ = signals.Consume(wrapperPID, signals.PromptSubmitted)
-		p, _ := signals.DecodePromptSubmitted(b)
+	if e, _, ok := events.saw(provider.PromptSubmitted); ok {
 		mu.Lock()
+		// Wall clock at consumption, not the payload's timestamp: this
+		// is "when cux last saw a human", and a clock skew on the
+		// producer must not make a session look idle.
 		act.lastAt = time.Now()
-		act.turnInFlight = p.StartsTurn
+		act.turnInFlight = e.Dispatched
 		mu.Unlock()
 		// Registry heartbeat. Before this, updatedAt only moved on a swap,
 		// so `cux sessions` reported "running" identically for a session
@@ -815,14 +849,10 @@ func step(
 	// (~150 ms) at turn-end, which is invisible against claude's own
 	// turn latency. If we deferred the refresh to a goroutine the
 	// threshold check would read stale data left from a prior Stop.
-	if b, ok, _ := signals.Read(wrapperPID, signals.Stopped); ok {
-		_ = signals.Consume(wrapperPID, signals.Stopped)
-		hadTurns.Store(true)
-		if p, err := signals.DecodeStopped(b); err == nil && p.SessionID != "" {
-			mu.Lock()
-			*sessionID = p.SessionID
-			mu.Unlock()
-		}
+	if _, _, ok := events.saw(provider.TurnCompleted); ok {
+		// hadTurns and the session id were recorded at the top of the
+		// tick — they are what this event taught the supervisor, and an
+		// earlier branch's early return must not cost them.
 		mu.Lock()
 		act.lastAt = time.Now()
 		act.turnInFlight = false
