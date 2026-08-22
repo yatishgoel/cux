@@ -25,7 +25,22 @@ const EnvBin = "CUX_CODEX_BIN"
 // is no shell wrapper doing this: macOS has no timeout(1), and bounding
 // a subprocess belongs with the code that starts it rather than with the
 // environment it happens to run in.
-const probeTimeout = 5 * time.Second
+//
+// A var, not a const, so a test measuring something OTHER than time can
+// take this out of its way. TestOutputIsBounded is about whether a
+// chatty child's output is capped, and against a 5s deadline it was also
+// measuring whether the machine was busy: it failed on main at 6.22s
+// during a full parallel suite run while passing in 1.09s isolated.
+//
+// #99 reduced that fixture from 5MB to 512KB and made the failure rarer
+// rather than impossible — the flood is 0.07s of work, so the delay was
+// never the data, it was scheduling. Shrinking the input could not fix a
+// test whose bound is wall-clock.
+//
+// Two other timing values in this package became vars for the same
+// reason under review, tornReadBackoff and usageTimeout. Nothing outside
+// this package's own tests writes it.
+var probeTimeout = 5 * time.Second
 
 // maxProbeOutput caps what a probe will read from a child.
 //

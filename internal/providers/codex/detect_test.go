@@ -213,9 +213,23 @@ func TestTheProbeHasItsOwnDeadline(t *testing.T) {
 // loaded machine the fixture itself tripped the deadline and the test
 // reported a good version as a failed probe. A bounding test that fails
 // when the machine is busy is a bounding test nobody trusts.
+//
+// Shrinking it was necessary and not sufficient: 512 KB is 0.07s of
+// work, so the delay was never the data volume, it was scheduling under
+// a parallel suite. The deadline itself had to leave the assertion, and
+// does — see the top of TestOutputIsBounded.
 const floodBytes = 8 * maxProbeOutput
 
 func TestOutputIsBounded(t *testing.T) {
+	// This test is about the CAP, not about the clock. Against the real
+	// 5s deadline it also measured how busy the machine was, and failed
+	// on main at 6.22s under a full parallel suite run while passing in
+	// 1.09s isolated. Raising the deadline removes the variable that has
+	// nothing to do with what is being asserted.
+	restore := probeTimeout
+	probeTimeout = time.Minute
+	t.Cleanup(func() { probeTimeout = restore })
+
 	flood := fmt.Sprintf(`head -c %d /dev/zero | tr '\0' 'x'`, floodBytes)
 
 	// 1. A version, then a flood behind a newline. This pins the
