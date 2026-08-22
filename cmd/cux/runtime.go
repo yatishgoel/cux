@@ -7,6 +7,7 @@ import (
 	"github.com/inulute/cux/internal/provider"
 	"github.com/inulute/cux/internal/providers/claude"
 	"github.com/inulute/cux/internal/ptyhost"
+	"github.com/inulute/cux/internal/switcher"
 	"github.com/inulute/cux/internal/wrapper"
 )
 
@@ -94,6 +95,23 @@ func eventsFor(pctx provider.Context) (wrapper.EventSource, error) {
 	return nil, fmt.Errorf("cux: no event source for provider %q", pctx.Provider)
 }
 
+// swapperFor picks the credential swapper for a provider.
+//
+// Fail-closed, and this is the one where a default arm writes to a
+// user's disk: Claude's mechanics against another provider's login would
+// overwrite credential surfaces that are not its own, and back up the
+// outgoing account through paths that do not describe it.
+func swapperFor(pctx provider.Context) (switcher.Swapper, error) {
+	if err := pctx.Valid(); err != nil {
+		return nil, err
+	}
+	switch pctx.Provider {
+	case provider.Claude:
+		return claude.NewSwapper(), nil
+	}
+	return nil, fmt.Errorf("cux: no credential swapper for provider %q", pctx.Provider)
+}
+
 // installProviderServices wires the process-wide provider services.
 //
 // One call, at the top of main, because it covers every entry point: a
@@ -113,6 +131,9 @@ func installProviderServices() {
 	}
 	if src, err := usageSourceFor(pctx); err == nil {
 		monitor.SetUsageSource(src)
+	}
+	if sw, err := swapperFor(pctx); err == nil {
+		switcher.SetSwapper(sw)
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 
 	"github.com/inulute/cux/internal/monitor"
 	"github.com/inulute/cux/internal/provider"
+	"github.com/inulute/cux/internal/store"
+	"github.com/inulute/cux/internal/switcher"
 )
 
 // SAFETY-001: a provider that is not Claude cannot launch Claude, even
@@ -170,4 +172,101 @@ func TestANonClaudeProviderGetsNoEventSource(t *testing.T) {
 	if es, err := eventsFor(pctx); err != nil || es == nil {
 		t.Fatalf("claude did not get an event source: %v", err)
 	}
+}
+
+// SAFETY-005: a non-Claude provider gets no credential swapper.
+//
+// This is the one where a default arm writes to a user's disk. Claude's
+// mechanics against another provider's login would overwrite credential
+// surfaces that are not its own and back up the outgoing account through
+// paths that do not describe it — and unlike a wrong verifier, which is
+// caught by evidence, a wrong write has already happened by the time
+// anything looks.
+func TestANonClaudeProviderGetsNoSwapper(t *testing.T) {
+	for _, id := range []provider.ID{provider.Codex, "gemini", "", "Claude"} {
+		sw, err := swapperFor(provider.Context{Provider: id})
+		if err == nil {
+			t.Errorf("provider %q obtained a credential swapper", id)
+		}
+		if sw != nil {
+			t.Errorf("provider %q was refused but still got a swapper", id)
+		}
+	}
+	pctx, err := provider.NewContext(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw, err := swapperFor(pctx); err != nil || sw == nil {
+		t.Fatalf("claude did not get a swapper: %v", err)
+	}
+}
+
+// Every provider service is installed together, or the ones that were
+// not refuse individually. A partial install is how a swap reaches the
+// credential surfaces with no verifier, or a poll reaches the network
+// with no source.
+//
+// The first version of this test asserted on SwitchTo's error against an
+// EMPTY store — which returns at the no-accounts check, before
+// installedSwapper is ever consulted. The assertion could not fire, so
+// deleting the SetSwapper line from installProviderServices left it
+// green while the inventory row cited it as the evidence. It seeds an
+// account now, so the flow actually reaches the seam.
+func TestInstallProviderServicesInstallsEverySeam(t *testing.T) {
+	prevUsage := usageInstalled()
+	monitor.SetUsageSource(nil)
+	switcher.SetSwapper(nil)
+	t.Cleanup(func() {
+		monitor.SetUsageSource(prevUsage)
+		installProviderServices()
+	})
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	// Two accounts, so SwitchTo resolves a target and reaches the
+	// swapper rather than failing at the empty-store check.
+	state := &store.State{
+		ActiveSlot: 1,
+		Sequence:   []int{1, 2},
+		Accounts: map[int]store.Account{
+			1: {Slot: 1, Email: "a@x.test"},
+			2: {Slot: 2, Email: "b@x.test"},
+		},
+	}
+	if err := state.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Before the install, the seam is what refuses — which is what makes
+	// the assertion after it meaningful.
+	_, err := switcher.SwitchTo("b@x.test")
+	if err == nil || !strings.Contains(err.Error(), "no credential swapper") {
+		t.Fatalf("with nothing installed, the refusal should come from the seam; got %v", err)
+	}
+
+	installProviderServices()
+
+	if err := monitor.RefreshActive("nobody@example.test"); err != nil &&
+		strings.Contains(err.Error(), "no usage source") {
+		t.Errorf("usage source not installed: %v", err)
+	}
+	// Now it gets far enough to fail on the missing credential backup,
+	// which is the next thing wrong with this fixture — not on the seam.
+	if _, err := switcher.SwitchTo("b@x.test"); err != nil &&
+		strings.Contains(err.Error(), "no credential swapper") {
+		t.Errorf("swapper not installed: %v", err)
+	}
+}
+
+// usageInstalled reports whether a usage source is currently installed,
+// so a test can put back what it found.
+func usageInstalled() monitor.UsageSource {
+	// monitor exposes no getter, and adding one to production code for a
+	// test would be the wrong trade. Reinstalling from the real dispatch
+	// in Cleanup is equivalent here, and this returns nil so the intent
+	// reads at the call site.
+	return nil
 }
