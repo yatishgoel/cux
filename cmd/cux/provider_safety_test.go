@@ -135,8 +135,16 @@ func TestANonClaudeProviderGetsNoUsageSource(t *testing.T) {
 // wrapper are all this binary. A refresh before it runs would find no
 // source and refuse, so the wiring is asserted rather than assumed.
 func TestInstallProviderServicesInstallsTheUsageSource(t *testing.T) {
-	monitor.SetUsageSource(provider.Claude, nil)
-	t.Cleanup(installProviderServices)
+	monitor.RemoveUsageSource(provider.Claude)
+	// Cleared, not reinstalled. Leaving the real source registered
+	// would make a later test in this package that reaches a refresh
+	// perform an outbound HTTPS call instead of refusing — the old
+	// cleanup was fail-closed and reinstalling would make it fail-open.
+	t.Cleanup(func() {
+		for _, id := range provider.All() {
+			monitor.RemoveUsageSource(id)
+		}
+	})
 
 	installProviderServices()
 
@@ -213,9 +221,14 @@ func TestANonClaudeProviderGetsNoSwapper(t *testing.T) {
 // green while the inventory row cited it as the evidence. It seeds an
 // account now, so the flow actually reaches the seam.
 func TestInstallProviderServicesInstallsEverySeam(t *testing.T) {
-	monitor.SetUsageSource(provider.Claude, nil)
+	monitor.RemoveUsageSource(provider.Claude)
 	switcher.SetSwapper(nil)
-	t.Cleanup(installProviderServices)
+	t.Cleanup(func() {
+		for _, id := range provider.All() {
+			monitor.RemoveUsageSource(id)
+		}
+		switcher.SetSwapper(nil)
+	})
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -265,9 +278,13 @@ func TestInstallProviderServicesInstallsEverySeam(t *testing.T) {
 // silently retargeted to it.
 func TestInstallRegistersOneSourcePerProvider(t *testing.T) {
 	for _, id := range provider.All() {
-		monitor.SetUsageSource(id, nil)
+		monitor.RemoveUsageSource(id)
 	}
-	t.Cleanup(installProviderServices)
+	t.Cleanup(func() {
+		for _, id := range provider.All() {
+			monitor.RemoveUsageSource(id)
+		}
+	})
 
 	installProviderServices()
 

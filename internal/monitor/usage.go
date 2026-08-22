@@ -3,6 +3,7 @@ package monitor
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 
 	"github.com/yatishgoel/cux/internal/provider"
@@ -91,18 +92,45 @@ var (
 	sources  = map[provider.ID]UsageSource{}
 )
 
-// SetUsageSource installs the source for one provider. A nil source
-// removes it, which is how a test puts back what it found.
+// SetUsageSource installs the source for one provider. Call at process
+// start, before anything refreshes.
 //
-// Call at process start, before anything refreshes.
+// A nil source removes the registration, and so does a source that is a
+// TYPED nil — `var s *codex.UsageSource; SetUsageSource(id, s)` stores a
+// non-nil interface holding a nil pointer, which passes a plain `s ==
+// nil` check and then panics on first use. Today's sources are empty
+// structs whose methods never touch the receiver, so the hazard is
+// latent; the first source carrying an HTTP client panics, inside the
+// detached RefreshAllCoalesced goroutine, which is unrecovered and takes
+// the process with it during a background refresh.
 func SetUsageSource(id provider.ID, s UsageSource) {
 	sourceMu.Lock()
 	defer sourceMu.Unlock()
-	if s == nil {
+	if isNil(s) {
 		delete(sources, id)
 		return
 	}
 	sources[id] = s
+}
+
+// RemoveUsageSource unregisters a provider's source, so "unregister" is
+// something a caller can say rather than something it spells with a nil.
+func RemoveUsageSource(id provider.ID) {
+	sourceMu.Lock()
+	defer sourceMu.Unlock()
+	delete(sources, id)
+}
+
+// isNil reports whether an interface is nil OR holds a nil pointer.
+func isNil(s UsageSource) bool {
+	if s == nil {
+		return true
+	}
+	switch v := reflect.ValueOf(s); v.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+		return v.IsNil()
+	}
+	return false
 }
 
 // InstalledUsageSource reports the source registered for a provider, so
