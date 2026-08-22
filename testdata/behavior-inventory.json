@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 264,
+    "INTENDED": 267,
     "UNRESOLVED": 6,
     "LEGACY-CONTRACT": 7
   },
@@ -2220,7 +2220,7 @@
       "id": "CODEXDETECT-001",
       "area": "providers/codex",
       "classification": "INTENDED",
-      "test": "internal/providers/codex.TestNotInstalledIsNotAnError",
+      "test": "internal/providers/codex.TestAnUnusableOverrideIsReportedNotIgnored",
       "source": "codex.Detect",
       "future_phase": 6
     },
@@ -2260,8 +2260,32 @@
       "id": "CODEXDETECT-006",
       "area": "providers/codex",
       "classification": "INTENDED",
-      "test": "internal/providers/codex.TestOutputIsBounded",
-      "source": "codex.Detect",
+      "test": "internal/providers/codex.TestLimitedWriterCapsWhatItKeeps",
+      "source": "codex.limitedWriter",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-007",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestChildOutputCannotRepaintTheTerminal",
+      "source": "codex.firstLine",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-008",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestAPrereleaseIsNotTakenForTheRelease",
+      "source": "codex.parseVersion",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXDETECT-009",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheProbeHasItsOwnDeadline",
+      "source": "codex.probeTimeout",
       "future_phase": 6
     },
     {

@@ -89,3 +89,39 @@ func TestAFileIsNotAHome(t *testing.T) {
 		t.Error("reported a regular file as the Codex home")
 	}
 }
+
+// A symlinked home is followed, and a relative one is returned as
+// given — which is why the path is only meaningful alongside exists.
+func TestSymlinkedAndRelativeHomes(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+
+	real := filepath.Join(root, "real-codex")
+	if err := os.MkdirAll(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	t.Setenv(EnvHome, link)
+	path, exists := Home()
+	if !exists {
+		t.Error("a symlink to a directory is a home")
+	}
+	if path != link {
+		t.Errorf("path = %q, want the path as configured %q", path, link)
+	}
+
+	// A symlink to nowhere is not a home.
+	dangling := filepath.Join(root, "dangling")
+	if err := os.Symlink(filepath.Join(root, "gone"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvHome, dangling)
+	if _, exists := Home(); exists {
+		t.Error("a dangling symlink reported as a home")
+	}
+}
