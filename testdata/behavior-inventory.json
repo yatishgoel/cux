@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 5,
   "counts": {
-    "INTENDED": 253,
+    "INTENDED": 258,
     "UNRESOLVED": 6,
     "LEGACY-CONTRACT": 7
   },
@@ -985,8 +985,8 @@
       "id": "SETUP-001",
       "area": "setup",
       "classification": "INTENDED",
-      "test": "cmd/cux.TestVerifiedSlashCommandsMatchInstalledOnes",
-      "source": "main.slashCommands",
+      "test": "internal/providers/claude.TestVerifiedSlashCommandsMatchInstalledOnes",
+      "source": "claude.slashCommands",
       "future_phase": 4,
       "resolved_in": 4
     },
@@ -994,8 +994,8 @@
       "id": "SETUP-002",
       "area": "setup",
       "classification": "INTENDED",
-      "test": "cmd/cux.TestSupportSlashCommandIsBothInstalledAndVerified",
-      "source": "main.setupSlashCommandPaths",
+      "test": "internal/providers/claude.TestSupportSlashCommandIsBothInstalledAndVerified",
+      "source": "claude.slashCommandPaths",
       "future_phase": 4,
       "resolved_in": 4
     },
@@ -1011,8 +1011,8 @@
       "id": "SETUP-004",
       "area": "setup",
       "classification": "INTENDED",
-      "test": "cmd/cux.TestSlashCommandsAreWellFormed",
-      "source": "main.slashCommands",
+      "test": "internal/providers/claude.TestSlashCommandsAreWellFormed",
+      "source": "claude.slashCommands",
       "future_phase": 4
     },
     {
@@ -2174,6 +2174,46 @@
       "classification": "INTENDED",
       "test": "internal/switcher.TestASwapperForAnotherProviderIsRefusedBeforeAnyWrite",
       "source": "switcher.switchToWith",
+      "future_phase": 5
+    },
+    {
+      "id": "INSTALL-001",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestAProviderWithNothingToInstallIsNotToldItsSetupIsIncomplete",
+      "source": "integrationFor",
+      "future_phase": 5
+    },
+    {
+      "id": "INSTALL-002",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestSetupPrintsTheIntegrationsReportVerbatim",
+      "source": "printLines",
+      "future_phase": 5
+    },
+    {
+      "id": "INSTALL-003",
+      "area": "providers/claude",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestClaudeReportsWhatItInstalled",
+      "source": "claude.Integration.Install",
+      "future_phase": 5
+    },
+    {
+      "id": "INSTALL-004",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestAnUnknownProviderHasNoIntegration",
+      "source": "integrationFor",
+      "future_phase": 5
+    },
+    {
+      "id": "AUDIT-001",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestNoProviderDispatchFallsBackToClaude",
+      "source": "docs/adr/phase5-orchestration-audit.md",
       "future_phase": 5
     },
     {
