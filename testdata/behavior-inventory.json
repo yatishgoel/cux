@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 380,
+    "INTENDED": 381,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3238,6 +3238,14 @@
       "classification": "INTENDED",
       "test": "internal/codexcapture.TestRefuseExistingDestinationSeesWhatStatWouldMiss",
       "source": "codexcapture.refuseExistingDestination",
+      "future_phase": 7
+    },
+    {
+      "id": "SAFETY-007",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestTheSuiteCannotReachTheRealCuxState",
+      "source": "cmd/cux.TestMain",
       "future_phase": 7
     }
   ]
