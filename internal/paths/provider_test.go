@@ -323,7 +323,19 @@ func TestAccountLocksAreDistinctPerProviderAndSlot(t *testing.T) {
 	}
 }
 
-// PROVIDERPATH-009: no production code takes a CLAUDE provider lock.
+// PROVIDERPATH-009: a lint-level backstop, and NOT the guard.
+//
+// The guard is providerlock.ErrClaudeUsesTheGlobalLock, which refuses a
+// Claude lock at the point of acquisition. This scan is a second, weaker
+// net that catches the obvious spelling early, with a clearer message
+// than a runtime error in one code path.
+//
+// It is weaker on purpose and the weakness is stated: a scan for literal
+// call sites is defeated by an aliased constant or by a loop over a
+// slice of providers. Both were tried against it and both walked past.
+// Anyone tempted to strengthen this instead of the refusal should read
+// paths/provider.go's note on unreachable guards first — the answer is
+// enforcement, not a better regex.
 //
 // Splitting a LIVE lock changes a path, and two cux versions taking
 // different lock files no longer exclude each other — an older build

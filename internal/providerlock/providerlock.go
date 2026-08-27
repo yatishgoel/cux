@@ -29,6 +29,7 @@
 package providerlock
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -36,6 +37,31 @@ import (
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
 )
+
+// ErrClaudeUsesTheGlobalLock refuses a Claude provider lock.
+//
+// Not a style rule — a correctness one, and enforced here rather than
+// asserted by a test that scans for call sites.
+//
+// Splitting a LIVE lock changes a path, and two cux versions taking
+// different lock files no longer exclude each other: an older build
+// keeps taking .lock while a newer one takes providers/claude/.lock,
+// and both write state.json believing they hold it. Claude has released
+// builds in the field, so its exclusion cannot move until a migration
+// keeps .lock as one of the locks taken. Codex has no legacy and no
+// released build knows its namespace exists, so it may take its own.
+//
+// The first version of this rule WAS a test that scanned production
+// code for the literal string "provider.Claude" beside a lock call. It
+// took about a minute to defeat — an aliased constant walks past it, and
+// so does a loop over a slice of providers. paths/provider.go already
+// says it: code that CLAIMS to be a guard and is not is worse than no
+// code, because the next person reads it and believes the case is
+// handled. So the guard is the refusal below, which cannot be aliased
+// around, and the test asserts the refusal.
+var ErrClaudeUsesTheGlobalLock = errors.New(
+	"providerlock: Claude uses cux's global lock; a provider lock for it would " +
+		"stop excluding older cux builds, which still take the global one")
 
 // Timeout is how long an acquisition waits before giving up.
 //
@@ -55,6 +81,9 @@ var Timeout = 10 * time.Second
 // user who clears ~/.cux between two cux invocations has not done
 // anything unusual.
 func Provider(id provider.ID) (*lockfile.Lock, error) {
+	if id == provider.Claude {
+		return nil, ErrClaudeUsesTheGlobalLock
+	}
 	path, err := paths.EnsureProviderLockParent(id)
 	if err != nil {
 		return nil, err
@@ -73,6 +102,9 @@ func Provider(id provider.ID) (*lockfile.Lock, error) {
 // mutual exclusion, wrong for anything reasoning about an account over
 // time; provider.AccountRef.Key exists for that.
 func Account(id provider.ID, slot int) (*lockfile.Lock, error) {
+	if id == provider.Claude {
+		return nil, ErrClaudeUsesTheGlobalLock
+	}
 	path, err := paths.EnsureProviderAccountLockParent(id, slot)
 	if err != nil {
 		return nil, err

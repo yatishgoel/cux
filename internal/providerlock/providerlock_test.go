@@ -1,8 +1,10 @@
 package providerlock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -100,38 +102,69 @@ func TestDifferentAccountSlotsDoNotBlockEachOther(t *testing.T) {
 	defer two.Unlock()
 }
 
-// A Claude lock is not a Codex lock. The whole reason for a lock per
-// provider is that monitor.refreshAll holds cux's global lock across an
-// HTTP fan-out; a second provider sharing it would make Claude swaps
-// time out.
-func TestAClaudeLockIsNotACodexLock(t *testing.T) {
+// Claude does not get a provider lock at all — it uses cux's global one.
+//
+// Enforced rather than scanned for. The first version of this rule was a
+// test that looked for the literal "provider.Claude" beside a lock call
+// in production code; an aliased constant defeats that, and so does a
+// loop over a slice of providers. Both were tried and both walked past
+// it, which is why the refusal lives in the code.
+func TestClaudeIsRefusedAProviderLock(t *testing.T) {
+	isolate(t)
+
+	if lk, err := Provider(provider.Claude); !errors.Is(err, ErrClaudeUsesTheGlobalLock) {
+		if lk != nil {
+			lk.Unlock()
+		}
+		t.Fatalf("err = %v, want ErrClaudeUsesTheGlobalLock", err)
+	}
+	if lk, err := Account(provider.Claude, 1); !errors.Is(err, ErrClaudeUsesTheGlobalLock) {
+		if lk != nil {
+			lk.Unlock()
+		}
+		t.Fatalf("account err = %v, want ErrClaudeUsesTheGlobalLock", err)
+	}
+
+	// Aliased and looped, the two shapes that defeated the scan.
+	alias := provider.Claude
+	if lk, err := Provider(alias); err == nil {
+		lk.Unlock()
+		t.Error("an aliased provider.Claude was given a lock")
+	}
+	for _, id := range []provider.ID{provider.Claude} {
+		if lk, err := Account(id, 1); err == nil {
+			lk.Unlock()
+			t.Error("provider.Claude reached through a loop was given a lock")
+		}
+	}
+
+	// And nothing was created for it — a refusal after creating the tree
+	// has already leaked the namespace.
+	root, err := paths.ProviderRoot(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("a refused Claude lock still created %s (stat err = %v)", root, err)
+	}
+}
+
+// Codex is unaffected by that refusal.
+func TestCodexStillGetsItsOwnLocks(t *testing.T) {
 	isolate(t)
 	shortTimeout(t, 150*time.Millisecond)
 
-	claude, err := Provider(provider.Claude)
+	p, err := Provider(provider.Codex)
 	if err != nil {
-		t.Fatalf("claude: %v", err)
+		t.Fatalf("codex provider lock: %v", err)
 	}
-	defer claude.Unlock()
+	defer p.Unlock()
 
-	codex, err := Provider(provider.Codex)
+	a, err := Account(provider.Codex, 1)
 	if err != nil {
-		t.Fatalf("codex blocked on claude's provider lock: %v", err)
+		t.Fatalf("codex account lock blocked on the provider lock: %v", err)
 	}
-	defer codex.Unlock()
-
-	// And the same slot number under two providers is two locks.
-	ca, err := Account(provider.Claude, 1)
-	if err != nil {
-		t.Fatalf("claude slot 1: %v", err)
-	}
-	defer ca.Unlock()
-
-	xa, err := Account(provider.Codex, 1)
-	if err != nil {
-		t.Fatalf("codex slot 1 blocked on claude slot 1: %v", err)
-	}
-	defer xa.Unlock()
+	defer a.Unlock()
 }
 
 // The provider lock and the global cux lock are different files, so a
@@ -214,8 +247,11 @@ func TestReleasingALockLetsTheNextAcquirerIn(t *testing.T) {
 // The directories cux creates hold copied credential material. They are
 // not the place to be the exception to the tree's 0700.
 func TestCreatedDirectoriesAreNotWorldReadable(t *testing.T) {
-	if os.Getenv("GOOS") == "windows" {
-		t.Skip("POSIX modes")
+	// runtime.GOOS, not os.Getenv("GOOS"): GOOS is a build constant and
+	// is never in the environment, so the env form skips nowhere and
+	// reads as a platform guard that is not one.
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes; on Windows the ACL inherited from the parent applies")
 	}
 	isolate(t)
 
