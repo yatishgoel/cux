@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 6,
   "counts": {
-    "INTENDED": 338,
+    "INTENDED": 344,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -2902,6 +2902,54 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestTheActiveClaudeAccountIsMarked",
       "source": "status.Account.Active",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-001",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersExitsZeroWhenAProviderIsAbsent",
+      "source": "cmd/cux.runProviders",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-002",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersDoesNotSuggestTheRefreshThatJustRan",
+      "source": "cmd/cux.providerStatusWithUsage",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-003",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersNeverPrintsRuntimeControlWithoutItsReason",
+      "source": "cmd/cux.printProviders",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-004",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersJSONRendersEnumsAsWords",
+      "source": "cmd/cux.viewOf",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-005",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersRefusesAnUnknownFlag",
+      "source": "cmd/cux.parseProvidersArgs",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-006",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersOutputCarriesNoCredentialMaterial",
+      "source": "cmd/cux.runProviders",
       "future_phase": 6
     }
   ]
