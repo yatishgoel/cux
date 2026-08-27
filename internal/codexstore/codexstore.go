@@ -46,6 +46,7 @@ import (
 	"github.com/yatishgoel/cux/internal/atomicfile"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/providerlock"
 )
 
 // storeVersion is the on-disk format. A reader that meets a version it
@@ -270,6 +271,36 @@ func (s *Store) FindByRef(ref provider.AccountRef) (Slot, bool) {
 	return Slot{}, false
 }
 
+// conflicting returns a slot that would end up sharing a refresh
+// lifecycle with the candidate, ignoring one slot number.
+//
+// Stricter than key equality, and it has to be. AccountRef.Key includes
+// the workspace, so account X with workspace W and account X with NO
+// workspace produce different keys — and a record with an empty
+// workspace is exactly what a malformed or hand-edited capture of the
+// same login looks like. Keying alone therefore lets one account into
+// two slots, which is the two-refresh-owners catastrophe.
+//
+// What is legitimately two accounts: the same chatgpt_user_id in two
+// DIFFERENT non-empty workspaces. Phase 0 established that one stored
+// login carries exactly one workspace and switching requires re-login,
+// so those are two separate logins with two separate refresh tokens.
+//
+// So the rule is: same account id conflicts, UNLESS both workspaces are
+// present and differ.
+func (s *Store) conflicting(cand Slot, ignoreSlot int) (Slot, bool) {
+	for _, sl := range s.Slots {
+		if sl.Slot == ignoreSlot || sl.AccountID != cand.AccountID {
+			continue
+		}
+		if sl.WorkspaceID != "" && cand.WorkspaceID != "" && sl.WorkspaceID != cand.WorkspaceID {
+			continue // two workspaces, two logins, two refresh tokens
+		}
+		return sl, true
+	}
+	return Slot{}, false
+}
+
 // FindByAlias returns the slot with an alias.
 func (s *Store) FindByAlias(alias string) (Slot, bool) {
 	if alias == "" {
@@ -313,21 +344,44 @@ func (s *Store) Add(sl Slot) error {
 	if _, err := s.Get(sl.Slot); err == nil {
 		return fmt.Errorf("%w: slot %d", ErrSlotExists, sl.Slot)
 	}
-	if existing, ok := s.FindByRef(sl.Ref()); ok {
+	if existing, ok := s.conflicting(sl, 0); ok {
 		return fmt.Errorf("%w: it is slot %d", ErrAccountAlreadyManaged, existing.Slot)
 	}
-	if sl.Alias != "" {
-		if existing, ok := s.FindByAlias(sl.Alias); ok {
-			return fmt.Errorf("codexstore: alias %q is already slot %d", sl.Alias, existing.Slot)
-		}
+	if err := s.checkAlias(sl, 0); err != nil {
+		return err
 	}
 	s.Slots = append(s.Slots, sl)
 	return nil
 }
 
+func (s *Store) checkAlias(sl Slot, ignoreSlot int) error {
+	if sl.Alias == "" {
+		return nil
+	}
+	for _, existing := range s.Slots {
+		if existing.Slot != ignoreSlot && existing.Alias == sl.Alias {
+			return fmt.Errorf("codexstore: alias %q is already slot %d", sl.Alias, existing.Slot)
+		}
+	}
+	return nil
+}
+
 // Replace updates an existing slot in place.
+//
+// Runs the SAME duplicate check Add does, ignoring the slot being
+// replaced. The first version did not, and that was a hole straight to
+// the catastrophe this store exists to prevent: rewriting slot 2 to
+// carry slot 1's identity produced two slots holding one Codex account —
+// two copies of one rotating, single-use refresh token — with Add's
+// guard never consulted. Verified before the fix; a test pins it now.
 func (s *Store) Replace(sl Slot) error {
 	if err := sl.Validate(); err != nil {
+		return err
+	}
+	if existing, ok := s.conflicting(sl, sl.Slot); ok {
+		return fmt.Errorf("%w: it is slot %d", ErrAccountAlreadyManaged, existing.Slot)
+	}
+	if err := s.checkAlias(sl, sl.Slot); err != nil {
 		return err
 	}
 	for i := range s.Slots {
@@ -381,4 +435,38 @@ func storePath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(root, storeFileName), nil
+}
+
+// Mutate runs a change under the Codex provider lock.
+//
+// Load-mutate-Save is read-modify-write, and without exclusion two cux
+// processes adding accounts concurrently both read the same store, both
+// append, and the second Save silently discards the first's slot —
+// leaving a managed home on disk that no record points at, which
+// nothing will ever clean up. The slot number allocator makes it worse:
+// both would pick the same next slot.
+//
+// The lock is taken here rather than left to callers, because "the
+// caller must lock" is a rule that holds until somebody writes the
+// second caller.
+//
+// The provider lock, not an account lock: this rewrites the whole
+// document, so it is not one account's business.
+func Mutate(change func(*Store) error) error {
+	lk, err := providerlock.Provider(provider.Codex)
+	if err != nil {
+		return err
+	}
+	defer lk.Unlock()
+
+	// Loaded INSIDE the lock. Loading outside and mutating inside is the
+	// same lost update with extra steps.
+	s, err := Load()
+	if err != nil {
+		return err
+	}
+	if err := change(s); err != nil {
+		return err
+	}
+	return s.Save()
 }

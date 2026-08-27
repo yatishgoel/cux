@@ -478,3 +478,161 @@ func TestLookupIsByKeyNotByEmail(t *testing.T) {
 		t.Error("the slot's own ref did not match itself")
 	}
 }
+
+// Replace ran no duplicate check, which was a hole straight to the
+// catastrophe the store exists to prevent: rewriting slot 2 to carry
+// slot 1's identity produced two slots holding one Codex account — two
+// copies of one rotating, single-use refresh token — with Add's guard
+// never consulted.
+func TestReplaceCannotCreateASecondOwnerOfOneAccount(t *testing.T) {
+	isolate(t)
+	s, _ := Load()
+	if err := s.Add(aSlot(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Add(aSlot(2)); err != nil {
+		t.Fatal(err)
+	}
+
+	one, _ := s.Get(1)
+	two, _ := s.Get(2)
+	two.AccountID = one.AccountID
+	two.WorkspaceID = one.WorkspaceID
+	two.Email = one.Email
+
+	if err := s.Replace(two); !errors.Is(err, ErrAccountAlreadyManaged) {
+		t.Fatalf("Replace = %v, want ErrAccountAlreadyManaged", err)
+	}
+
+	// And replacing a slot with itself is still allowed — the check must
+	// ignore the slot being replaced, or no slot could ever be updated.
+	updated, _ := s.Get(1)
+	updated.Alias = "renamed"
+	if err := s.Replace(updated); err != nil {
+		t.Errorf("replacing a slot with itself was refused: %v", err)
+	}
+}
+
+// AccountRef.Key includes the workspace, so account X with a workspace
+// and account X with NONE key differently — and a record with an empty
+// workspace is exactly what a malformed capture of the same login looks
+// like. Keying alone let one account into two slots.
+func TestOneAccountCannotSlipInByOmittingItsWorkspace(t *testing.T) {
+	isolate(t)
+	s, _ := Load()
+
+	withWorkspace := aSlot(1)
+	if err := s.Add(withWorkspace); err != nil {
+		t.Fatal(err)
+	}
+
+	// The premise: these two DO key differently, so key equality alone
+	// would not have caught it.
+	bare := aSlot(2)
+	bare.AccountID = withWorkspace.AccountID
+	bare.Email = withWorkspace.Email
+	bare.WorkspaceID = ""
+	ka, _ := withWorkspace.Ref().Key()
+	kb, _ := bare.Ref().Key()
+	if ka == kb {
+		t.Fatal("the two records key identically, so this test no longer covers the gap it was written for")
+	}
+
+	if err := s.Add(bare); !errors.Is(err, ErrAccountAlreadyManaged) {
+		t.Fatalf("Add = %v, want ErrAccountAlreadyManaged", err)
+	}
+}
+
+// The same user in two DIFFERENT workspaces is two logins with two
+// refresh tokens, and must stay allowed — the guard above must not
+// forbid it.
+func TestOneUserInTwoWorkspacesIsStillTwoSlots(t *testing.T) {
+	isolate(t)
+	s, _ := Load()
+
+	first := aSlot(1)
+	if err := s.Add(first); err != nil {
+		t.Fatal(err)
+	}
+	second := aSlot(2)
+	second.AccountID = first.AccountID
+	second.Email = first.Email
+	second.WorkspaceID = "ws-elsewhere"
+	if err := s.Add(second); err != nil {
+		t.Fatalf("the same user in another workspace was refused: %v", err)
+	}
+	if len(s.Slots) != 2 {
+		t.Fatalf("got %d slots, want 2", len(s.Slots))
+	}
+}
+
+// Load-mutate-Save is read-modify-write. Without exclusion, two cux
+// processes adding accounts both read the same store, both append, and
+// the second Save discards the first's slot — leaving a managed home on
+// disk that no record points at.
+func TestConcurrentMutationsDoNotLoseSlots(t *testing.T) {
+	isolate(t)
+
+	const n = 8
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			errs <- Mutate(func(s *Store) error {
+				sl := aSlot(s.NextSlot())
+				sl.AccountID = fmt.Sprintf("user-%d", i)
+				sl.Email = fmt.Sprintf("p%d@example.test", i)
+				sl.Home = fmt.Sprintf("%02d-p%d", i+1, i)
+				return s.Add(sl)
+			})
+		}(i)
+	}
+	for i := 0; i < n; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent mutation %d: %v", i, err)
+		}
+	}
+
+	final, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(final.Slots) != n {
+		t.Fatalf("got %d slots after %d concurrent adds; updates were lost", len(final.Slots), n)
+	}
+	seen := map[int]bool{}
+	for _, sl := range final.Slots {
+		if seen[sl.Slot] {
+			t.Errorf("slot number %d was allocated twice", sl.Slot)
+		}
+		seen[sl.Slot] = true
+	}
+}
+
+// A change that fails leaves the store as it was.
+func TestAFailedMutationWritesNothing(t *testing.T) {
+	isolate(t)
+
+	if err := Mutate(func(s *Store) error { return s.Add(aSlot(1)) }); err != nil {
+		t.Fatal(err)
+	}
+	want, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	boom := errors.New("the change refused")
+	if err := Mutate(func(s *Store) error {
+		_ = s.Add(aSlot(2))
+		return boom
+	}); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the change's own error", err)
+	}
+
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Slots) != len(want.Slots) {
+		t.Errorf("a failed mutation wrote %d slots, want the original %d", len(got.Slots), len(want.Slots))
+	}
+}

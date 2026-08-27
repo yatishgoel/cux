@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 365,
+    "INTENDED": 366,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3118,6 +3118,14 @@
       "classification": "INTENDED",
       "test": "internal/codexstore.TestSlotNumberingIsCodexsOwn",
       "source": "codexstore.Store.NextSlot",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-008",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestConcurrentMutationsDoNotLoseSlots",
+      "source": "codexstore.Mutate",
       "future_phase": 7
     }
   ]
