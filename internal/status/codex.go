@@ -31,6 +31,19 @@ var probeCapabilities = []string{
 
 // CodexReporter describes the Codex installation on this machine.
 type CodexReporter struct {
+	// detect and probe are the two subprocess calls this reporter makes.
+	//
+	// Seams, so a test of the MAPPING does not have to spawn processes
+	// to get one. That was not a style preference: the mapping test
+	// spawned two children and raced codex.probeTimeout, failing at 8.45s
+	// against a 5s cap under a full parallel suite (#110). A test whose
+	// subject is "does removed+enabled map to Unsupported" should not be
+	// able to fail because the machine was busy.
+	//
+	// Nil means the real ones. Nothing outside this package sets them.
+	detect func(context.Context) codex.Installation
+	probe  func(context.Context, []string) (map[string]provider.Support, error)
+
 	// PollUsage asks Codex's usage endpoint for a live reading.
 	//
 	// Off by default, and the default is the point. Every other field in
@@ -71,7 +84,7 @@ func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
 		ControlNote:    "cux can read this installation and cannot drive it; launching, swapping and resuming Codex are not implemented",
 	}
 
-	install := codex.Detect(ctx)
+	install := r.detector()(ctx)
 	switch {
 	case install.Found:
 		out.Installed = Present
@@ -133,7 +146,7 @@ func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
 	}
 
 	if out.Installed == Present {
-		caps, err := codex.Capabilities(ctx, probeCapabilities)
+		caps, err := r.prober()(ctx, probeCapabilities)
 		out.Capabilities = caps
 		if err != nil {
 			out.Diagnostics = append(out.Diagnostics,
@@ -150,4 +163,24 @@ func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
 	}
 
 	return out
+}
+
+// detector and prober resolve the seams, defaulting to the real calls.
+//
+// Methods rather than fields set in a constructor, so a zero-value
+// CodexReporter — which is what NewCodexReporter returns — still does
+// the real thing. A seam that has to be wired to work is one somebody
+// forgets to wire.
+func (r *CodexReporter) detector() func(context.Context) codex.Installation {
+	if r.detect != nil {
+		return r.detect
+	}
+	return codex.Detect
+}
+
+func (r *CodexReporter) prober() func(context.Context, []string) (map[string]provider.Support, error) {
+	if r.probe != nil {
+		return r.probe
+	}
+	return codex.Capabilities
 }

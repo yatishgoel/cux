@@ -34,6 +34,25 @@ import (
 // endpoint overridable, exactly as Claude's is. Nothing here has ever
 // been called against production: every test runs against httptest.
 //
+// # The shape, now measured rather than assumed
+//
+// Phase 0 recorded this response from source reading and #91 built to
+// it. A live 200 against 0.146.0 shows three of the four field names
+// were wrong, which is exactly why the endpoint was made overridable
+// and never called until a person asked for it:
+//
+//	recorded                     actual
+//	rate_limits / rateLimits     rate_limit          (singular)
+//	primary / secondary          primary_window / secondary_window
+//	windowDurationMins etc.      limit_window_seconds (SECONDS)
+//	resetsAt / resets_at         reset_at
+//
+// used_percent was right. Every recorded spelling is still accepted —
+// they cost nothing and a different build may use them — but the live
+// ones are what the parser is now built around, and
+// testdata/codex-usage-0.146.0.json is a real captured response with
+// its identity fields scrubbed.
+//
 // # Windows are positional, and their names are not durations
 //
 // Codex reports `primary` and `secondary`. Phase 0 is explicit that the
@@ -319,7 +338,7 @@ func parseUsage(body []byte) ([]provider.UsageWindow, error) {
 	// thing for an API to send, and the wire shape here is explicitly a
 	// hypothesis.
 	windows := windowsIn(root)
-	for _, key := range []string{"rate_limits", "rateLimits"} {
+	for _, key := range []string{"rate_limit", "rate_limits", "rateLimits"} {
 		raw, ok := root[key]
 		if !ok {
 			continue
@@ -364,10 +383,22 @@ func windowsIn(scope map[string]json.RawMessage) []provider.UsageWindow {
 // position — but a stable one keeps rendering and cache comparison from
 // flapping between polls.
 func windowNames(scope map[string]json.RawMessage) []string {
-	known := []string{"primary", "secondary"}
+	// The names the live API uses come first. 0.146.0 sends
+	// primary_window / secondary_window inside a rate_limit object; the
+	// bare primary / secondary spellings are kept because Phase 0
+	// recorded them and an older or newer build may yet use them.
+	known := []string{"primary_window", "secondary_window", "primary", "secondary"}
+	isKnown := func(n string) bool {
+		for _, k := range known {
+			if n == k {
+				return true
+			}
+		}
+		return false
+	}
 	var rest []string
 	for name := range scope {
-		if name == "primary" || name == "secondary" {
+		if isKnown(name) {
 			continue
 		}
 		rest = append(rest, name)
@@ -414,11 +445,21 @@ func windowFrom(name string, fields map[string]any) (provider.UsageWindow, bool)
 		Role:        provider.WindowIgnored,
 		Utilization: used,
 	}
-	if mins, ok := pickFloat(fields, "windowDurationMins", "window_duration_mins", "window_minutes"); ok &&
-		usable(mins) && mins > 0 && mins < maxWindowMinutes {
-		w.Duration = time.Duration(mins * float64(time.Minute))
+	// Duration arrives in two units, and getting that wrong is not a
+	// rounding error — it is a 5-hour window labelled "5000h". The live
+	// 0.146.0 field is limit_window_seconds (18000 for the five-hour
+	// window); the minute-named fields are what Phase 0 recorded.
+	switch secs, ok := pickFloat(fields, "limit_window_seconds", "window_seconds"); {
+	case ok && usable(secs) && secs > 0 && secs < maxWindowMinutes*60:
+		w.Duration = time.Duration(secs * float64(time.Second))
+	default:
+		if mins, ok := pickFloat(fields, "windowDurationMins", "window_duration_mins", "window_minutes"); ok &&
+			usable(mins) && mins > 0 && mins < maxWindowMinutes {
+			w.Duration = time.Duration(mins * float64(time.Minute))
+		}
 	}
-	if secs, ok := pickFloat(fields, "resetsAt", "resets_at"); ok &&
+	// reset_at is the live spelling; resets_at/resetsAt are Phase 0's.
+	if secs, ok := pickFloat(fields, "reset_at", "resetsAt", "resets_at"); ok &&
 		usable(secs) && secs > 0 && secs < maxResetsAtSeconds {
 		t := time.Unix(int64(secs), 0).UTC()
 		w.ResetsAt = &t

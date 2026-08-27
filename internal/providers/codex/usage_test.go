@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -908,5 +909,155 @@ func TestLabelsRoundRatherThanTruncate(t *testing.T) {
 				t.Errorf("%v minutes labelled %q, want %q", mins, got.Windows[0].Label, want)
 			}
 		})
+	}
+}
+
+// The real thing. testdata/codex-usage-0.146.0.json is a captured 200
+// from the live endpoint with its identity fields scrubbed.
+//
+// It exists because #91 built to a recorded shape that turned out wrong
+// in three of four field names — the parser found nothing in a response
+// that plainly had two windows in it. A fixture taken from the wire is
+// the only thing that would have caught that, and is the only thing
+// that will catch the next drift.
+func TestTheLiveResponseShapeIsParsed(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "codex-usage-0.146.0.json"))
+	if err != nil {
+		t.Fatalf("reading the captured response: %v", err)
+	}
+	validHome(t)
+	usageServer(t, respond(http.StatusOK, string(b)))
+
+	got, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if err != nil {
+		t.Fatalf("polling: %v", err)
+	}
+	if len(got.Windows) != 2 {
+		ids := make([]string, 0, len(got.Windows))
+		for _, w := range got.Windows {
+			ids = append(ids, w.ID)
+		}
+		t.Fatalf("parsed %d windows %v from a real response, want 2", len(got.Windows), ids)
+	}
+
+	first, second := got.Windows[0], got.Windows[1]
+	if first.ID != "primary_window" || second.ID != "secondary_window" {
+		t.Errorf("ids = %q, %q; want the wire names", first.ID, second.ID)
+	}
+	// Non-zero on purpose in the fixture: a defaulted zero is the failure
+	// mode this whole file guards against, and it is indistinguishable
+	// from a real zero unless the fixture has real numbers.
+	if first.Utilization != 37 {
+		t.Errorf("primary utilization = %v, want 37", first.Utilization)
+	}
+	if second.Utilization != 4 {
+		t.Errorf("secondary utilization = %v, want 4", second.Utilization)
+	}
+	// 18000s and 604800s, in SECONDS. Reading them as minutes would make
+	// a five-hour window 5000 hours long.
+	if first.Duration != 5*time.Hour {
+		t.Errorf("primary duration = %v, want 5h", first.Duration)
+	}
+	if second.Duration != 7*24*time.Hour {
+		t.Errorf("secondary duration = %v, want 7d", second.Duration)
+	}
+	if first.Label != "5h" || second.Label != "7d" {
+		t.Errorf("labels = %q, %q; want 5h and 7d", first.Label, second.Label)
+	}
+	if first.ResetsAt == nil || second.ResetsAt == nil {
+		t.Error("reset_at was not read")
+	}
+	for _, w := range got.Windows {
+		if w.Role != provider.WindowIgnored {
+			t.Errorf("window %q has role %v; Codex decides nothing this phase", w.ID, w.Role)
+		}
+	}
+}
+
+// The siblings in a real response are not windows and must not become
+// them: credits carries a balance, spend_control a flag.
+func TestTheLiveResponseSiblingsAreNotMistakenForWindows(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "codex-usage-0.146.0.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validHome(t)
+	usageServer(t, respond(http.StatusOK, string(b)))
+
+	got, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if err != nil {
+		t.Fatalf("polling: %v", err)
+	}
+	for _, w := range got.Windows {
+		switch w.ID {
+		case "credits", "spend_control", "rate_limit_reset_credits", "rate_limit":
+			t.Errorf("%q was reported as a usage window", w.ID)
+		}
+	}
+}
+
+// Seconds and minutes both appear in the wild, and confusing them is not
+// a rounding error — it is a five-hour window rendered as 5000 hours.
+func TestWindowDurationUnitsAreNotConfused(t *testing.T) {
+	cases := map[string]struct {
+		body string
+		want time.Duration
+	}{
+		"limit_window_seconds": {`{"rate_limit":{"primary_window":{"used_percent":1,"limit_window_seconds":18000}}}`, 5 * time.Hour},
+		"window_duration_mins": {`{"primary":{"used_percent":1,"window_duration_mins":300}}`, 5 * time.Hour},
+		"window_minutes":       {`{"primary":{"used_percent":1,"window_minutes":300}}`, 5 * time.Hour},
+		"windowDurationMins":   {`{"primary":{"usedPercent":1,"windowDurationMins":300}}`, 5 * time.Hour},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			validHome(t)
+			usageServer(t, respond(http.StatusOK, c.body))
+
+			got, err := NewUsageSource().Poll(provider.UsageRequest{})
+			if err != nil {
+				t.Fatalf("polling: %v", err)
+			}
+			if len(got.Windows) != 1 {
+				t.Fatalf("parsed %d windows, want 1", len(got.Windows))
+			}
+			if got.Windows[0].Duration != c.want {
+				t.Errorf("duration = %v, want %v", got.Windows[0].Duration, c.want)
+			}
+		})
+	}
+}
+
+// The known window names lead, whatever they sort as.
+//
+// The parser finds any object sibling carrying a utilisation, so the
+// known list changes ORDER rather than discovery — which means a test
+// using only primary/secondary cannot tell whether the list is honoured
+// at all, since those already sort first. A sibling that sorts BEFORE
+// them is what makes the ordering observable, and order is a stated
+// behaviour: two polls of an unchanged account should render the same.
+func TestKnownWindowNamesLeadRegardlessOfSortOrder(t *testing.T) {
+	validHome(t)
+	usageServer(t, respond(http.StatusOK, `{"rate_limit":{
+	  "aaa_window":       {"used_percent": 1, "limit_window_seconds": 60},
+	  "secondary_window": {"used_percent": 2, "limit_window_seconds": 604800},
+	  "primary_window":   {"used_percent": 3, "limit_window_seconds": 18000}
+	}}`))
+
+	got, err := NewUsageSource().Poll(provider.UsageRequest{})
+	if err != nil {
+		t.Fatalf("polling: %v", err)
+	}
+	ids := make([]string, 0, len(got.Windows))
+	for _, w := range got.Windows {
+		ids = append(ids, w.ID)
+	}
+	want := []string{"primary_window", "secondary_window", "aaa_window"}
+	if len(ids) != len(want) {
+		t.Fatalf("got %v, want %v", ids, want)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("order = %v, want the known names first then the rest: %v", ids, want)
+		}
 	}
 }
