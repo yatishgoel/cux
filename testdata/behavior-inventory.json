@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 358,
+    "INTENDED": 365,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3062,6 +3062,62 @@
       "classification": "INTENDED",
       "test": "internal/providerlock.TestTakingALockCreatesTheAccountsDirectoryToo",
       "source": "paths.EnsureProviderRoot",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-001",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestNoCredentialMaterialCanBeStored",
+      "source": "codexstore.Slot",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-002",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestCustodyIsFourFactsNotOne",
+      "source": "codexstore.Custody",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-003",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestTheSameAccountCannotBeManagedTwice",
+      "source": "codexstore.Store.Add",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-004",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestAHomeThatEscapesTheManagedRootIsRefused",
+      "source": "codexstore.Slot.HomePath",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-005",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestLookupIsByKeyNotByEmail",
+      "source": "codexstore.Store.FindByRef",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-006",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestAnUnknownStoreVersionIsRefused",
+      "source": "codexstore.Store.Save",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-007",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestSlotNumberingIsCodexsOwn",
+      "source": "codexstore.Store.NextSlot",
       "future_phase": 7
     }
   ]
