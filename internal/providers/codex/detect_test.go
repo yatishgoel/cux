@@ -515,6 +515,12 @@ func TestTheProbeReaderIsCapped(t *testing.T) {
 // run returns the captured stdout, so the wiring is directly
 // observable — which is what makes this the right level to assert it.
 func TestTheCapIsWiredToTheChildsPipes(t *testing.T) {
+	// The clock is not what this measures. Under a full parallel suite
+	// it raced the 5s probeTimeout and failed; in isolation it passes.
+	restore := probeTimeout
+	probeTimeout = time.Minute
+	t.Cleanup(func() { probeTimeout = restore })
+
 	path := fakeCodex(t, fmt.Sprintf(`head -c %d /dev/zero | tr '\0' 'x'`, floodBytes))
 
 	out, err := run(context.Background(), path, "--version")
@@ -532,6 +538,10 @@ func TestTheCapIsWiredToTheChildsPipes(t *testing.T) {
 
 // The same for stderr, which is read into the error message.
 func TestTheCapIsWiredToStderrToo(t *testing.T) {
+	restore := probeTimeout
+	probeTimeout = time.Minute
+	t.Cleanup(func() { probeTimeout = restore })
+
 	path := fakeCodex(t, fmt.Sprintf(`head -c %d /dev/zero | tr '\0' 'x' >&2; exit 1`, floodBytes))
 
 	_, err := run(context.Background(), path, "--version")

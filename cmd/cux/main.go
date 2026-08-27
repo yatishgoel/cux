@@ -77,6 +77,7 @@ var knownSubcommands = map[string]bool{
 	"rm":              true,
 	"status":          true,
 	"sessions":        true,
+	"providers":       true,
 	"attach":          true,
 	"support":         true,
 	"switch":          true,
@@ -134,6 +135,8 @@ func main() {
 		os.Exit(cmdAttach(rest))
 	case "sessions":
 		cmdSessions(rest)
+	case "providers":
+		cmdProviders(rest)
 	case "support":
 		cmdSupport(rest)
 	case "switch":
@@ -2170,6 +2173,8 @@ USAGE
   cux status [--no-refresh]               show live login + cux state (--no-refresh
                                           uses the cached usage without fetching)
   cux sessions                            list running cux sessions (heartbeat registry)
+  cux providers [--json] [--refresh]      read-only view of every provider cux knows
+                                          about (--refresh fetches live usage first)
   cux attach [pid]                        mirror a running cux session into this
                                           terminal (needs attach enabled; Ctrl+\ detaches)
   cux support                             show support URL

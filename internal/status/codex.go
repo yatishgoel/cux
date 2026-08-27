@@ -30,10 +30,27 @@ var probeCapabilities = []string{
 }
 
 // CodexReporter describes the Codex installation on this machine.
-type CodexReporter struct{}
+type CodexReporter struct {
+	// PollUsage asks Codex's usage endpoint for a live reading.
+	//
+	// Off by default, and the default is the point. Every other field in
+	// a Codex report comes from reading files and running one bounded
+	// local probe; this one crosses the network carrying a bearer token.
+	// A diagnostic that silently does that is surprising, so the caller
+	// has to ask — see cux providers --refresh.
+	//
+	// Still read-only: the poll is a GET, a 401 is reported rather than
+	// refreshed, and nothing about it writes to the Codex home.
+	PollUsage bool
+}
 
 // NewCodexReporter returns the Codex reporter.
+//
+// Usage polling is off. NewCodexReporterWithUsage turns it on.
 func NewCodexReporter() *CodexReporter { return &CodexReporter{} }
+
+// NewCodexReporterWithUsage returns a reporter that will also poll.
+func NewCodexReporterWithUsage() *CodexReporter { return &CodexReporter{PollUsage: true} }
 
 // Report answers what cux knows about Codex, without touching it.
 //
@@ -86,7 +103,26 @@ func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
 	switch {
 	case err == nil:
 		out.Login = Present
-		out.Accounts = []Account{{Ref: login.Account}}
+		account := Account{Ref: login.Account}
+		if r.PollUsage {
+			// Asked for, never assumed. The reading is attributed to the
+			// account it was polled for, and a failure is a diagnostic
+			// on this provider rather than an empty usage field that
+			// reads as "nothing to report".
+			snap, perr := codex.NewUsageSource().Poll(provider.UsageRequest{Account: login.Account})
+			switch {
+			case perr != nil:
+				out.Diagnostics = append(out.Diagnostics,
+					Diagnostic{Summary: "usage poll: " + perr.Error()})
+			default:
+				account.Usage = &Usage{
+					Windows:     snap.Windows,
+					PolledAt:    snap.PolledAt,
+					AuthExpired: snap.TokenExpired,
+				}
+			}
+		}
+		out.Accounts = []Account{account}
 	case errors.Is(err, codex.ErrNoCodexHome), errors.Is(err, codex.ErrNotLoggedIn):
 		out.Login = Absent
 	default:

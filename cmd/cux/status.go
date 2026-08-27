@@ -21,9 +21,12 @@ import (
 // So Claude reaches the snapshot as DATA, assembled by the one package
 // allowed to know both sides.
 //
-// Internal in Phase 6. No command calls this yet, deliberately: #92 is
-// explicit that a read-only diagnostic command, if it earns its place,
-// gets its own issue and its own review.
+// #92 left this with no production caller, deliberately: a read-only
+// diagnostic command, if it earned its place, was to get its own issue
+// and its own review. It did — #104 — and `cux providers` is now the
+// caller. Everything below stays assembly; the rendering lives in
+// providers.go, because a snapshot a person reads and a snapshot a test
+// asserts on should not be the same code.
 
 // claudeReporter describes Claude from cux's own state.
 //
@@ -143,6 +146,34 @@ func (r *claudeReporter) Report(context.Context) status.ProviderStatus {
 }
 
 // providerStatus assembles the snapshot both providers appear in.
+//
+// Nothing here leaves the machine: every field comes from reading local
+// files and running one bounded local probe. The variant that also polls
+// is separate, and named for it.
 func providerStatus(ctx context.Context) status.Snapshot {
 	return status.Collect(ctx, newClaudeReporter(), status.NewCodexReporter())
+}
+
+// providerStatusWithUsage is providerStatus with Codex asked for a live
+// reading as well.
+//
+// A second function rather than a bool parameter. The bool would be
+// read at every call site as "and also do the network thing", which is
+// the one property about this command worth being unable to miss —
+// and a default-false parameter is exactly what gets copied forward
+// without being thought about. Claude's half is unchanged either way:
+// its reading comes from cux's own cache, which `--refresh` refreshes
+// through the monitor before this is called.
+func providerStatusWithUsage(ctx context.Context) status.Snapshot {
+	return status.Collect(ctx, newClaudeReporter(), status.NewCodexReporterWithUsage())
+}
+
+// claudeAccountsExist reports whether cux manages any Claude account.
+//
+// Used to gate the usage sweep, as cmdStatus does: entering RefreshAll
+// with nothing to refresh still creates cux's data directory and takes
+// the lock, which on a Codex-only machine is pure cost.
+func claudeAccountsExist() bool {
+	st, err := store.Load()
+	return err == nil && st != nil && len(st.Accounts) > 0
 }
