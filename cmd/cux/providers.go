@@ -370,8 +370,14 @@ func printProviders(w io.Writer, s status.Snapshot, warnings []string, refreshed
 		}
 		fmt.Fprintf(w, "   %-16s %s\n", "runtime control", control)
 
+		// Labelled either way. A provider with accounts printed them with
+		// no "accounts" line at all while a provider without them printed
+		// "accounts none", so the two read as different KINDS of answer
+		// rather than the same field with different values.
 		if len(p.Accounts) == 0 {
 			fmt.Fprintf(w, "   %-16s %snone%s\n", "accounts", colorGray, colorReset)
+		} else {
+			fmt.Fprintf(w, "   %-16s %d\n", "accounts", len(p.Accounts))
 		}
 		for _, a := range p.Accounts {
 			marker := " "
