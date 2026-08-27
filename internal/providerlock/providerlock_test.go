@@ -25,9 +25,9 @@ func isolate(t *testing.T) string {
 // shortTimeout makes "this blocks" provable in a suite people run.
 func shortTimeout(t *testing.T, d time.Duration) {
 	t.Helper()
-	restore := Timeout
-	Timeout = d
-	t.Cleanup(func() { Timeout = restore })
+	restore := timeout
+	timeout = d
+	t.Cleanup(func() { timeout = restore })
 }
 
 // The bug #58 was filed about: Acquire opens with O_CREATE, which still
@@ -303,5 +303,130 @@ func TestEnsuringALockParentDoesNotCreateTheLockFile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(path)); err != nil {
 		t.Errorf("the lock's parent was not created: %v", err)
+	}
+}
+
+// The refusal has to hold one layer down too.
+//
+// Review defeated the first version by going around this package
+// entirely: paths.EnsureProviderLockParent(claudeAlias) created the
+// directory and returned the path, and lockfile.Acquire on it took a
+// real exclusive flock on Claude's provider lock with nothing
+// objecting. A guard at the convenient layer is not a guard.
+func TestClaudeIsRefusedByTheConstructorsTooNotJustHere(t *testing.T) {
+	isolate(t)
+
+	alias := provider.Claude
+	if _, err := paths.EnsureProviderLockParent(alias); !errors.Is(err, paths.ErrClaudeUsesTheGlobalLock) {
+		t.Errorf("EnsureProviderLockParent(claude) = %v, want the refusal", err)
+	}
+	if _, err := paths.EnsureProviderAccountLockParent(alias, 1); !errors.Is(err, paths.ErrClaudeUsesTheGlobalLock) {
+		t.Errorf("EnsureProviderAccountLockParent(claude) = %v, want the refusal", err)
+	}
+
+	// And nothing was created on the way to refusing.
+	root, err := paths.ProviderRoot(provider.Claude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("a refused Claude lock still created %s", root)
+	}
+
+	// The pure constructors stay permissive: they compute a path and
+	// create nothing, and path-comparison tests name Claude's.
+	if _, err := paths.ProviderLockFile(provider.Claude); err != nil {
+		t.Errorf("the pure constructor should still name Claude's lock: %v", err)
+	}
+}
+
+// "Create the provider trees" has to include the accounts directory.
+//
+// Review found it created on no reachable path — so whoever wrote the
+// account store would have hit the same ENOENT this work exists to
+// prevent, one directory over.
+func TestTakingALockCreatesTheAccountsDirectoryToo(t *testing.T) {
+	isolate(t)
+
+	lk, err := Account(provider.Codex, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lk.Unlock()
+
+	accounts, err := paths.ProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(accounts)
+	if err != nil {
+		t.Fatalf("the accounts directory was not created: %v", err)
+	}
+	if !fi.IsDir() {
+		t.Errorf("%s is not a directory", accounts)
+	}
+}
+
+// The ensure helpers must actually create something. Their only test
+// asserted err == nil and never stat'd anything, so deleting both
+// MkdirAll calls left the suite green.
+func TestTheEnsureHelpersCreateWhatTheyName(t *testing.T) {
+	isolate(t)
+
+	root, err := paths.EnsureProviderRoot(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+		t.Fatalf("EnsureProviderRoot returned %s and created no directory (err %v)", root, err)
+	}
+
+	accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(accounts); err != nil || !fi.IsDir() {
+		t.Fatalf("EnsureProviderAccountsDir returned %s and created no directory (err %v)", accounts, err)
+	}
+}
+
+// MkdirAll does not repair an existing component, so a tree that was
+// already there at 0755 stayed group- and world-readable — and the test
+// that claimed otherwise could never see it, because it always started
+// from an empty HOME.
+func TestALooseExistingDirectoryIsTightenedNotAccepted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes")
+	}
+	isolate(t)
+
+	root, err := paths.ProviderRoot(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pre-create the tree wide open, as an earlier cux or a user might.
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Premise: it really is loose before we start.
+	if fi, _ := os.Stat(root); fi.Mode().Perm()&0o077 == 0 {
+		t.Fatal("the fixture is already tight, so this asserts nothing")
+	}
+
+	lk, err := Account(provider.Codex, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lk.Unlock()
+
+	fi, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := fi.Mode().Perm(); mode&0o077 != 0 {
+		t.Errorf("%s is still %o after cux used it for credential material", root, mode)
 	}
 }

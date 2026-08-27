@@ -1,6 +1,7 @@
 package paths
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,6 +35,31 @@ import (
 // dirMode is the mode every cux-owned directory is created with.
 const dirMode os.FileMode = 0o700
 
+// ErrClaudeUsesTheGlobalLock refuses a Claude provider lock.
+//
+// It lives HERE, on the constructors that create the lock's parent,
+// rather than only in providerlock — because review showed the higher
+// refusal was bypassable one layer down: production code could call
+// EnsureProviderLockParent(claudeAlias) and hand the result straight to
+// lockfile.Acquire, taking a real exclusive flock on Claude's provider
+// lock with nothing objecting.
+//
+// Splitting a LIVE lock changes a path, and two cux versions taking
+// different lock files stop excluding each other: an older build keeps
+// taking .lock while a newer one takes providers/claude/.lock, and both
+// write state.json believing they hold it. Claude has released builds in
+// the field. Codex has none, and no released build knows its namespace
+// exists, so it may take its own.
+//
+// The pure constructors — ProviderLockFile, ProviderAccountLockFile —
+// stay permissive on purpose. They compute a path and create nothing,
+// and path-comparison tests depend on being able to name Claude's.
+// Refusing at the point where a directory appears is the narrowest
+// place that closes the hole.
+var ErrClaudeUsesTheGlobalLock = errors.New(
+	"paths: Claude uses cux's global lock; a provider lock for it would " +
+		"stop excluding older cux builds, which still take the global one")
+
 // EnsureProviderRoot creates one provider's tree and returns its root.
 //
 // Idempotent, and safe to call before every lock acquisition — which is
@@ -45,8 +71,20 @@ func EnsureProviderRoot(id provider.ID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(root, dirMode); err != nil {
+	if err := ensureDir(root); err != nil {
 		return "", fmt.Errorf("paths: create provider root: %w", err)
+	}
+	// The accounts directory comes with the root. Review found it was
+	// created on no reachable path — so whoever wrote Phase 7's account
+	// store would have hit the same ENOENT this file exists to prevent,
+	// one directory over, from a PR whose subject line is "create the
+	// provider trees".
+	accounts, err := ProviderAccountsDir(id)
+	if err != nil {
+		return "", err
+	}
+	if err := ensureDir(accounts); err != nil {
+		return "", fmt.Errorf("paths: create provider accounts dir: %w", err)
 	}
 	return root, nil
 }
@@ -57,7 +95,7 @@ func EnsureProviderAccountsDir(id provider.ID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, dirMode); err != nil {
+	if err := ensureDir(dir); err != nil {
 		return "", fmt.Errorf("paths: create provider accounts dir: %w", err)
 	}
 	return dir, nil
@@ -71,11 +109,17 @@ func EnsureProviderAccountsDir(id provider.ID) (string, error) {
 // created the file itself would leave a stale one behind on a failed
 // acquisition.
 func EnsureProviderLockParent(id provider.ID) (string, error) {
+	if id == provider.Claude {
+		return "", ErrClaudeUsesTheGlobalLock
+	}
 	lock, err := ProviderLockFile(id)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(lock), dirMode); err != nil {
+	if _, err := EnsureProviderRoot(id); err != nil {
+		return "", err
+	}
+	if err := ensureDir(filepath.Dir(lock)); err != nil {
 		return "", fmt.Errorf("paths: create provider lock dir: %w", err)
 	}
 	return lock, nil
@@ -84,12 +128,45 @@ func EnsureProviderLockParent(id provider.ID) (string, error) {
 // EnsureProviderAccountLockParent creates the directory one account's
 // lock lives in and returns the lock's path.
 func EnsureProviderAccountLockParent(id provider.ID, slot int) (string, error) {
+	if id == provider.Claude {
+		return "", ErrClaudeUsesTheGlobalLock
+	}
 	lock, err := ProviderAccountLockFile(id, slot)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(lock), dirMode); err != nil {
+	if _, err := EnsureProviderRoot(id); err != nil {
+		return "", err
+	}
+	if err := ensureDir(filepath.Dir(lock)); err != nil {
 		return "", fmt.Errorf("paths: create account lock dir: %w", err)
 	}
 	return lock, nil
+}
+
+// ensureDir creates a directory and tightens it if it was already there
+// with a looser mode.
+//
+// MkdirAll does not repair an existing component, and review proved the
+// consequence: pre-create providers/ and providers/codex/ at 0755, take
+// an account lock, and the tree this file calls "credential material"
+// stays group- and world-readable. Every other MkdirAll in cux has the
+// same property; this is the tree where it matters most, so this is
+// where it stops.
+//
+// The chmod is best-effort on the leaf only. Walking upward to repair
+// every ancestor would mean cux deciding the mode of directories it did
+// not create, which is a different and worse kind of surprise.
+func ensureDir(path string) error {
+	if err := os.MkdirAll(path, dirMode); err != nil {
+		return err
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return os.Chmod(path, dirMode)
+	}
+	return nil
 }
