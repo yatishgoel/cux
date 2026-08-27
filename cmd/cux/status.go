@@ -167,3 +167,13 @@ func providerStatus(ctx context.Context) status.Snapshot {
 func providerStatusWithUsage(ctx context.Context) status.Snapshot {
 	return status.Collect(ctx, newClaudeReporter(), status.NewCodexReporterWithUsage())
 }
+
+// claudeAccountsExist reports whether cux manages any Claude account.
+//
+// Used to gate the usage sweep, as cmdStatus does: entering RefreshAll
+// with nothing to refresh still creates cux's data directory and takes
+// the lock, which on a Codex-only machine is pure cost.
+func claudeAccountsExist() bool {
+	st, err := store.Load()
+	return err == nil && st != nil && len(st.Accounts) > 0
+}

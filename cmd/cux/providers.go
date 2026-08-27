@@ -3,13 +3,18 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/yatishgoel/cux/internal/config"
 	"github.com/yatishgoel/cux/internal/monitor"
 	"github.com/yatishgoel/cux/internal/status"
 )
@@ -19,18 +24,38 @@ import (
 //
 // # What this is not
 //
-// It does not switch, select, or configure anything, and it writes to no
-// provider's state. The only thing it can change is cux's own usage
-// cache, and only when the caller asks with --refresh.
+// It does not switch, select, or configure anything. Without --refresh
+// it reads local files and runs one bounded local probe, and writes
+// nothing at all.
+//
+// # What --refresh actually does, stated plainly
+//
+// An earlier version of this comment said the command "writes to no
+// provider's state". That was FALSE, and review caught it. --refresh
+// calls monitor.RefreshAll, and for Claude that path can:
+//
+//   - refresh an expired OAuth token, which ROTATES Claude's
+//     single-use refresh token (creds.RefreshBlob);
+//   - write the rotated token to cux's backup (creds.WriteBackup);
+//   - write it to Claude's live credential store when the account is
+//     the active one (syncLiveIfActive -> creds.WriteLive).
+//
+// That is the same thing `cux usage refresh` and `cux status` have
+// always done — it is how cux polls Claude at all — but a diagnostic
+// whose doc claimed otherwise was misleading about the one mechanism
+// this codebase is most careful about. The help text says so too.
+//
+// Codex is genuinely read-only on both paths: its poll is a GET, a 401
+// is reported rather than refreshed, and nothing writes to ~/.codex.
 //
 // # Why --refresh is opt-in
 //
-// Every other field here comes from reading local files and running one
-// bounded local probe. A usage reading crosses the network carrying a
-// credential. A diagnostic that silently does that is surprising, and a
-// person running a diagnostic because something is already wrong is
-// exactly the person who should not be surprised. So the default shows
-// what was last read and says when, and --refresh is a deliberate act.
+// Everything else here comes from reading local files and running one
+// bounded local probe. A refresh crosses the network carrying
+// credentials and, for Claude, rewrites them. A diagnostic that
+// silently did that is surprising, and a person running a diagnostic
+// because something is already wrong is exactly the person who should
+// not be surprised. The default shows what was last read and says when.
 //
 // # Why unknown is printed
 //
@@ -41,13 +66,44 @@ import (
 const providersHelp = `usage: cux providers [--json] [--refresh]
 
   --json      machine-readable output
-  --refresh   fetch fresh usage first (network); without it, cached usage
-              is shown with the time it was taken`
+  --refresh   fetch fresh usage first, then report
 
-// providersTimeout bounds the local probe and, under --refresh, the
-// poll. Generous rather than tight: the number exists to stop a wedged
-// binary hanging a terminal forever, not to fail a slow machine.
+              This goes to the network, and for Claude it is the same
+              refresh 'cux usage refresh' performs: an expired token is
+              renewed, which rotates Claude's refresh token and rewrites
+              cux's stored copy. Codex is read-only either way.
+
+              Without it, cached usage is shown with the time it was taken.`
+
+// providersTimeout bounds the LOCAL PROBES — codex.Detect and
+// codex.Capabilities — and nothing else. Generous rather than tight:
+// the number exists to stop a wedged binary hanging a terminal forever.
+//
+// It is not the command's total budget, and the first version of this
+// comment implied it was. Two things run outside it, both because of
+// seams this command does not own:
+//
+//   - monitor.RefreshAll takes no context at all, so --refresh's Claude
+//     half is bounded only by its own internals;
+//   - monitor.UsageSource.Poll takes no context either, so the Codex
+//     poll builds its own 10s deadline internally.
+//
+// Filed as #109. Until those seams carry a context, the honest
+// statement is the one above: this bounds the probes.
 const providersTimeout = 30 * time.Second
+
+// The three things runProviders does that leave this function.
+//
+// Vars so a test can substitute them. Review showed all three could be
+// deleted with the suite still green: --refresh could stop polling Codex
+// entirely, stop refreshing Claude entirely, and swallow every refresh
+// error, and nothing failed. A renderer test cannot reach any of them,
+// and these are the behaviours the command is FOR.
+var (
+	refreshClaudeUsage = monitor.RefreshAll
+	assembleSnapshot   = providerStatus
+	assembleWithUsage  = providerStatusWithUsage
+)
 
 type providersOptions struct {
 	asJSON  bool
@@ -55,22 +111,35 @@ type providersOptions struct {
 }
 
 // parseProvidersArgs is separate from cmdProviders so the flag grammar
-// can be tested without a process exit. Unknown arguments are refused
-// rather than ignored: a misspelled --refesh that printed a stale report
-// and said nothing is the failure this command exists to avoid.
+// can be tested without a process exit.
+//
+// A flag.FlagSet rather than a hand-rolled scan, so this command speaks
+// the same grammar as `cux history` and `cux status`: -json and --json,
+// --json=true, and the -- terminator all work here because they work
+// there. The hand-rolled version refused all of them, and also made
+// --help order-dependent — `--help --bogus` exited 0 while
+// `--bogus --help` exited 2.
+//
+// ContinueOnError, not ExitOnError: a parse failure has to come back as
+// a value so a test can assert it without the process leaving.
+// Unknown arguments are still refused rather than ignored — a
+// misspelled --refesh that printed a stale report and said nothing is
+// the failure this command exists to avoid.
 func parseProvidersArgs(args []string) (providersOptions, bool, error) {
 	var opts providersOptions
-	for _, a := range args {
-		switch a {
-		case "--json":
-			opts.asJSON = true
-		case "--refresh":
-			opts.refresh = true
-		case "-h", "--help":
+	fs := flag.NewFlagSet("providers", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // cmdProviders prints the help itself
+	fs.BoolVar(&opts.asJSON, "json", false, "machine-readable output")
+	fs.BoolVar(&opts.refresh, "refresh", false, "fetch fresh usage first")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
 			return opts, true, nil
-		default:
-			return opts, false, fmt.Errorf("unknown argument %q", a)
 		}
+		return opts, false, err
+	}
+	if rest := fs.Args(); len(rest) > 0 {
+		return opts, false, fmt.Errorf("unexpected argument %q", rest[0])
 	}
 	return opts, false, nil
 }
@@ -97,13 +166,26 @@ func cmdProviders(args []string) {
 // non-zero for it would make `cux providers` unusable in the shell
 // pipelines people put diagnostics in.
 func runProviders(w io.Writer, opts providersOptions) int {
+	// The user's configured theme, as cmdList and cmdStatus do. Without
+	// this `cux providers` rendered in default ANSI while every other
+	// command honoured the setting.
+	if cfg, err := config.Load(); err == nil {
+		setTheme(cfg.Theme)
+	}
+
 	// Claude's reading lives in cux's own cache, so refreshing it is the
 	// existing sweep — the same one `cux usage refresh` runs. Its errors
 	// are shown rather than swallowed: a refresh that quietly failed and
 	// left stale numbers on screen is worse than no refresh.
 	var warnings []string
-	if opts.refresh {
-		if _, errs := monitor.RefreshAll(); len(errs) > 0 {
+	if opts.refresh && claudeAccountsExist() {
+		// Gated on there being Claude accounts, as cmdStatus is. Without
+		// the guard a Codex-only user's diagnostic still entered the
+		// sweep, which creates cux's data directory and takes the lock
+		// for up to ten seconds — so running this while a wrapper
+		// session was mid-swap would stall the diagnostic and print a
+		// lock warning, for a refresh with nothing to refresh.
+		if _, errs := refreshClaudeUsage(); len(errs) > 0 {
 			for _, e := range errs {
 				warnings = append(warnings, "usage refresh: "+e.Error())
 			}
@@ -118,11 +200,15 @@ func runProviders(w io.Writer, opts providersOptions) int {
 	ctx, cancel := context.WithTimeout(context.Background(), providersTimeout)
 	defer cancel()
 
-	// One assembler, two arms. Codex is polled only when asked, and the
-	// difference is which reporter is built — see status.CodexReporter.
-	snap := providerStatus(ctx)
+	// One assembler, one arm. The first version computed the plain
+	// snapshot and then threw it away under --refresh, which ran every
+	// local codex probe twice — measured at four child invocations
+	// instead of two.
+	var snap status.Snapshot
 	if opts.refresh {
-		snap = providerStatusWithUsage(ctx)
+		snap = assembleWithUsage(ctx)
+	} else {
+		snap = assembleSnapshot(ctx)
 	}
 
 	if opts.asJSON {
@@ -271,7 +357,7 @@ func printProviders(w io.Writer, s status.Snapshot, warnings []string, refreshed
 
 		installed := p.Installed.String()
 		if p.Version != "" {
-			installed += "  " + p.Version
+			installed += "  " + safeText(p.Version)
 		}
 		fmt.Fprintf(w, "   %-16s %s\n", "installed", installed)
 		fmt.Fprintf(w, "   %-16s %s\n", "login", p.Login.String())
@@ -330,13 +416,13 @@ func printProviders(w io.Writer, s status.Snapshot, warnings []string, refreshed
 func describeAccount(a status.Account) string {
 	parts := []string{}
 	if a.Ref.Email != "" {
-		parts = append(parts, a.Ref.Email)
+		parts = append(parts, safeText(a.Ref.Email))
 	}
 	if a.Ref.AccountID != "" {
-		parts = append(parts, colorGray+"id "+shortID(a.Ref.AccountID)+colorReset)
+		parts = append(parts, colorGray+"id "+shortID(safeText(a.Ref.AccountID))+colorReset)
 	}
 	if a.Ref.WorkspaceID != "" {
-		parts = append(parts, colorGray+"workspace "+shortID(a.Ref.WorkspaceID)+colorReset)
+		parts = append(parts, colorGray+"workspace "+shortID(safeText(a.Ref.WorkspaceID))+colorReset)
 	}
 	if len(parts) == 0 {
 		return colorGray + "(an account naming nobody)" + colorReset
@@ -344,11 +430,49 @@ func describeAccount(a status.Account) string {
 	return strings.Join(parts, "  ")
 }
 
+// safeText makes provider-supplied text safe to put on a terminal.
+//
+// The identity fields it guards are decoded out of Codex's id_token —
+// an unsigned, unverified JWT read off disk — and AccountRef.Valid only
+// checks that they are non-empty. Review proved an email claim of
+// "a\x1b[2J\x1b]0;PWNED\x07b" clearing the screen and setting the window
+// title through this renderer, with no --refresh and no codex binary
+// involved.
+//
+// The codex package already treats binary output this way (firstLine,
+// "ANSI escapes in that position are terminal injection") — the claims
+// path simply bypassed it. Sanitising here rather than at ingest is
+// deliberate: the raw bytes are what AccountRef.Key hashes, and
+// mangling them at the source would change an account's identity to fix
+// a display problem.
+func safeText(s string) string {
+	const max = 96
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == utf8.RuneError:
+			b.WriteRune('?')
+		case unicode.IsControl(r):
+			b.WriteRune('?')
+		default:
+			b.WriteRune(r)
+		}
+		if b.Len() >= max {
+			return b.String() + "…"
+		}
+	}
+	return b.String()
+}
+
+// shortID abbreviates by RUNE, not by byte: slicing bytes can cut a
+// multi-byte rune in half and emit a replacement character in the
+// middle of an identifier.
 func shortID(s string) string {
-	if len(s) <= 12 {
+	r := []rune(s)
+	if len(r) <= 12 {
 		return s
 	}
-	return s[:6] + "…" + s[len(s)-4:]
+	return string(r[:6]) + "…" + string(r[len(r)-4:])
 }
 
 func printAccountUsage(w io.Writer, a status.Account, refreshed bool) {

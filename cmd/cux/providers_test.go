@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/status"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // render captures exactly what a user would see.
@@ -298,5 +301,253 @@ func TestProvidersExitsZeroWhenAProviderIsAbsent(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "CLAUDE") || !strings.Contains(out.String(), "CODEX") {
 		t.Error("both providers should still be reported, as absent")
+	}
+}
+
+// --- the wiring, which a renderer test cannot reach -------------------
+
+// withProviderSeams swaps the three things runProviders calls out to and
+// restores them afterwards.
+func withProviderSeams(t *testing.T, snap status.Snapshot, refreshErrs []error) (*int, *int, *int) {
+	t.Helper()
+	savedRefresh, savedPlain, savedUsage := refreshClaudeUsage, assembleSnapshot, assembleWithUsage
+	t.Cleanup(func() {
+		refreshClaudeUsage, assembleSnapshot, assembleWithUsage = savedRefresh, savedPlain, savedUsage
+	})
+
+	var refreshes, plain, polled int
+	refreshClaudeUsage = func() (usage.Cache, []error) {
+		refreshes++
+		return usage.Cache{}, refreshErrs
+	}
+	assembleSnapshot = func(context.Context) status.Snapshot { plain++; return snap }
+	assembleWithUsage = func(context.Context) status.Snapshot { polled++; return snap }
+	return &refreshes, &plain, &polled
+}
+
+// Without --refresh nothing may leave the machine.
+func TestProvidersWithoutRefreshNeitherRefreshesNorPolls(t *testing.T) {
+	isolate(t)
+	refreshes, plain, polled := withProviderSeams(t, twoProviderSnapshot(), nil)
+
+	var out strings.Builder
+	if code := runProviders(&out, providersOptions{}); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if *refreshes != 0 {
+		t.Errorf("refreshed Claude %d times without --refresh", *refreshes)
+	}
+	if *polled != 0 {
+		t.Errorf("polled Codex %d times without --refresh", *polled)
+	}
+	if *plain != 1 {
+		t.Errorf("assembled the snapshot %d times, want 1", *plain)
+	}
+}
+
+// --refresh must actually poll Codex — the behaviour PROVIDERS-002
+// names, which review deleted with the suite still green.
+func TestProvidersWithRefreshPollsCodexExactlyOnce(t *testing.T) {
+	isolate(t)
+	seedClaudeAccounts(t)
+	refreshes, plain, polled := withProviderSeams(t, twoProviderSnapshot(), nil)
+
+	var out strings.Builder
+	if code := runProviders(&out, providersOptions{refresh: true}); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if *polled != 1 {
+		t.Errorf("polled Codex %d times under --refresh, want exactly 1", *polled)
+	}
+	if *plain != 0 {
+		t.Errorf("also assembled the un-polled snapshot %d times — that is the double-probe bug", *plain)
+	}
+	if *refreshes != 1 {
+		t.Errorf("refreshed Claude %d times, want 1", *refreshes)
+	}
+}
+
+// A Codex-only machine must not enter the Claude sweep, which creates
+// cux's data directory and takes the lock for nothing.
+func TestProvidersDoesNotSweepWhenThereAreNoClaudeAccounts(t *testing.T) {
+	isolate(t)
+	refreshes, _, polled := withProviderSeams(t, twoProviderSnapshot(), nil)
+
+	var out strings.Builder
+	runProviders(&out, providersOptions{refresh: true})
+
+	if *refreshes != 0 {
+		t.Errorf("swept for Claude %d times with no Claude accounts", *refreshes)
+	}
+	if *polled != 1 {
+		t.Errorf("Codex was polled %d times, want 1 — the gate must not stop Codex", *polled)
+	}
+}
+
+// A refresh that quietly failed and left stale numbers on screen is
+// worse than no refresh.
+func TestProvidersShowsRefreshFailures(t *testing.T) {
+	isolate(t)
+	seedClaudeAccounts(t)
+	withProviderSeams(t, twoProviderSnapshot(), []error{errors.New("token rotation failed")})
+
+	var out strings.Builder
+	runProviders(&out, providersOptions{refresh: true})
+	if !strings.Contains(out.String(), "token rotation failed") {
+		t.Error("a refresh error was swallowed")
+	}
+
+	var jsonOut strings.Builder
+	runProviders(&jsonOut, providersOptions{refresh: true, asJSON: true})
+	var v snapshotView
+	if err := json.Unmarshal([]byte(jsonOut.String()), &v); err != nil {
+		t.Fatalf("--json did not emit a JSON document: %v", err)
+	}
+	if len(v.Warnings) == 0 {
+		t.Error("the JSON carries no warning for a failed refresh")
+	}
+}
+
+// --- rendering details the reviewer showed were unpinned --------------
+
+func TestProvidersMarksTheActiveAccount(t *testing.T) {
+	out := render(twoProviderSnapshot(), nil, false)
+
+	var claudeLine string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "me@example.test") && strings.Contains(l, "cl-1") {
+			claudeLine = l
+		}
+	}
+	if claudeLine == "" {
+		t.Fatal("the Claude account line is missing")
+	}
+	if !strings.Contains(claudeLine, "*") {
+		t.Errorf("the active account carries no marker: %q", claudeLine)
+	}
+}
+
+func TestProvidersShowsTheWorkspaceAndShortensLongIds(t *testing.T) {
+	s := twoProviderSnapshot()
+	s.Providers[1].Accounts[0].Ref.AccountID = "user-0123456789abcdefghij"
+	out := render(s, nil, false)
+
+	if !strings.Contains(out, "workspace") {
+		t.Error("the workspace is not shown")
+	}
+	if strings.Contains(out, "user-0123456789abcdefghij") {
+		t.Error("a long id was printed in full rather than shortened")
+	}
+	if !strings.Contains(out, "…") {
+		t.Error("no id was shortened")
+	}
+}
+
+func TestProvidersOrdersProbedFeaturesDeterministically(t *testing.T) {
+	s := twoProviderSnapshot()
+	s.Providers[1].Capabilities = map[string]provider.Support{
+		"zeta": provider.Supported, "alpha": provider.Supported, "mid": provider.Unsupported,
+	}
+	first := render(s, nil, false)
+	for i := 0; i < 8; i++ {
+		if got := render(s, nil, false); got != first {
+			t.Fatalf("feature order is not stable across runs")
+		}
+	}
+	// Only the feature block: "mid" occurs inside ordinary prose
+	// elsewhere in the report, and matching that would compare the wrong
+	// positions.
+	var names []string
+	inBlock := false
+	for _, l := range strings.Split(first, "\n") {
+		if strings.Contains(l, "probed features") {
+			inBlock = true
+			continue
+		}
+		if !inBlock {
+			continue
+		}
+		f := strings.Fields(l)
+		if len(f) != 2 {
+			break
+		}
+		names = append(names, f[0])
+	}
+	want := []string{"alpha", "mid", "zeta"}
+	if len(names) != len(want) {
+		t.Fatalf("read features %v, want %v", names, want)
+	}
+	for i := range want {
+		if names[i] != want[i] {
+			t.Fatalf("features are not sorted: %v", names)
+		}
+	}
+}
+
+// A window cux has no rule for must say so, not claim to be decisive.
+func TestProvidersJSONReportsIgnoredWindowsHonestly(t *testing.T) {
+	s := twoProviderSnapshot()
+	s.Providers[1].Accounts[0].Usage = &status.Usage{
+		PolledAt: time.Now().UTC(),
+		Windows: []provider.UsageWindow{
+			{ID: "primary", Label: "5h", Role: provider.WindowIgnored, Utilization: 42.5},
+		},
+	}
+	v := viewOf(s, nil)
+
+	var codexWindow windowView
+	for _, p := range v.Providers {
+		if p.Provider != "codex" {
+			continue
+		}
+		codexWindow = p.Accounts[0].Usage.Windows[0]
+	}
+	if codexWindow.Role != "ignored" {
+		t.Errorf("a Codex window's role = %q, want ignored — every Codex window is, this phase", codexWindow.Role)
+	}
+	if codexWindow.Utilization != 42.5 {
+		t.Errorf("utilization = %v, want 42.5 — the single most important number in the view",
+			codexWindow.Utilization)
+	}
+}
+
+// A consumer that has to tell "no providers" from "the field was
+// missing" is one this command created work for.
+func TestProvidersJSONNeverEmitsNullSlices(t *testing.T) {
+	v := viewOf(status.Snapshot{
+		TakenAt: time.Now().UTC(),
+		Providers: []status.ProviderStatus{
+			{Provider: provider.Codex, Installed: status.Absent},
+		},
+	}, nil)
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"accounts":null`) {
+		t.Error("a provider with no accounts emitted a null slice")
+	}
+	if strings.Contains(string(b), `"providers":null`) {
+		t.Error("an empty snapshot emitted a null providers slice")
+	}
+}
+
+// Provider-supplied identity text is decoded from an unsigned JWT and
+// must not be able to drive a terminal.
+func TestProvidersNeutralisesHostileIdentityText(t *testing.T) {
+	hostile := "a\x1b[2J\x1b]0;PWNED\x07b" + strings.Repeat("X", 400)
+	s := twoProviderSnapshot()
+	s.Providers[1].Accounts[0].Ref.Email = hostile
+	s.Providers[1].Accounts[0].Ref.AccountID = hostile
+	s.Providers[1].Version = hostile
+
+	out := render(s, nil, false)
+	for _, bad := range []string{"\x1b[2J", "\x1b]0;", "\x07"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("a terminal control sequence (%q) survived into the report", bad)
+		}
+	}
+	if strings.Contains(out, strings.Repeat("X", 400)) {
+		t.Error("an unbounded identity string was printed in full")
 	}
 }

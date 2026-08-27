@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 6,
   "counts": {
-    "INTENDED": 344,
+    "INTENDED": 346,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -2949,6 +2949,22 @@
       "area": "cmd",
       "classification": "INTENDED",
       "test": "cmd/cux.TestProvidersOutputCarriesNoCredentialMaterial",
+      "source": "cmd/cux.runProviders",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-007",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersNeutralisesHostileIdentityText",
+      "source": "cmd/cux.safeText",
+      "future_phase": 6
+    },
+    {
+      "id": "PROVIDERS-008",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestProvidersWithRefreshPollsCodexExactlyOnce",
       "source": "cmd/cux.runProviders",
       "future_phase": 6
     }
