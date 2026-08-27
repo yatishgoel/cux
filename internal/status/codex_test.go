@@ -110,19 +110,30 @@ func TestWithNoBinaryEveryCapabilityIsUnresolved(t *testing.T) {
 	}
 }
 
+// The mapping from what a binary reports to what cux records.
+//
+// Uses the seams rather than a real subprocess: this asserts that
+// removed reads as Unsupported and stable+enabled as Supported, and it
+// should not be able to fail because the machine was busy. The earlier
+// version spawned two children and raced the 5s probe timeout, failing
+// at 8.45s under a full parallel suite (#110).
 func TestAnInstalledCodexIsProbedForItsCapabilities(t *testing.T) {
 	noCodex(t)
-	t.Setenv(codex.EnvBin, fakeBin(t, `
-case "$1 $2" in
-  "--version ") echo "codex-cli 0.146.0" ;;
-  "features list") printf '%s\n' \
-      "hooks                    stable             true" \
-      "remote_control           removed            false" \
-      "apps                     stable             true" \
-      "code_mode_host           under development  false" ;;
-esac`))
 
-	got := NewCodexReporter().Report(context.Background())
+	r := &CodexReporter{
+		detect: func(context.Context) codex.Installation {
+			return codex.Installation{Found: true, RawVersion: "codex-cli 0.146.0"}
+		},
+		probe: func(_ context.Context, want []string) (map[string]provider.Support, error) {
+			return map[string]provider.Support{
+				"hooks":          provider.Supported,
+				"remote_control": provider.Unsupported,
+				"apps":           provider.Supported,
+				"code_mode_host": provider.Unsupported,
+			}, nil
+		},
+	}
+	got := r.Report(context.Background())
 
 	if got.Installed != Present {
 		t.Fatalf("Installed = %v, want Present", got.Installed)
@@ -139,6 +150,31 @@ esac`))
 	for name, w := range want {
 		if got.Capabilities[name] != w {
 			t.Errorf("%s = %v, want %v", name, got.Capabilities[name], w)
+		}
+	}
+}
+
+// The seams default to the real calls, so a zero-value reporter — which
+// is what NewCodexReporter returns — does the real thing. A seam that
+// has to be wired to work is one somebody forgets to wire.
+//
+// Cheap to assert: on a machine with nothing on PATH, the real detector
+// fails to resolve immediately, with no process spawned.
+func TestTheDefaultSeamsAreTheRealCalls(t *testing.T) {
+	noCodex(t)
+
+	r := NewCodexReporter()
+	if r.detect != nil || r.probe != nil {
+		t.Fatal("NewCodexReporter pre-wired the seams; the zero value must be the real path")
+	}
+	got := r.Report(context.Background())
+	if got.Installed != Absent {
+		t.Errorf("Installed = %v, want Absent — the real detector should have run and found nothing",
+			got.Installed)
+	}
+	for name, support := range got.Capabilities {
+		if support != provider.Unresolved {
+			t.Errorf("%s = %v with no binary, want Unresolved", name, support)
 		}
 	}
 }

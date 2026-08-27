@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 6,
   "counts": {
-    "INTENDED": 349,
+    "INTENDED": 350,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -2990,6 +2990,14 @@
       "classification": "INTENDED",
       "test": "internal/providers/codex.TestKnownWindowNamesLeadRegardlessOfSortOrder",
       "source": "codex.windowNames",
+      "future_phase": 6
+    },
+    {
+      "id": "STATUS-015",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "internal/status.TestTheDefaultSeamsAreTheRealCalls",
+      "source": "status.CodexReporter.detector",
       "future_phase": 6
     }
   ]
