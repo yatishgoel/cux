@@ -527,19 +527,7 @@ func (s *Store) NextSlot() int {
 // permanently logged out of their real Codex. Detect, explain, and let
 // the caller decide.
 func (s *Store) Add(sl Slot) error {
-	if err := sl.Validate(); err != nil {
-		return err
-	}
-	if _, err := s.Get(sl.Slot); err == nil {
-		return fmt.Errorf("%w: slot %d", ErrSlotExists, sl.Slot)
-	}
-	if existing, ok := s.conflicting(sl, 0); ok {
-		return fmt.Errorf("%w: it is slot %d", ErrAccountAlreadyManaged, existing.Slot)
-	}
-	if existing, ok := s.sharingHome(sl, 0); ok {
-		return fmt.Errorf("%w: slot %d already uses that home", ErrHomeAlreadyUsed, existing.Slot)
-	}
-	if err := s.checkAlias(sl, 0); err != nil {
+	if err := s.WouldAccept(sl); err != nil {
 		return err
 	}
 	s.Slots = append(s.Slots, sl)
@@ -678,4 +666,32 @@ func Mutate(change func(*Store) error) error {
 		return err
 	}
 	return s.save()
+}
+
+// WouldAccept reports whether Add would take this slot, without adding
+// it.
+//
+// Exists so a capture can refuse BEFORE it creates a directory or copies
+// a credential. Discovering a duplicate after the copy means rolling
+// back a credential file that should never have been written, and every
+// rollback is a chance to delete the wrong thing.
+//
+// It is the same set of checks Add runs, in the same order, deliberately
+// sharing the code rather than restating it: two copies of a duplicate
+// rule are two rules, and the one that drifts is the one that lets a
+// second refresh owner in.
+func (s *Store) WouldAccept(sl Slot) error {
+	if err := sl.Validate(); err != nil {
+		return err
+	}
+	if _, err := s.Get(sl.Slot); err == nil {
+		return fmt.Errorf("%w: slot %d", ErrSlotExists, sl.Slot)
+	}
+	if existing, ok := s.conflicting(sl, 0); ok {
+		return fmt.Errorf("%w: it is slot %d", ErrAccountAlreadyManaged, existing.Slot)
+	}
+	if existing, ok := s.sharingHome(sl, 0); ok {
+		return fmt.Errorf("%w: slot %d already uses that home", ErrHomeAlreadyUsed, existing.Slot)
+	}
+	return s.checkAlias(sl, 0)
 }

@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 372,
+    "INTENDED": 380,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3174,6 +3174,70 @@
       "classification": "INTENDED",
       "test": "internal/codexstore.TestSlotSerialisesOnlyTheseFields",
       "source": "codexstore.Slot",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-001",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestNoFailurePathTouchesTheNativeHome",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-002",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestASuccessfulCaptureProducesAVerifiedSlot",
+      "source": "codex.CopyLoginInto",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-003",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestCaptureClaimsOnlyWhatItEstablished",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-004",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestACopyWhoseIdentityDisagreesIsNotRegistered",
+      "source": "codexcapture.sameIdentity",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-005",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestADuplicateIsRefusedBeforeAnyCredentialIsWritten",
+      "source": "codexstore.Store.WouldAccept",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-006",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestAFailedCaptureLeavesNothingBehind",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-007",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestCapturingOutOfAManagedHomeIsRefused",
+      "source": "codexcapture.refuseManagedSource",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-008",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestRefuseExistingDestinationSeesWhatStatWouldMiss",
+      "source": "codexcapture.refuseExistingDestination",
       "future_phase": 7
     }
   ]
