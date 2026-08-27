@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 6,
+  "phase": 7,
   "counts": {
-    "INTENDED": 350,
+    "INTENDED": 358,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -1716,9 +1716,9 @@
       "id": "PROVIDERPATH-009",
       "area": "paths",
       "classification": "INTENDED",
-      "test": "internal/paths.TestNoProductionCodeTakesTheNewLocksYet",
-      "source": "paths.ProviderLockFile",
-      "future_phase": 4
+      "test": "internal/paths.TestNoProductionCodeTakesAClaudeProviderLock",
+      "source": "internal/paths lock functions",
+      "future_phase": 7
     },
     {
       "id": "DISPATCH-001",
@@ -2999,6 +2999,70 @@
       "test": "internal/status.TestTheDefaultSeamsAreTheRealCalls",
       "source": "status.CodexReporter.detector",
       "future_phase": 6
+    },
+    {
+      "id": "CODEXLOCK-001",
+      "area": "providerlock",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestALockCanBeTakenBeforeAnythingHasCreatedTheTree",
+      "source": "providerlock.Provider",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXLOCK-002",
+      "area": "providerlock",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestDifferentAccountSlotsDoNotBlockEachOther",
+      "source": "providerlock.Account",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXLOCK-003",
+      "area": "providerlock",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestCodexStillGetsItsOwnLocks",
+      "source": "paths.ProviderLockFile",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXLOCK-004",
+      "area": "providerlock",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestAnUnknownProviderGetsNoLock",
+      "source": "paths.checkProviderSegment",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXLOCK-005",
+      "area": "providerlock",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestEnsuringALockParentDoesNotCreateTheLockFile",
+      "source": "paths.EnsureProviderLockParent",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXLOCK-006",
+      "area": "providerlock",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestClaudeIsRefusedAProviderLock",
+      "source": "providerlock.ErrClaudeUsesTheGlobalLock",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXLOCK-007",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestALooseExistingDirectoryIsTightenedNotAccepted",
+      "source": "paths.ensureDir",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXLOCK-008",
+      "area": "paths",
+      "classification": "INTENDED",
+      "test": "internal/providerlock.TestTakingALockCreatesTheAccountsDirectoryToo",
+      "source": "paths.EnsureProviderRoot",
+      "future_phase": 7
     }
   ]
 }

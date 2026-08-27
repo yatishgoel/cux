@@ -323,21 +323,53 @@ func TestAccountLocksAreDistinctPerProviderAndSlot(t *testing.T) {
 	}
 }
 
-// PROVIDERPATH-009: no production code acquires the new locks.
+// PROVIDERPATH-009: a lint-level backstop, and NOT the guard.
 //
-// Splitting a live lock CHANGES A PATH, and two cux versions taking
+// The guard is providerlock.ErrClaudeUsesTheGlobalLock, which refuses a
+// Claude lock at the point of acquisition. This scan is a second, weaker
+// net that catches the obvious spelling early, with a clearer message
+// than a runtime error in one code path.
+//
+// It is weaker on purpose and the weakness is stated: a scan for literal
+// call sites is defeated by an aliased constant or by a loop over a
+// slice of providers. Both were tried against it and both walked past.
+// Anyone tempted to strengthen this instead of the refusal should read
+// paths/provider.go's note on unreachable guards first — the answer is
+// enforcement, not a better regex.
+//
+// Splitting a LIVE lock changes a path, and two cux versions taking
 // different lock files no longer exclude each other — an older build
 // would keep taking .lock while a newer one took the provider lock, and
 // both would write state.json believing they held it. A live split is a
 // migration, not a primitive.
 //
-// The earlier version of this test asserted nothing about production
-// code: it re-checked LockFile() and HistoryLockFile(), two assertions
-// already made verbatim above, and would have passed unchanged the day
-// someone wired monitor.refreshAll to a provider lock. This scans the
-// tree instead.
-func TestNoProductionCodeTakesTheNewLocksYet(t *testing.T) {
+// # Why this narrowed in Phase 7
+//
+// The original forbade production code from naming either lock function
+// at all. That was right while both were unreachable, and too broad the
+// moment a second provider existed: the hazard above is entirely about
+// a resource OLDER BUILDS ALSO WRITE. state.json is such a resource.
+// providers/codex/accounts.json is not — no released cux knows it
+// exists, so nothing competes for it and there is no exclusion to split.
+//
+// So the invariant is not "nobody takes a provider lock". It is:
+//
+//	no production code takes a lock for CLAUDE
+//
+// until the migration that keeps .lock as one of the locks taken has
+// been designed. Codex may take its own, because Codex has no legacy.
+//
+// The generic plumbing is exempt by path — it is generic on purpose and
+// its own tests cover the refusal cases. What is scanned is call sites.
+func TestNoProductionCodeTakesAClaudeProviderLock(t *testing.T) {
 	root := repoRoot(t)
+
+	// The plumbing, which is provider-agnostic by design.
+	exempt := map[string]bool{
+		filepath.Join("internal", "paths", "provider.go"):            true,
+		filepath.Join("internal", "paths", "provider_ensure.go"):     true,
+		filepath.Join("internal", "providerlock", "providerlock.go"): true,
+	}
 
 	var offenders []string
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -354,18 +386,26 @@ func TestNoProductionCodeTakesTheNewLocksYet(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		// The declarations themselves live here.
-		if strings.HasSuffix(path, filepath.Join("internal", "paths", "provider.go")) {
+		rel, _ := filepath.Rel(root, path)
+		if exempt[rel] {
 			return nil
 		}
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		for _, fn := range []string{"ProviderLockFile", "ProviderAccountLockFile"} {
-			if strings.Contains(string(b), fn) {
-				rel, _ := filepath.Rel(root, path)
-				offenders = append(offenders, rel+" references "+fn)
+		text := string(b)
+		// Any call that names Claude alongside a lock acquisition.
+		for _, call := range []string{
+			"providerlock.Provider(provider.Claude",
+			"providerlock.Account(provider.Claude",
+			"ProviderLockFile(provider.Claude",
+			"ProviderAccountLockFile(provider.Claude",
+			"EnsureProviderLockParent(provider.Claude",
+			"EnsureProviderAccountLockParent(provider.Claude",
+		} {
+			if strings.Contains(text, call) {
+				offenders = append(offenders, rel+": "+call)
 			}
 		}
 		return nil
@@ -374,8 +414,8 @@ func TestNoProductionCodeTakesTheNewLocksYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(offenders) > 0 {
-		t.Fatalf("production code acquires a provider lock, which splits mutual exclusion across cux versions:\n  %s",
-			strings.Join(offenders, "\n  "))
+		t.Fatalf("production code takes a Claude provider lock, which splits mutual exclusion "+
+			"with every released cux version:\n  %s", strings.Join(offenders, "\n  "))
 	}
 }
 
