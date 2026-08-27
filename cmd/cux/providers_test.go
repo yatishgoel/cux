@@ -551,3 +551,40 @@ func TestProvidersNeutralisesHostileIdentityText(t *testing.T) {
 		t.Error("an unbounded identity string was printed in full")
 	}
 }
+
+// Every provider gets an `accounts` line, whatever the count.
+//
+// This regressed once during review churn: a provider WITH accounts
+// printed them under no label while a provider without them printed
+// "accounts none", so the two read as different kinds of answer rather
+// than one field with different values. Pinned because it came back.
+func TestProvidersAlwaysLabelsTheAccountCount(t *testing.T) {
+	out := render(twoProviderSnapshot(), nil, false)
+
+	var labels []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "accounts") {
+			labels = append(labels, strings.TrimSpace(l))
+		}
+	}
+	if len(labels) != 2 {
+		t.Fatalf("got %d accounts lines, want one per provider: %v", len(labels), labels)
+	}
+	// Both providers in the fixture have exactly one account.
+	for _, l := range labels {
+		if !strings.Contains(l, "1") {
+			t.Errorf("accounts line does not carry the count: %q", l)
+		}
+	}
+
+	// And the empty case still says "none" rather than "0".
+	empty := status.Snapshot{
+		TakenAt: time.Now().UTC(),
+		Providers: []status.ProviderStatus{
+			{Provider: provider.Codex, Installed: status.Absent},
+		},
+	}
+	if !strings.Contains(render(empty, nil, false), "none") {
+		t.Error("a provider with no accounts did not say none")
+	}
+}
