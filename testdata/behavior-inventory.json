@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 6,
   "counts": {
-    "INTENDED": 346,
+    "INTENDED": 349,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -2966,6 +2966,30 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestProvidersWithRefreshPollsCodexExactlyOnce",
       "source": "cmd/cux.runProviders",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-016",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestTheLiveResponseShapeIsParsed",
+      "source": "codex.parseUsage",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-017",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestWindowDurationUnitsAreNotConfused",
+      "source": "codex.windowFrom",
+      "future_phase": 6
+    },
+    {
+      "id": "CODEXUSAGE-018",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestKnownWindowNamesLeadRegardlessOfSortOrder",
+      "source": "codex.windowNames",
       "future_phase": 6
     }
   ]
