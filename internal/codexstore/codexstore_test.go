@@ -58,7 +58,7 @@ func TestASlotSurvivesASaveAndLoad(t *testing.T) {
 	if err := s.Add(want); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(); err != nil {
+	if err := s.save(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -264,55 +264,89 @@ func TestASlotWithNoAccountIdIsRefused(t *testing.T) {
 
 // Mandatory: no credential material may reach the store, in any field,
 // at any depth, in any rendering.
-func TestNoCredentialMaterialCanBeStored(t *testing.T) {
-	const secret = "SENTINEL-CODEXSTORE-MUST-NOT-APPEAR-8a2f"
-	isolate(t)
-
-	// Put the sentinel in every free-text field a caller can set.
-	sl := aSlot(1)
-	sl.Email = secret + "@example.test"
-	sl.Alias = "alias-" + secret
-	sl.AccountID = "user-" + secret
-
-	s, _ := Load()
-	if err := s.Add(sl); err != nil {
-		t.Fatal(err)
+//
+// An ALLOW-LIST of field names, not a deny-list. The first version
+// checked nine forbidden names and swept the file for five token
+// shapes, and review walked past both: a field named Material holding
+// an opaque refresh token left the whole suite green. The deny-list
+// missed the name and the sweep missed the shape — opaque refresh
+// tokens are not JWTs, so looking for "eyJ" finds nothing.
+//
+// Every field a Slot serialises has to be named here. Adding one to the
+// struct fails this test until somebody says, in the test, that it is
+// not a credential.
+func TestSlotSerialisesOnlyTheseFields(t *testing.T) {
+	allowed := map[string]bool{
+		"slot": true, "accountId": true, "workspaceId": true, "email": true,
+		"home": true, "alias": true, "addedAt": true, "lastUsed": true,
+		"custody": true,
 	}
-	if err := s.Save(); err != nil {
-		t.Fatal(err)
+	allowedCustody := map[string]bool{
+		"captured": true, "identityVerified": true,
+		"accessTokenUsable": true, "refreshOwned": true, "verifiedAt": true,
 	}
 
-	// The structural claim: the type has no field that could hold a
-	// credential. Asserted by name, so adding one has to change this.
-	b, err := json.Marshal(sl)
+	full := Slot{
+		Slot: 1, AccountID: "a", WorkspaceID: "w", Email: "e@x.test",
+		Home: "01-a", Alias: "al", AddedAt: time.Now(), LastUsed: time.Now(),
+		Custody: Custody{Captured: true, IdentityVerified: true,
+			AccessTokenUsable: true, RefreshOwned: true, VerifiedAt: time.Now()},
+	}
+	b, err := json.Marshal(full)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fields map[string]any
-	if err := json.Unmarshal(b, &fields); err != nil {
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	for name := range fields {
-		switch strings.ToLower(name) {
-		case "token", "accesstoken", "refreshtoken", "idtoken", "apikey",
-			"authorization", "credential", "secret", "password":
-			t.Errorf("Slot has a field named %q, which is somewhere a credential would end up", name)
+	for name := range got {
+		if !allowed[name] {
+			t.Errorf("Slot serialises an unexpected field %q; if it is not a credential, add it here", name)
+		}
+	}
+	for name := range allowed {
+		if _, ok := got[name]; !ok {
+			t.Errorf("Slot no longer serialises %q; this list is stale", name)
 		}
 	}
 
-	// The sentinel IS in the fixture, so the sweep below means something —
-	// it is there as identity text, which is allowed. What must not appear
-	// is anything token-shaped.
+	var custody map[string]json.RawMessage
+	if err := json.Unmarshal(got["custody"], &custody); err != nil {
+		t.Fatal(err)
+	}
+	for name := range custody {
+		if !allowedCustody[name] {
+			t.Errorf("Custody serialises an unexpected field %q", name)
+		}
+	}
+}
+
+// And nothing token-shaped reaches the file, including the shape the
+// first sweep missed: an OPAQUE refresh token, which is not a JWT.
+func TestNoCredentialShapeReachesTheStoredFile(t *testing.T) {
+	isolate(t)
+
+	if err := Mutate(func(s *Store) error { return s.Add(aSlot(1)) }); err != nil {
+		t.Fatal(err)
+	}
 	path, _ := storePath()
 	onDisk, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(onDisk), secret) {
-		t.Fatal("the fixture's text did not reach the file, so this asserts nothing")
+	text := string(onDisk)
+	if !strings.Contains(text, "user-1") {
+		t.Fatal("the fixture's identity did not reach the file, so this asserts nothing")
 	}
-	for _, bad := range []string{"eyJ", "Bearer ", "sk-", "refresh_token", "access_token"} {
-		if strings.Contains(string(onDisk), bad) {
+	for _, bad := range []string{
+		"eyJ",     // a JWT header
+		"Bearer ", // an authorization header
+		"sk-",     // an API key
+		"rt_",     // an opaque refresh token prefix
+		"refresh_token", "access_token", "id_token",
+	} {
+		if strings.Contains(text, bad) {
 			t.Errorf("the store contains %q", bad)
 		}
 	}
@@ -327,7 +361,7 @@ func TestTheStoreFileIsNotWorldReadable(t *testing.T) {
 
 	s, _ := Load()
 	_ = s.Add(aSlot(1))
-	if err := s.Save(); err != nil {
+	if err := s.save(); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := storePath()
@@ -348,7 +382,7 @@ func TestAFailedSaveLeavesNoHalfWrittenStore(t *testing.T) {
 
 	s, _ := Load()
 	_ = s.Add(aSlot(1))
-	if err := s.Save(); err != nil {
+	if err := s.save(); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := storePath()
@@ -365,7 +399,7 @@ func TestAFailedSaveLeavesNoHalfWrittenStore(t *testing.T) {
 			t.Fatalf("load %d: %v", i, err)
 		}
 		_ = s2.Add(aSlot(i + 2))
-		if err := s2.Save(); err != nil {
+		if err := s2.save(); err != nil {
 			t.Fatalf("save %d: %v", i, err)
 		}
 		if _, err := Load(); err != nil {
@@ -634,5 +668,371 @@ func TestAFailedMutationWritesNothing(t *testing.T) {
 	}
 	if len(got.Slots) != len(want.Slots) {
 		t.Errorf("a failed mutation wrote %d slots, want the original %d", len(got.Slots), len(want.Slots))
+	}
+}
+
+// The same catastrophe as a duplicate identity, from the other side:
+// two captures into one home means the second overwrites the first, and
+// the first account's rotating refresh token is destroyed. It is also a
+// deletion primitive — removing one slot takes the directory the other
+// is still using.
+func TestTwoSlotsCannotShareAManagedHome(t *testing.T) {
+	isolate(t)
+	s, _ := Load()
+
+	alice := aSlot(1)
+	alice.Home = "01-shared"
+	if err := s.Add(alice); err != nil {
+		t.Fatal(err)
+	}
+
+	// A different account, same directory, spelled the same.
+	bob := aSlot(2)
+	bob.Home = "01-shared"
+	if err := s.Add(bob); !errors.Is(err, ErrHomeAlreadyUsed) {
+		t.Fatalf("Add(bob) = %v, want ErrHomeAlreadyUsed", err)
+	}
+
+	// And spelled differently. A byte comparison misses this one.
+	carol := aSlot(3)
+	carol.Home = "./01-shared/../01-shared"
+	if err := s.Add(carol); !errors.Is(err, ErrHomeAlreadyUsed) {
+		t.Fatalf("Add(carol) = %v, want ErrHomeAlreadyUsed", err)
+	}
+
+	// Replace must not get there either.
+	dave := aSlot(4)
+	if err := s.Add(dave); err != nil {
+		t.Fatal(err)
+	}
+	dave.Home = "01-shared"
+	if err := s.Replace(dave); !errors.Is(err, ErrHomeAlreadyUsed) {
+		t.Fatalf("Replace = %v, want ErrHomeAlreadyUsed", err)
+	}
+}
+
+// A symlink passes every lexical check ever written. Review pointed a
+// slot home at ~/.codex through one and both HomePath and Validate
+// returned nil — a removal through it would have destroyed the user's
+// real login.
+func TestAHomeThatResolvesOutsideTheRootThroughASymlinkIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privilege on Windows")
+	}
+	home := isolate(t)
+
+	accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The thing a removal must never reach.
+	native := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(native, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(accounts, "01-x")
+	if err := os.Symlink(native, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	sl := aSlot(1)
+	sl.Home = "01-x"
+	if _, err := sl.HomePath(); err == nil {
+		t.Error("a home symlinked to the native Codex home resolved")
+	}
+	if err := sl.Validate(); err == nil {
+		t.Error("it validated")
+	}
+	s, _ := Load()
+	if err := s.Add(sl); err == nil {
+		t.Error("it was added to the store")
+	}
+}
+
+// A real directory inside the root still works — the symlink check must
+// not refuse everything, and on macOS the temp dir is itself reached
+// through /var -> /private/var.
+func TestARealHomeInsideTheRootStillResolves(t *testing.T) {
+	isolate(t)
+
+	accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(accounts, "01-person1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sl := aSlot(1)
+	if _, err := sl.HomePath(); err != nil {
+		t.Fatalf("a real directory under the accounts root was refused: %v", err)
+	}
+}
+
+// One account recorded twice under two spellings. The workspace half is
+// the sharper one: a cosmetic difference there was read affirmatively as
+// "two workspaces, two refresh tokens, this is fine".
+func TestCosmeticDifferencesDoNotAdmitASecondSlot(t *testing.T) {
+	isolate(t)
+
+	for name, mutate := range map[string]func(*Slot){
+		"upper-cased account id":   func(s *Slot) { s.AccountID = strings.ToUpper(s.AccountID) },
+		"trailing space":           func(s *Slot) { s.AccountID += " " },
+		"leading space":            func(s *Slot) { s.AccountID = " " + s.AccountID },
+		"non-breaking space":       func(s *Slot) { s.AccountID += " " },
+		"workspace trailing space": func(s *Slot) { s.WorkspaceID += " " },
+		"workspace upper-cased":    func(s *Slot) { s.WorkspaceID = strings.ToUpper(s.WorkspaceID) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := Load()
+			s.Slots = nil
+			first := aSlot(1)
+			if err := s.Add(first); err != nil {
+				t.Fatal(err)
+			}
+			second := aSlot(2)
+			second.AccountID = first.AccountID
+			second.WorkspaceID = first.WorkspaceID
+			second.Email = first.Email
+			mutate(&second)
+			// Refused is the requirement; WHICH guard fires is not.
+			// Padded ids are rejected by Validate before the duplicate
+			// check ever runs, and a stricter refusal arriving earlier is
+			// a better outcome than the one this test was written for.
+			err := s.Add(second)
+			if err == nil {
+				t.Fatalf("a second slot for one account was accepted (%s)", name)
+			}
+			if !errors.Is(err, ErrAccountAlreadyManaged) &&
+				!strings.Contains(err.Error(), "whitespace") &&
+				!strings.Contains(err.Error(), "control character") {
+				t.Errorf("Add = %v, want a duplicate or a validation refusal", err)
+			}
+			if len(s.Slots) != 1 {
+				t.Errorf("the store holds %d slots, want only the first", len(s.Slots))
+			}
+		})
+	}
+}
+
+// Whitespace and control bytes cannot be part of a real provider
+// identifier, and they are how one account gets recorded twice.
+func TestAnIdWithWhitespaceOrControlCharactersIsRefused(t *testing.T) {
+	isolate(t)
+
+	for name, mutate := range map[string]func(*Slot){
+		"account id padded":   func(s *Slot) { s.AccountID = " user-1 " },
+		"workspace padded":    func(s *Slot) { s.WorkspaceID = "ws-1\n" },
+		"account id with esc": func(s *Slot) { s.AccountID = "user-\x1b[2J1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			sl := aSlot(1)
+			mutate(&sl)
+			if err := sl.Validate(); err == nil {
+				t.Error("it validated")
+			}
+		})
+	}
+}
+
+// Add and Replace compare a CANDIDATE against the set; neither notices a
+// set that arrived broken — hand-edited, half-restored, or synced across
+// two machines.
+func TestAStoreThatArrivedBrokenIsRefusedNotGuessedAt(t *testing.T) {
+	isolate(t)
+
+	for name, body := range map[string]string{
+		"one slot number twice": `{"version":1,"slots":[
+			{"slot":1,"accountId":"a","home":"01-a"},
+			{"slot":1,"accountId":"b","home":"02-b"}]}`,
+		"one account twice": `{"version":1,"slots":[
+			{"slot":1,"accountId":"a","home":"01-a"},
+			{"slot":2,"accountId":"a","home":"02-b"}]}`,
+		"two slots one home": `{"version":1,"slots":[
+			{"slot":1,"accountId":"a","home":"01-a"},
+			{"slot":2,"accountId":"b","home":"01-a"}]}`,
+		"one alias twice": `{"version":1,"slots":[
+			{"slot":1,"accountId":"a","home":"01-a","alias":"w"},
+			{"slot":2,"accountId":"b","home":"02-b","alias":"w"}]}`,
+		"a record that escapes": `{"version":1,"slots":[
+			{"slot":1,"accountId":"a","home":"../../../.codex"}]}`,
+		"a slot numbered zero": `{"version":1,"slots":[
+			{"slot":0,"accountId":"a","home":"01-a"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := paths.EnsureProviderRoot(provider.Codex); err != nil {
+				t.Fatal(err)
+			}
+			path, _ := storePath()
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(); err == nil {
+				t.Error("a broken store loaded silently")
+			}
+		})
+	}
+}
+
+// A version this build does not understand is refused — including the
+// versions below the current one, which the first check's != happened to
+// cover and a > would not.
+func TestEveryUnknownStoreVersionIsRefused(t *testing.T) {
+	isolate(t)
+
+	for _, body := range []string{
+		`{"version":99,"slots":[]}`,
+		`{"version":0,"slots":[]}`,
+		`{"slots":[]}`,
+		`{}`,
+	} {
+		if _, err := paths.EnsureProviderRoot(provider.Codex); err != nil {
+			t.Fatal(err)
+		}
+		path, _ := storePath()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(); err == nil {
+			t.Errorf("version body %s was accepted", body)
+		}
+	}
+}
+
+// A slot number already in use is refused.
+func TestASlotNumberCannotBeClaimedTwice(t *testing.T) {
+	isolate(t)
+	s, _ := Load()
+
+	if err := s.Add(aSlot(1)); err != nil {
+		t.Fatal(err)
+	}
+	again := aSlot(2)
+	again.Slot = 1
+	if err := s.Add(again); !errors.Is(err, ErrSlotExists) {
+		t.Fatalf("Add = %v, want ErrSlotExists", err)
+	}
+}
+
+// Replace must validate what it stores, or it becomes the way a
+// traversal home or a slot number of zero gets in.
+func TestReplaceValidatesWhatItStores(t *testing.T) {
+	isolate(t)
+	s, _ := Load()
+	if err := s.Add(aSlot(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	bad := aSlot(1)
+	bad.Home = "../../../.codex"
+	if err := s.Replace(bad); err == nil {
+		t.Error("Replace stored a traversal home")
+	}
+	bad2 := aSlot(1)
+	bad2.AccountID = ""
+	if err := s.Replace(bad2); err == nil {
+		t.Error("Replace stored a record naming no account")
+	}
+}
+
+// Store code must never fabricate the one custody fact no observation
+// can establish.
+func TestAddNeverClaimsRefreshOwnershipOrAUsableToken(t *testing.T) {
+	isolate(t)
+	s, _ := Load()
+
+	sl := aSlot(1) // custody left zero, as a caller that has not verified would
+	if err := s.Add(sl); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Custody.RefreshOwned {
+		t.Error("Add claimed refresh ownership, which no observation can establish")
+	}
+	if got.Custody.AccessTokenUsable {
+		t.Error("Add claimed a usable access token without anything having tried one")
+	}
+	if got.Custody.Captured || got.Custody.IdentityVerified {
+		t.Error("Add claimed custody facts the caller did not assert")
+	}
+}
+
+// A failed write must leave the previous store intact, not truncated.
+// The earlier test named atomicity and only did sequential round-trips,
+// which a plain WriteFile passes identically.
+func TestAFailedWriteLeavesThePreviousStoreIntact(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permissions do not block writes the same way")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	isolate(t)
+
+	if err := Mutate(func(s *Store) error { return s.Add(aSlot(1)) }); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := storePath()
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Make the directory unwritable, so the temp file cannot be created
+	// and the rename can never happen.
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	err = Mutate(func(s *Store) error { return s.Add(aSlot(2)) })
+	if err == nil {
+		t.Fatal("a write into an unwritable directory reported success")
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the previous store is gone: %v", err)
+	}
+	if string(after) != string(before) {
+		t.Error("a failed write changed the stored file")
+	}
+	if _, err := Load(); err != nil {
+		t.Errorf("the store no longer parses after a failed write: %v", err)
+	}
+}
+
+// Slots are stored in slot order, so two saves of the same set produce
+// the same bytes and a diff of the file means something.
+func TestSlotsAreStoredInOrder(t *testing.T) {
+	isolate(t)
+
+	if err := Mutate(func(s *Store) error {
+		_ = s.Add(aSlot(3))
+		_ = s.Add(aSlot(1))
+		return s.Add(aSlot(2))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, sl := range got.Slots {
+		if sl.Slot != i+1 {
+			t.Fatalf("stored order is %v, want ascending", func() []int {
+				out := []int{}
+				for _, s := range got.Slots {
+					out = append(out, s.Slot)
+				}
+				return out
+			}())
+		}
 	}
 }

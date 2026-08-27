@@ -39,9 +39,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yatishgoel/cux/internal/atomicfile"
 	"github.com/yatishgoel/cux/internal/paths"
@@ -70,6 +72,13 @@ var ErrSlotExists = errors.New("codexstore: slot already in use")
 // and the loser of that race is permanently logged out — so a duplicate
 // is refused and explained, and adopting it has to be an explicit act.
 var ErrAccountAlreadyManaged = errors.New("codexstore: that Codex account is already managed")
+
+// ErrHomeAlreadyUsed means another slot already owns that directory.
+//
+// The same catastrophe as a duplicate identity, from the other side:
+// two captures into one home means the second overwrites the first, and
+// the first account's rotating refresh token is destroyed.
+var ErrHomeAlreadyUsed = errors.New("codexstore: another slot already uses that managed home")
 
 // Custody is how far cux has got with one slot's credentials.
 //
@@ -135,12 +144,29 @@ func (s Slot) Ref() provider.AccountRef {
 	}
 }
 
-// HomePath resolves the managed home against the current provider root.
+// HomePath resolves the managed home against the current provider root,
+// and refuses one that leaves the accounts directory.
 //
-// Errors rather than returning a path when the stored value tries to
-// leave the accounts directory. A slot record is data on disk that a
-// removal will later walk, so a home of "../../../.codex" is not a
-// corner case to tolerate — it is the shape of the attack.
+// # What this guarantees, and what it does not
+//
+// It refuses a stored value that is absolute, empty, the accounts
+// directory itself, or that traverses out of it lexically. A slot record
+// is data on disk that a removal will later walk, so "../../../.codex"
+// is not a corner case to tolerate — it is the shape of the attack.
+//
+// It ALSO refuses a path that exists and resolves, through symlinks, to
+// somewhere outside the accounts directory. That check needs the
+// filesystem and therefore only applies when the path is there; a
+// record naming a home that does not exist yet passes the lexical half
+// alone.
+//
+// So the residual obligation, stated HERE rather than on an unexported
+// helper: a caller that is about to DELETE must re-check immediately
+// before doing so. Nothing about a check performed now survives a
+// symlink created a moment later, and review demonstrated the cost —
+// pointing a slot home at a symlink to ~/.codex passed both HomePath
+// and Validate, and a removal through it would have destroyed the
+// user's real login.
 func (s Slot) HomePath() (string, error) {
 	accounts, err := paths.ProviderAccountsDir(provider.Codex)
 	if err != nil {
@@ -156,7 +182,39 @@ func (s Slot) HomePath() (string, error) {
 	if !within(accounts, full) {
 		return "", fmt.Errorf("codexstore: slot %d records a home outside the managed root", s.Slot)
 	}
+	// And where the filesystem can answer, ask it. A symlink passes
+	// every lexical check ever written.
+	if err := containedOnDisk(accounts, full); err != nil {
+		return "", fmt.Errorf("codexstore: slot %d: %w", s.Slot, err)
+	}
 	return full, nil
+}
+
+// containedOnDisk refuses a path that resolves outside base.
+//
+// Only meaningful when the path exists; a home that has not been created
+// yet cannot be resolved, and refusing on that basis would make it
+// impossible to record a slot before capturing into it.
+//
+// The base is resolved too: on macOS /var is a symlink to /private/var,
+// so comparing a resolved child against an unresolved base rejects every
+// legitimate path under a temp directory.
+func containedOnDisk(base, path string) error {
+	if _, err := os.Lstat(path); err != nil {
+		return nil // not there yet; the lexical check is all there is
+	}
+	realBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return nil // the base itself is not there yet
+	}
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("the recorded home cannot be resolved: %w", err)
+	}
+	if !within(realBase, realPath) {
+		return errors.New("the recorded home resolves outside the managed root")
+	}
+	return nil
 }
 
 // within reports whether child is base or lies under it.
@@ -210,16 +268,69 @@ func Load() (*Store, error) {
 		return nil, fmt.Errorf("codexstore: %s is version %d, and this cux understands %d",
 			storeFileName, s.Version, storeVersion)
 	}
+	if err := s.Check(); err != nil {
+		return nil, err
+	}
 	return &s, nil
 }
 
-// Save writes the managed set atomically.
+// Check refuses a store that already violates the invariants.
+//
+// Add and Replace compare a CANDIDATE against the set; neither notices a
+// set that arrived broken. Review showed what that costs: a file holding
+// one slot number twice loads silently, Get returns the first, Replace
+// rewrites only the first, and Remove hands a home to delete while a
+// second record survives pointing at a different one.
+//
+// A file like that is not hypothetical — a hand edit, a half-restored
+// backup, or ~/.cux synced across two machines all produce it. Refusing
+// is the same rule the version check already states: this file points at
+// credential material, and a misread pointer is a deletion in the wrong
+// directory.
+func (s *Store) Check() error {
+	seenSlot := map[int]bool{}
+	for i, sl := range s.Slots {
+		if err := sl.Validate(); err != nil {
+			return fmt.Errorf("codexstore: %s holds an unusable record: %w", storeFileName, err)
+		}
+		if seenSlot[sl.Slot] {
+			return fmt.Errorf("codexstore: %s holds slot %d more than once", storeFileName, sl.Slot)
+		}
+		seenSlot[sl.Slot] = true
+
+		for _, other := range s.Slots[i+1:] {
+			if sameAccount(sl, other) {
+				return fmt.Errorf("%w: slots %d and %d", ErrAccountAlreadyManaged, sl.Slot, other.Slot)
+			}
+		}
+		if existing, ok := s.sharingHome(sl, sl.Slot); ok && existing.Slot > sl.Slot {
+			return fmt.Errorf("%w: slots %d and %d", ErrHomeAlreadyUsed, sl.Slot, existing.Slot)
+		}
+		if sl.Alias != "" {
+			for _, other := range s.Slots[i+1:] {
+				if other.Alias == sl.Alias {
+					return fmt.Errorf("codexstore: alias %q is on slots %d and %d",
+						sl.Alias, sl.Slot, other.Slot)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// save writes the managed set atomically.
 //
 // Atomic because a half-written store is worse than none: it points at
 // credential directories, and a truncated one either loses a slot cux
 // created — orphaning a managed home nothing will ever clean up — or
 // gains a partial record a removal might walk.
-func (s *Store) Save() error {
+// UNEXPORTED, so Mutate is the only way to write. Mutate argues that
+// "the caller must lock" is a rule which holds until somebody writes the
+// second caller — leaving Save exported would have made that argument
+// and then left the footgun beside it. Review found exactly that gap:
+// s, _ := Load(); s.Add(x); s.Save() is the lost update Mutate exists to
+// prevent, spelled out in three lines.
+func (s *Store) save() error {
 	path, err := storePath()
 	if err != nil {
 		return err
@@ -290,15 +401,93 @@ func (s *Store) FindByRef(ref provider.AccountRef) (Slot, bool) {
 // present and differ.
 func (s *Store) conflicting(cand Slot, ignoreSlot int) (Slot, bool) {
 	for _, sl := range s.Slots {
-		if sl.Slot == ignoreSlot || sl.AccountID != cand.AccountID {
+		if sl.Slot == ignoreSlot {
 			continue
 		}
-		if sl.WorkspaceID != "" && cand.WorkspaceID != "" && sl.WorkspaceID != cand.WorkspaceID {
-			continue // two workspaces, two logins, two refresh tokens
+		if !sameAccount(sl, cand) {
+			continue
 		}
 		return sl, true
 	}
 	return Slot{}, false
+}
+
+// sameAccount reports whether two records would share a refresh
+// lifecycle.
+//
+// Normalised, not byte-exact. Review admitted a second slot for one
+// account six ways — "USER-ABC", a trailing space, a leading space, a
+// non-breaking space, and case or spacing differences in the WORKSPACE.
+// That last group is the sharper half: a cosmetic difference there was
+// read AFFIRMATIVELY as "two workspaces, so two refresh tokens, this is
+// fine", which is the permissive direction on the one question that must
+// never be answered permissively by accident.
+//
+// Folding case could in principle merge two genuinely distinct accounts
+// whose ids differ only in case. That is vanishingly unlikely for
+// opaque provider identifiers, and the failure it would cause — cux
+// refusing to add a second account — is recoverable. The failure it
+// prevents is not.
+func sameAccount(a, b Slot) bool {
+	if normaliseID(a.AccountID) != normaliseID(b.AccountID) {
+		return false
+	}
+	wa, wb := normaliseID(a.WorkspaceID), normaliseID(b.WorkspaceID)
+	if wa != "" && wb != "" && wa != wb {
+		return false // two workspaces, two logins, two refresh tokens
+	}
+	return true
+}
+
+// normaliseID folds the differences that cannot distinguish two real
+// provider identifiers.
+func normaliseID(s string) string {
+	return strings.ToLower(strings.TrimFunc(s, unicode.IsSpace))
+}
+
+// sharingHome reports a slot whose managed home resolves to the
+// candidate's.
+//
+// The same catastrophe as two slots holding one identity, reached from
+// the other side: two captures both write <home>/auth.json, the second
+// overwrites the first, and the first account's rotating refresh token
+// is destroyed. It is also a deletion primitive — removing one slot
+// takes the directory the other is still using.
+//
+// Compared on the RESOLVED path, not the stored string. Review got
+// three slots onto one directory using "01-shared" twice and
+// "./01-shared/../01-shared" once, all three Adds returning nil.
+func (s *Store) sharingHome(cand Slot, ignoreSlot int) (Slot, bool) {
+	want, err := cand.HomePath()
+	if err != nil {
+		return Slot{}, false // an unusable home is Validate's business
+	}
+	for _, sl := range s.Slots {
+		if sl.Slot == ignoreSlot {
+			continue
+		}
+		got, err := sl.HomePath()
+		if err != nil {
+			continue
+		}
+		if samePath(got, want) {
+			return sl, true
+		}
+	}
+	return Slot{}, false
+}
+
+// samePath compares two cleaned paths, case-insensitively where the
+// platform is.
+//
+// Windows folds case and strips trailing dots and spaces, so "x", "X",
+// "x." and "x " are one directory there and four strings here.
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // FindByAlias returns the slot with an alias.
@@ -347,6 +536,9 @@ func (s *Store) Add(sl Slot) error {
 	if existing, ok := s.conflicting(sl, 0); ok {
 		return fmt.Errorf("%w: it is slot %d", ErrAccountAlreadyManaged, existing.Slot)
 	}
+	if existing, ok := s.sharingHome(sl, 0); ok {
+		return fmt.Errorf("%w: slot %d already uses that home", ErrHomeAlreadyUsed, existing.Slot)
+	}
 	if err := s.checkAlias(sl, 0); err != nil {
 		return err
 	}
@@ -380,6 +572,9 @@ func (s *Store) Replace(sl Slot) error {
 	}
 	if existing, ok := s.conflicting(sl, sl.Slot); ok {
 		return fmt.Errorf("%w: it is slot %d", ErrAccountAlreadyManaged, existing.Slot)
+	}
+	if existing, ok := s.sharingHome(sl, sl.Slot); ok {
+		return fmt.Errorf("%w: slot %d already uses that home", ErrHomeAlreadyUsed, existing.Slot)
 	}
 	if err := s.checkAlias(sl, sl.Slot); err != nil {
 		return err
@@ -419,6 +614,20 @@ func (s Slot) Validate() error {
 	// different one when the user changes it.
 	if s.AccountID == "" {
 		return fmt.Errorf("codexstore: slot %d names no Codex account id", s.Slot)
+	}
+	// Surrounding whitespace and control bytes cannot be part of a real
+	// provider identifier, and they are how one account gets recorded
+	// twice under two spellings.
+	for name, v := range map[string]string{"account id": s.AccountID, "workspace id": s.WorkspaceID} {
+		if v == "" {
+			continue
+		}
+		if strings.TrimFunc(v, unicode.IsSpace) != v {
+			return fmt.Errorf("codexstore: slot %d's %s has surrounding whitespace", s.Slot, name)
+		}
+		if strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			return fmt.Errorf("codexstore: slot %d's %s contains a control character", s.Slot, name)
+		}
 	}
 	if err := s.Ref().Valid(); err != nil {
 		return fmt.Errorf("codexstore: slot %d: %v", s.Slot, err)
@@ -468,5 +677,5 @@ func Mutate(change func(*Store) error) error {
 	if err := change(s); err != nil {
 		return err
 	}
-	return s.Save()
+	return s.save()
 }
