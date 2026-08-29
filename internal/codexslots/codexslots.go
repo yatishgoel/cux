@@ -36,6 +36,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/yatishgoel/cux/internal/codexstore"
 	"github.com/yatishgoel/cux/internal/paths"
@@ -50,6 +52,10 @@ var afterChecks = func() {}
 // ErrHomeNotOurs means the recorded home is not a directory cux may
 // delete. It is deliberately one error for every way that can be true:
 // a caller should refuse, not branch.
+// ErrSlotChanged means the slot stopped naming the account the caller
+// expected between reading it and acting on it.
+var ErrSlotChanged = errors.New("codexslots: the slot changed before it could be removed")
+
 var ErrHomeNotOurs = errors.New("codexslots: the recorded home is not a directory cux owns")
 
 // Entry is one slot as `list` sees it.
@@ -136,12 +142,26 @@ func SetAlias(slot int, alias string) error {
 // removal is the one that makes the document fail its consistency
 // check. A remove that cannot open a broken store is a remove that
 // cannot fix anything.
-func Remove(slot int) (codexstore.Slot, error) {
+func Remove(slot int, expectAccountID string) (codexstore.Slot, error) {
 	var out codexstore.Slot
 	err := codexstore.Repair(func(s *codexstore.Store) error {
 		sl, err := s.Get(slot)
 		if err != nil {
 			return err
+		}
+		// The caller says which account it believes is in this slot, and
+		// that belief is re-checked HERE, under the lock.
+		//
+		// List is lock-free on purpose, so an interactive confirmation
+		// reads the store, shows the user an account, and waits for a
+		// keystroke. In that gap another process can remove this slot
+		// and a capture can reallocate the number — NextSlot hands back
+		// the lowest free one — and the "y" would then destroy an
+		// account the user was never shown. Review found it; an empty
+		// expectation means the caller genuinely has none.
+		if expectAccountID != "" && sl.AccountID != expectAccountID {
+			return fmt.Errorf("%w: slot %d now holds a different account than the one you were shown",
+				ErrSlotChanged, slot)
 		}
 		if err := deleteHome(s, sl); err != nil {
 			return err
@@ -160,6 +180,19 @@ func Remove(slot int) (codexstore.Slot, error) {
 
 // deleteHome removes one slot's directory, or refuses and removes
 // nothing.
+//
+// The accounts directory is opened ONCE, up front, and every step after
+// that — the checks and the deletion — goes through that one handle.
+//
+// That ordering is the fix for a real defect review found. Opening the
+// root after the checks meant os.OpenRoot resolved a PATH, following
+// symlinks, at the end of the window the checks had already opened:
+// replace ~/.cux/providers/codex/accounts with a symlink to ~/.codex in
+// that gap and the kernel barrier is enforced perfectly, relative to
+// the wrong tree. The reviewer deleted the user's real native
+// credential that way. An open directory handle cannot be redirected
+// after the fact, so anchoring both halves to it removes the window
+// rather than backstopping it.
 func deleteHome(s *codexstore.Store, sl codexstore.Slot) error {
 	accounts, err := paths.ProviderAccountsDir(provider.Codex)
 	if err != nil {
@@ -169,19 +202,35 @@ func deleteHome(s *codexstore.Store, sl codexstore.Slot) error {
 	// with .. that climbs out, and a home that resolves outside the
 	// accounts root. It is the reason "../../../.codex" never reaches
 	// the checks below.
+	//
+	// Wrapped, so every refusal in this function is one class. The
+	// package doc promises a caller can refuse rather than branch, and
+	// this is the arm that catches the worst records. Returning the bare
+	// store error here meant the CLI's loud "nothing was deleted" branch
+	// never fired for exactly those.
 	home, err := sl.HomePath()
 	if err != nil {
-		// Wrapped, so every refusal in this function is one class. The
-		// package doc promises a caller can refuse rather than branch,
-		// and this is the arm that catches the worst records — an
-		// absolute path to ~/.codex, a "../../.." that climbs out, a
-		// symlink resolving outside the root. Returning the bare store
-		// error here meant the CLI's loud "nothing was deleted" branch
-		// never fired for exactly those.
 		return fmt.Errorf("%w: %v", ErrHomeNotOurs, err)
 	}
+	rel, err := filepath.Rel(accounts, home)
+	if err != nil {
+		// Unreachable in practice — home is filepath.Join(accounts, ...)
+		// so both are absolute and share a root. Kept because "cannot
+		// express this as a path inside the root" is exactly the
+		// condition that must not fall through to a delete.
+		return fmt.Errorf("%w: slot %d's home is not under the managed root", ErrHomeNotOurs, sl.Slot)
+	}
 
-	fi, err := os.Lstat(home)
+	root, err := os.OpenRoot(accounts)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil // no accounts directory, so nothing to delete
+		}
+		return fmt.Errorf("%w: the managed root cannot be opened: %v", ErrHomeNotOurs, err)
+	}
+	defer root.Close() //nolint:errcheck
+
+	fi, err := root.Lstat(rel)
 	if os.IsNotExist(err) {
 		// Nothing to delete. Not an error: this is what a capture that
 		// failed after its store write leaves behind, and refusing here
@@ -189,7 +238,11 @@ func deleteHome(s *codexstore.Store, sl codexstore.Slot) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("codexslots: cannot examine the managed home: %w", err)
+		// Wrapped like the rest. A home containing a NUL byte reached
+		// here as a bare error, and the CLI dropped its "nothing was
+		// deleted" line for it — nothing was deleted, but the user was
+		// not told so.
+		return fmt.Errorf("%w: slot %d's home cannot be examined: %v", ErrHomeNotOurs, sl.Slot, err)
 	}
 	// Lstat, so a symlink is seen as a symlink rather than as whatever
 	// it points at.
@@ -211,47 +264,27 @@ func deleteHome(s *codexstore.Store, sl codexstore.Slot) error {
 	// and the store can hold that state — a hand edit or a merged sync
 	// reaches it, which is why Inspect reports it rather than refusing
 	// to load.
-	if other, ok := sharesHome(s, sl); ok {
+	if other, ok := sharesHome(s, sl, accounts, home); ok {
 		return fmt.Errorf("%w: slot %d resolves to the same directory as slot %d; nothing was deleted",
 			ErrHomeNotOurs, sl.Slot, other)
 	}
 
-	rel, err := filepath.Rel(accounts, home)
-	if err != nil {
-		return fmt.Errorf("%w: slot %d's home is not under the managed root", ErrHomeNotOurs, sl.Slot)
-	}
-
-	// A seam, and the only way to test what the backstop is for.
-	//
-	// Every check above reads the filesystem and then acts on it, which
-	// is a TOCTOU by construction: a symlink planted in the gap makes
-	// all of them describe a directory that is no longer there. That
-	// gap is real but unreachable from a test that cannot get inside
-	// it — so this is where a test gets inside it.
+	// A seam, and the only way to test what the barrier is for. Every
+	// check above reads the filesystem and then acts on it; a test needs
+	// to get inside that window to show the handle closes it.
 	afterChecks()
 
-	// And the backstop, for the components the checks above cannot
-	// speak for.
+	// The deletion, through the same handle the checks used. Every
+	// component of rel is resolved by the kernel relative to that open
+	// directory and anything escaping it is refused there.
 	//
-	// Be exact about what this buys, because it is less than it looks.
-	// Go's RemoveAll unlinks a symlink rather than recursing through it,
-	// so for a single-component rel — which is every home capture
+	// Be exact about what this buys on its own, because it is less than
+	// it looks: Go's RemoveAll unlinks a symlink rather than recursing
+	// through it, so for a single-component rel — every home capture
 	// creates — plain os.RemoveAll is already safe, and sabotage
-	// confirms swapping this for it changes nothing.
-	//
-	// It earns its place on a MULTI-component home. Slot.Home may be
-	// "sub/dir": HomePath validates the whole path, but between that
-	// check and this line an intermediate component can be replaced with
-	// a symlink pointing anywhere, and plain RemoveAll would follow it
-	// out of the tree. os.Root resolves every component relative to the
-	// opened directory and refuses what escapes, which is a guarantee
-	// from the kernel rather than one from a check that already ran.
-	root, err := os.OpenRoot(accounts)
-	if err != nil {
-		return fmt.Errorf("codexslots: cannot open the managed root: %w", err)
-	}
-	defer root.Close() //nolint:errcheck
-
+	// confirms substituting it changes nothing. It earns its place on a
+	// MULTI-component home, where an intermediate component can be
+	// replaced with a symlink between the check and the delete.
 	if err := root.RemoveAll(rel); err != nil {
 		return fmt.Errorf("codexslots: cannot remove slot %d's home: %w", sl.Slot, err)
 	}
@@ -260,36 +293,94 @@ func deleteHome(s *codexstore.Store, sl codexstore.Slot) error {
 
 // sharesHome reports another slot resolving to the same directory.
 //
-// codexstore refuses to CREATE this state, and Check refuses to load
-// one that has it — but Remove runs under Repair precisely so it can
-// open such a store, so it has to ask again here rather than assume the
-// load already refused.
-func sharesHome(s *codexstore.Store, sl codexstore.Slot) (int, bool) {
-	want, err := sl.HomePath()
-	if err != nil {
-		return 0, false
+// Two things here are deliberate, and both were wrong until review.
+//
+// It compares by INDEX, not slot number. Remove runs under Repair so a
+// store holding one slot number twice can be opened at all — and a twin
+// with the same number was skipped by the "not me" test every time,
+// which is the one case where a shared directory is most likely.
+//
+// And it FAILS CLOSED. Every error path used to `continue`, meaning a
+// record cux could not resolve was treated as proof of no conflict.
+// That is backwards for a guard protecting a single-use refresh token:
+// a twin naming the same directory by ABSOLUTE path — the natural thing
+// a hand-editor writes — was invisible, and its credential was deleted
+// with a success message. When another record cannot be resolved, it is
+// compared lexically instead of dismissed.
+func sharesHome(s *codexstore.Store, sl codexstore.Slot, accounts, home string) (int, bool) {
+	self := -1
+	for i := range s.Slots {
+		if sameRecord(s.Slots[i], sl) {
+			self = i
+			break
+		}
 	}
-	wantReal, err := filepath.EvalSymlinks(want)
-	if err != nil {
-		return 0, false
-	}
-	for _, other := range s.Slots {
-		if other.Slot == sl.Slot {
+	homeReal, haveReal := realPath(home)
+
+	for i, other := range s.Slots {
+		if i == self {
 			continue
 		}
 		got, err := other.HomePath()
 		if err != nil {
-			continue
-		}
-		gotReal, err := filepath.EvalSymlinks(got)
-		if err != nil {
-			continue
-		}
-		if fa, err := os.Stat(wantReal); err == nil {
-			if fb, err := os.Stat(gotReal); err == nil && os.SameFile(fa, fb) {
+			// Unresolvable, so ask the only question still available:
+			// could this string name the same directory anyway?
+			if lexicallySame(accounts, other.Home, home) {
 				return other.Slot, true
 			}
+			continue
+		}
+		if lexicallySame(accounts, other.Home, home) {
+			return other.Slot, true
+		}
+		if !haveReal {
+			continue
+		}
+		if gotReal, ok := realPath(got); ok && os.SameFile(homeReal, gotReal) {
+			return other.Slot, true
 		}
 	}
 	return 0, false
+}
+
+// sameRecord identifies the record being removed among records that may
+// share its slot number.
+func sameRecord(a, b codexstore.Slot) bool {
+	return a.Slot == b.Slot && a.AccountID == b.AccountID &&
+		a.WorkspaceID == b.WorkspaceID && a.Home == b.Home
+}
+
+// realPath resolves a path far enough to compare it with os.SameFile.
+func realPath(p string) (os.FileInfo, bool) {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return nil, false
+	}
+	fi, err := os.Stat(resolved)
+	if err != nil {
+		return nil, false
+	}
+	return fi, true
+}
+
+// lexicallySame asks whether a raw recorded home could name the same
+// directory as want, without needing either to exist.
+//
+// This is what catches the record HomePath refuses. An absolute home is
+// compared as written; a relative one is joined to the accounts root the
+// way HomePath would have. Case is folded where the platform folds it,
+// for the same reason codexstore.samePath does.
+func lexicallySame(accounts, raw, want string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return false
+	}
+	got := raw
+	if !filepath.IsAbs(got) {
+		got = filepath.Join(accounts, got)
+	}
+	got, want = filepath.Clean(got), filepath.Clean(want)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(got, want)
+	}
+	return got == want
 }

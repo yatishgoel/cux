@@ -62,6 +62,10 @@ const storeFileName = "accounts.json"
 // ErrSlotMissing means no managed slot matches.
 var ErrSlotMissing = errors.New("codexstore: no such Codex slot")
 
+// ErrSlotAmbiguous means the document holds one slot number more than
+// once, so naming that number does not name a record.
+var ErrSlotAmbiguous = errors.New("codexstore: that slot number is in the store more than once")
+
 // ErrSlotExists means the slot number is already taken.
 var ErrSlotExists = errors.New("codexstore: slot already in use")
 
@@ -481,12 +485,27 @@ func (s *Store) save() error {
 
 // Get returns one slot.
 func (s *Store) Get(slot int) (Slot, error) {
+	var found []Slot
 	for _, sl := range s.Slots {
 		if sl.Slot == slot {
-			return sl, nil
+			found = append(found, sl)
 		}
 	}
-	return Slot{}, ErrSlotMissing
+	switch len(found) {
+	case 0:
+		return Slot{}, ErrSlotMissing
+	case 1:
+		return found[0], nil
+	}
+	// Ambiguous, so nobody gets a slot. Check refuses to LOAD a document
+	// holding one number twice, but Repair opens one deliberately, and
+	// returning the first match there meant a destructive command acted
+	// on whichever record happened to be earlier in the file. Review
+	// showed the confirmation prompt printing BOTH accounts and the
+	// removal then deleting the first — a user who meant one lost the
+	// other.
+	return Slot{}, fmt.Errorf("%w: %s holds slot %d %d times",
+		ErrSlotAmbiguous, storeFileName, slot, len(found))
 }
 
 // FindByRef returns the slot holding an identity.

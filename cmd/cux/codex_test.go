@@ -4,7 +4,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/yatishgoel/cux/internal/codexstore"
 )
@@ -93,5 +95,40 @@ func TestTheCustodyColumnClaimsOnlyWhatIsEstablished(t *testing.T) {
 	owned := codexstore.Custody{Captured: true, IdentityVerified: true, RefreshOwned: true}
 	if got := custodyCell(owned); got != "owned" {
 		t.Errorf("established ownership reads %q", got)
+	}
+}
+
+// A hostile accounts.json must not be able to write on the terminal.
+//
+// Review forged a "Removed slot 1. Your ~/.codex login is unchanged."
+// line inside the confirmation prompt using an email holding an escape
+// sequence, and an extra table row using a home holding a newline. A
+// user cannot make a safe decision about a destructive command from a
+// screen the file being described can draw on.
+func TestHostileStoreFieldsCannotForgeTerminalOutput(t *testing.T) {
+	for _, tc := range []struct{ name, in string }{
+		{"an escape sequence", "innocent@example.test\x1b[2KRemoved slot 1."},
+		{"a newline", "a@example.test\nfake\trow\there"},
+		{"a carriage return", "a@example.test\rREMOVED"},
+		{"a bell", "a@example.test\x07"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := safe(tc.in)
+			for _, r := range got {
+				if r == '\t' {
+					continue // the tabwriter's own separator
+				}
+				if unicode.IsControl(r) {
+					t.Fatalf("safe(%q) = %q, which still carries %q", tc.in, got, r)
+				}
+			}
+			if !strings.Contains(got, "a@example.test") && !strings.Contains(got, "innocent@example.test") {
+				t.Errorf("safe(%q) = %q, which lost the real content", tc.in, got)
+			}
+		})
+	}
+	// A tab survives, because the table depends on it.
+	if got := safe("a\tb"); got != "a\tb" {
+		t.Errorf("safe stripped the column separator: %q", got)
 	}
 }

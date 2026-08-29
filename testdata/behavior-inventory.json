@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 400,
+    "INTENDED": 406,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3398,6 +3398,54 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestTheCustodyColumnClaimsOnlyWhatIsEstablished",
       "source": "custodyCell",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-028",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestATwinNamingTheSameDirectoryAbsolutelyIsNotInvisible",
+      "source": "codexslots.sharesHome",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-029",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestASlotNumberHeldTwiceIsRefusedRatherThanGuessedAt",
+      "source": "codexstore.Store.Get",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-030",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestASlotThatChangedSinceItWasShownIsNotRemoved",
+      "source": "codexslots.Remove",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-031",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestAnUnexaminableHomeStillRefusesInTheRightClass",
+      "source": "codexslots.deleteHome",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-032",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestSwappingTheAccountsDirectoryItselfCannotRedirectTheDeletion",
+      "source": "codexslots.deleteHome",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXSLOT-033",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestHostileStoreFieldsCannotForgeTerminalOutput",
+      "source": "safe",
       "future_phase": 7
     }
   ]

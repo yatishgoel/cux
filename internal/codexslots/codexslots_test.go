@@ -104,7 +104,7 @@ func TestRemoveDeletesTheSlotAndItsHome(t *testing.T) {
 	seed(t, 1, "user-a", "01-a", true)
 	seed(t, 2, "user-b", "02-b", true)
 
-	got, err := Remove(1)
+	got, err := Remove(1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestRemoveDeletesTheSlotAndItsHome(t *testing.T) {
 func TestRemovingASlotThatIsNotThereSaysSo(t *testing.T) {
 	isolate(t)
 	seed(t, 1, "user-a", "01-a", true)
-	if _, err := Remove(9); !errors.Is(err, codexstore.ErrSlotMissing) {
+	if _, err := Remove(9, ""); !errors.Is(err, codexstore.ErrSlotMissing) {
 		t.Fatalf("Remove(9) = %v, want ErrSlotMissing", err)
 	}
 	if _, err := os.Stat(filepath.Join(accountsDir(t), "01-a", "auth.json")); err != nil {
@@ -145,7 +145,7 @@ func TestRemovingASlotThatIsNotThereSaysSo(t *testing.T) {
 func TestASlotWhoseHomeWasNeverCreatedIsStillRemovable(t *testing.T) {
 	isolate(t)
 	seed(t, 1, "user-a", "01-a", false)
-	if _, err := Remove(1); err != nil {
+	if _, err := Remove(1, ""); err != nil {
 		t.Fatalf("removing a dangling record: %v", err)
 	}
 	entries, _ := List()
@@ -201,7 +201,7 @@ func TestHostileHomeMetadataIsRefusedAndNothingIsDeleted(t *testing.T) {
 			accounts := accountsDir(t)
 			seed(t, 1, "user-a", tc.home(t, native, accounts), false)
 
-			_, err := Remove(1)
+			_, err := Remove(1, "")
 			if err == nil {
 				t.Fatal("a hostile home record was followed")
 			}
@@ -241,7 +241,7 @@ func TestRemovingOneOfTwoSlotsSharingADirectoryIsRefused(t *testing.T) {
 	}
 	seed(t, 2, "user-b", "02-alias", false)
 
-	if _, err := Remove(2); !errors.Is(err, ErrHomeNotOurs) {
+	if _, err := Remove(2, ""); !errors.Is(err, ErrHomeNotOurs) {
 		t.Fatalf("Remove(2) = %v, want ErrHomeNotOurs", err)
 	}
 	if _, err := os.Stat(filepath.Join(accounts, "01-shared", "auth.json")); err != nil {
@@ -281,7 +281,7 @@ func TestABrokenStoreCanStillBeListedAndRepaired(t *testing.T) {
 		t.Error("list showed a duplicated account without saying so")
 	}
 
-	if _, err := Remove(2); err != nil {
+	if _, err := Remove(2, ""); err != nil {
 		t.Fatalf("removing the duplicate: %v", err)
 	}
 	if _, err := codexstore.Load(); err != nil {
@@ -334,7 +334,7 @@ func TestAHomeThatIsASymlinkToAnUnclaimedDirectoryIsRefused(t *testing.T) {
 	}
 	seed(t, 1, "user-a", "01-link", false)
 
-	_, err := Remove(1)
+	_, err := Remove(1, "")
 	if !errors.Is(err, ErrHomeNotOurs) {
 		t.Fatalf("Remove = %v, want ErrHomeNotOurs", err)
 	}
@@ -359,7 +359,7 @@ func TestTwoSlotsOnOneDirectoryWithoutASymlinkIsRefused(t *testing.T) {
 	seed(t, 1, "user-a", "01-shared", true)
 	seed(t, 2, "user-b", "./01-shared/../01-shared", false)
 
-	if _, err := Remove(2); !errors.Is(err, ErrHomeNotOurs) {
+	if _, err := Remove(2, ""); !errors.Is(err, ErrHomeNotOurs) {
 		t.Fatalf("Remove(2) = %v, want ErrHomeNotOurs", err)
 	}
 	if _, err := os.Stat(filepath.Join(accounts, "01-shared", "auth.json")); err != nil {
@@ -396,7 +396,7 @@ func TestAFailedDeletionLeavesTheRecordInPlace(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(home, 0o700) })
 
-	if _, err := Remove(1); err == nil {
+	if _, err := Remove(1, ""); err == nil {
 		t.Fatal("removal reported success with an undeletable home")
 	}
 	if err := os.Chmod(home, 0o700); err != nil {
@@ -468,7 +468,7 @@ func TestASymlinkPlantedAfterTheChecksCannotRedirectTheDeletion(t *testing.T) {
 	}
 	t.Cleanup(func() { afterChecks = old })
 
-	_, _ = Remove(1)
+	_, _ = Remove(1, "")
 
 	if !swapped {
 		t.Fatal("the seam never ran, so this test asserts nothing")
@@ -499,7 +499,7 @@ func TestAFailedSaveLeavesNoHomeWithoutARecord(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
 
-	_, removeErr := Remove(1)
+	_, removeErr := Remove(1, "")
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,144 @@ func TestAFailedSaveLeavesNoHomeWithoutARecord(t *testing.T) {
 		t.Error("list reports the home as present when it was deleted")
 	}
 	// And it is removable a second time, so the state is not a dead end.
-	if _, err := Remove(1); err != nil {
+	if _, err := Remove(1, ""); err != nil {
 		t.Errorf("the dangling record could not be cleared: %v", err)
 	}
+}
+
+// A twin record naming the same directory by ABSOLUTE path.
+//
+// Review's HIGH-1. sharesHome used to `continue` past any record whose
+// HomePath failed, so a record cux could not resolve was treated as
+// proof of no conflict — for a guard protecting a single-use refresh
+// token, exactly backwards. An absolute home is the natural thing a
+// hand-editor writes, and the twin's credential was deleted with a
+// success message.
+func TestATwinNamingTheSameDirectoryAbsolutelyIsNotInvisible(t *testing.T) {
+	isolate(t)
+	accounts := accountsDir(t)
+	seed(t, 1, "user-a", "01-shared", true)
+
+	// Slot 2 names the same directory the one way HomePath refuses.
+	if err := codexstore.Repair(func(s *codexstore.Store) error {
+		s.Slots = append(s.Slots, codexstore.Slot{
+			Slot: 2, AccountID: "user-b", WorkspaceID: "ws-1",
+			Email: "b@example.test", Home: filepath.Join(accounts, "01-shared"),
+			AddedAt: time.Now().UTC(),
+			Custody: codexstore.Custody{Captured: true},
+		})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Remove(1, ""); !errors.Is(err, ErrHomeNotOurs) {
+		t.Fatalf("Remove(1) = %v, want ErrHomeNotOurs", err)
+	}
+	if _, err := os.Stat(filepath.Join(accounts, "01-shared", "auth.json")); err != nil {
+		t.Errorf("the twin's credential was destroyed: %v", err)
+	}
+}
+
+// The same, for a twin that shares a directory while carrying the SAME
+// slot number. sharesHome identified records by slot number, so the twin
+// was skipped by the "not me" test every time — and Repair exists
+// precisely so a store holding one number twice can be opened.
+func TestASlotNumberHeldTwiceIsRefusedRatherThanGuessedAt(t *testing.T) {
+	isolate(t)
+	accounts := accountsDir(t)
+	seed(t, 2, "user-a", "02-a", true)
+	seed(t, 2, "user-b", "02-b", true)
+
+	_, err := Remove(2, "")
+	if !errors.Is(err, codexstore.ErrSlotAmbiguous) {
+		t.Fatalf("Remove(2) = %v, want ErrSlotAmbiguous", err)
+	}
+	for _, home := range []string{"02-a", "02-b"} {
+		if _, err := os.Stat(filepath.Join(accounts, home, "auth.json")); err != nil {
+			t.Errorf("%s was destroyed by an ambiguous removal: %v", home, err)
+		}
+	}
+}
+
+// The confirmation prompt reads without the lock, so the slot can be
+// reassigned while the user is deciding. The account they were SHOWN is
+// carried into the locked removal and re-checked there.
+func TestASlotThatChangedSinceItWasShownIsNotRemoved(t *testing.T) {
+	isolate(t)
+	accounts := accountsDir(t)
+	seed(t, 1, "user-a", "01-a", true)
+
+	// The user was shown user-a; by the time they answer, slot 1 holds
+	// someone else.
+	if err := codexstore.Repair(func(s *codexstore.Store) error {
+		s.Slots[0].AccountID = "user-someone-else"
+		s.Slots[0].Email = "else@example.test"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Remove(1, "user-a"); !errors.Is(err, ErrSlotChanged) {
+		t.Fatalf("Remove = %v, want ErrSlotChanged", err)
+	}
+	if _, err := os.Stat(filepath.Join(accounts, "01-a", "auth.json")); err != nil {
+		t.Errorf("an account the user was never shown was destroyed: %v", err)
+	}
+	// And the expectation is optional: no expectation, no refusal.
+	if _, err := Remove(1, ""); err != nil {
+		t.Errorf("removal with no expectation was refused: %v", err)
+	}
+}
+
+// A home with a NUL byte: nothing is deleted either way, but the
+// refusal must still carry ErrHomeNotOurs or the CLI drops its
+// "nothing was deleted" line for exactly the record that most needs it.
+func TestAnUnexaminableHomeStillRefusesInTheRightClass(t *testing.T) {
+	isolate(t)
+	seed(t, 1, "user-a", "01-a\x00", false)
+	if _, err := Remove(1, ""); !errors.Is(err, ErrHomeNotOurs) {
+		t.Fatalf("Remove = %v, want ErrHomeNotOurs", err)
+	}
+}
+
+// Review's HIGH-2. The accounts directory itself is replaced with a
+// symlink to the native Codex home inside the race window. Resolving
+// the root as a PATH after the checks meant the kernel barrier was
+// enforced perfectly against the wrong tree, and the reviewer deleted
+// the user's real credential that way. An open handle cannot be
+// redirected after the fact.
+func TestSwappingTheAccountsDirectoryItselfCannotRedirectTheDeletion(t *testing.T) {
+	isolate(t)
+	native := nativeCodex(t)
+	accounts := accountsDir(t)
+
+	// A home shaped so the same relative name exists in both trees.
+	if err := os.MkdirAll(filepath.Join(accounts, "auth.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, 1, "user-a", "auth.json", false)
+
+	swapped := false
+	old := afterChecks
+	afterChecks = func() {
+		if swapped {
+			return
+		}
+		swapped = true
+		if err := os.RemoveAll(accounts); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(native, accounts); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	t.Cleanup(func() { afterChecks = old })
+
+	_, _ = Remove(1, "")
+
+	if !swapped {
+		t.Fatal("the seam never ran, so this test asserts nothing")
+	}
+	assertNativeIntact(t, native)
 }

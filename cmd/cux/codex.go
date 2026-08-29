@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"github.com/yatishgoel/cux/internal/codexslots"
 	"github.com/yatishgoel/cux/internal/codexstore"
@@ -127,8 +128,8 @@ func cmdCodexList(args []string) {
 	fmt.Fprintln(w, "SLOT\tALIAS\tEMAIL\tHOME\tCUSTODY")
 	for _, e := range entries {
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n",
-			e.Slot.Slot, dashIfEmpty(e.Slot.Alias), dashIfEmpty(e.Slot.Email),
-			homeCell(e), custodyCell(e.Slot.Custody))
+			e.Slot.Slot, safe(dashIfEmpty(e.Slot.Alias)), safe(dashIfEmpty(e.Slot.Email)),
+			safe(homeCell(e)), custodyCell(e.Slot.Custody))
 	}
 	_ = w.Flush()
 
@@ -137,7 +138,7 @@ func cmdCodexList(args []string) {
 	// what to do about them.
 	for _, e := range entries {
 		for _, p := range e.Problems {
-			fmt.Fprintf(os.Stderr, "slot %d: %v\n", e.Slot.Slot, p)
+			fmt.Fprintf(os.Stderr, "slot %d: %s\n", e.Slot.Slot, safe(p.Error()))
 		}
 	}
 }
@@ -171,6 +172,27 @@ func custodyCell(c codexstore.Custody) string {
 	default:
 		return "held"
 	}
+}
+
+// safe strips the control characters that would let a hostile
+// accounts.json forge terminal output.
+//
+// The store is the declared hostile input for this command, and email,
+// alias and home are not checked for control characters. Review used an
+// email holding an escape sequence to forge a "Removed slot 1. Your
+// ~/.codex login is unchanged." line INSIDE the confirmation prompt,
+// and a home holding a newline to forge an extra table row. A user
+// cannot make a safe decision from a screen the file can write on.
+func safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return r // the tabwriter's own separator
+		}
+		if unicode.IsControl(r) {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
 }
 
 func dashIfEmpty(s string) string {
@@ -219,6 +241,11 @@ func cmdCodexRemove(args []string) {
 		os.Exit(2)
 	}
 
+	// expect carries the account the user was SHOWN into the locked
+	// removal, so a slot that changed while they were reading is
+	// refused rather than deleted.
+	var expect string
+
 	// What is about to be destroyed, before it is destroyed. cux's copy
 	// of a login is not recoverable from cux, and after the native token
 	// has rotated it may not be recoverable at all.
@@ -228,18 +255,32 @@ func cmdCodexRemove(args []string) {
 			fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
 			os.Exit(1)
 		}
-		var found bool
+		var matches []codexslots.Entry
 		for _, e := range entries {
 			if e.Slot.Slot == slot {
-				found = true
-				fmt.Printf("This deletes cux's copy of %s (slot %d).\n", dashIfEmpty(e.Slot.Email), slot)
-				fmt.Printf("Your own ~/.codex login is not touched.\n")
+				matches = append(matches, e)
 			}
 		}
-		if !found {
+		if len(matches) == 0 {
 			fmt.Fprintf(os.Stderr, "cux codex remove: there is no slot %d\n", slot)
 			os.Exit(1)
 		}
+		if len(matches) > 1 {
+			// Never offer to delete one of several things by a name that
+			// does not distinguish them. An earlier version printed a
+			// paragraph per match, asked once, and deleted whichever was
+			// first in the file.
+			fmt.Fprintf(os.Stderr, "cux codex remove: %s records slot %d %d times, so that number does not name one account:\n",
+				"accounts.json", slot, len(matches))
+			for _, m := range matches {
+				fmt.Fprintf(os.Stderr, "  %s (home %s)\n", safe(dashIfEmpty(m.Slot.Email)), safe(dashIfEmpty(m.Slot.Home)))
+			}
+			fmt.Fprintln(os.Stderr, "Nothing was deleted. Give each record its own slot number first.")
+			os.Exit(1)
+		}
+		expect = matches[0].Slot.AccountID
+		fmt.Printf("This deletes cux's copy of %s (slot %d).\n", safe(dashIfEmpty(matches[0].Slot.Email)), slot)
+		fmt.Printf("Your own ~/.codex login is not touched.\n")
 		fmt.Fprint(os.Stderr, "Remove it? [y/N]: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != "yes" {
@@ -248,7 +289,7 @@ func cmdCodexRemove(args []string) {
 		}
 	}
 
-	sl, err := codexslots.Remove(slot)
+	sl, err := codexslots.Remove(slot, expect)
 	if err != nil {
 		if errors.Is(err, codexslots.ErrHomeNotOurs) {
 			// The loud refusal #115 asks for. Nothing was deleted, and
@@ -261,8 +302,13 @@ func cmdCodexRemove(args []string) {
 			fmt.Fprintf(os.Stderr, "cux codex remove: there is no slot %d\n", slot)
 			os.Exit(1)
 		}
+		if errors.Is(err, codexslots.ErrSlotChanged) || errors.Is(err, codexstore.ErrSlotAmbiguous) {
+			fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+			fmt.Fprintln(os.Stderr, "Nothing was deleted. Run `cux codex list` and try again.")
+			os.Exit(1)
+		}
 		fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Removed slot %d (%s). Your ~/.codex login is unchanged.\n", sl.Slot, dashIfEmpty(sl.Email))
+	fmt.Printf("Removed slot %d (%s). Your ~/.codex login is unchanged.\n", sl.Slot, safe(dashIfEmpty(sl.Email)))
 }
