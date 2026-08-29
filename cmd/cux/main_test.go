@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yatishgoel/cux/internal/hookinstall"
+	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/providers/claude"
 	"github.com/yatishgoel/cux/internal/providers/codex"
@@ -55,6 +56,9 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	os.Setenv(codex.EnvHome, filepath.Join(home, "no-codex"))
 	os.Setenv(codex.EnvBin, "")
+	// And the ownership domain, which is anchored on the PASSWD home and
+	// so does not follow the HOME redirect above (#122).
+	os.Setenv(ownership.EnvDomain, filepath.Join(home, "ownership-domain"))
 
 	code := m.Run()
 

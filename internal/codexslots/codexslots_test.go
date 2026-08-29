@@ -2,6 +2,7 @@ package codexslots
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
 )
@@ -17,6 +19,13 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// The ownership domain is anchored on the PASSWD home, which is the
+	// whole point of #122 — so it does NOT move when HOME does, and a
+	// test that sets only HOME writes claims into the developer's real
+	// ~/.cux-ownership and blocks their real captures. Same hazard as
+	// SAFETY-007, reintroduced by the fix for #122; pinned here and
+	// guarded by each package's TestMain.
+	t.Setenv(ownership.EnvDomain, filepath.Join(home, "ownership-domain"))
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	return home
@@ -662,4 +671,75 @@ func TestSwappingTheAccountsDirectoryItselfCannotRedirectTheDeletion(t *testing.
 		t.Fatal("the seam never ran, so this test asserts nothing")
 	}
 	assertNativeIntact(t, native)
+}
+
+// ReleaseError means the credential is GONE, and a caller must be able
+// to tell that apart from a removal that did not happen.
+//
+// Review reproduced the conflation as a lie about a destructive act:
+// the release error was returned as the removal's error, so the user
+// was told — twice, since a retry then said "there is no slot 1" — that
+// nothing had happened, and a scripted caller checking the error
+// concluded the credential was still held.
+func TestReleaseErrorSaysTheCredentialIsGone(t *testing.T) {
+	if !Removed(nil) {
+		t.Error("a nil error must mean the slot was removed")
+	}
+	rel := ReleaseError{Err: errors.New("the registry could not be written")}
+	if !Removed(rel) {
+		t.Error("a ReleaseError must still mean the credential is gone")
+	}
+	if !Removed(fmt.Errorf("wrapped: %w", rel)) {
+		t.Error("a wrapped ReleaseError must still mean the credential is gone")
+	}
+	if Removed(ErrHomeNotOurs) {
+		t.Error("a refusal must not read as a completed removal")
+	}
+	if Removed(codexstore.ErrSlotMissing) {
+		t.Error("a missing slot must not read as a completed removal")
+	}
+	// And the message says what happened, so a human reading it is not
+	// told the removal failed.
+	if !strings.Contains(rel.Error(), "was removed") {
+		t.Errorf("ReleaseError = %q, want it to say the slot was removed", rel)
+	}
+}
+
+// Remove must WRAP a release failure, not return it bare.
+//
+// The wrapping is the whole contract: Removed() is how a caller tells
+// "the credential is gone but the claim was not cleared" from "nothing
+// happened". Returning the bare error compiles, passes every other
+// test, and silently tells every caller the removal failed — which is
+// what independent review found and reproduced.
+//
+// Forced through a seam, because the state is not otherwise reachable:
+// the domain lock is held, the directory has just been created and
+// tightened, and the write is atomic.
+func TestRemoveWrapsAReleaseFailure(t *testing.T) {
+	isolate(t)
+	accounts := accountsDir(t)
+	seed(t, 1, "user-a", "01-a", true)
+
+	old := releaseFn
+	releaseFn = func(*ownership.Session, ownership.Claim) error {
+		return errors.New("the registry could not be written")
+	}
+	t.Cleanup(func() { releaseFn = old })
+
+	slot, err := Remove(1, "")
+	if err == nil {
+		t.Fatal("a failed release was not reported at all")
+	}
+	if !Removed(err) {
+		t.Errorf("Remove returned %v, which reads as a failed removal", err)
+	}
+	if slot.Slot != 1 {
+		t.Errorf("the removed slot was not reported back: %+v", slot)
+	}
+	// And the credential really is gone, which is what makes reporting
+	// a failure a lie rather than merely pessimistic.
+	if _, statErr := os.Stat(filepath.Join(accounts, "01-a")); !os.IsNotExist(statErr) {
+		t.Errorf("the home survived: %v", statErr)
+	}
 }

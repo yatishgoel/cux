@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/providers/codex"
@@ -30,6 +31,13 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// The ownership domain is anchored on the PASSWD home, which is the
+	// whole point of #122 — so it does NOT move when HOME does, and a
+	// test that sets only HOME writes claims into the developer's real
+	// ~/.cux-ownership and blocks their real captures. Same hazard as
+	// SAFETY-007, reintroduced by the fix for #122; pinned here and
+	// guarded by each package's TestMain.
+	t.Setenv(ownership.EnvDomain, filepath.Join(home, "ownership-domain"))
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv(codex.EnvBin, "")
@@ -959,5 +967,75 @@ func TestAnEmptyDirectoryAtTheDestinationIsRefused(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("a credential was written into a directory cux did not create: %v", entries)
+	}
+}
+
+// A capture in progress is not a crashed one.
+//
+// Review's sharpest finding, made deterministic. The reservation used to
+// be written and unlocked, and the capture then ran copy → verify →
+// store write holding only its own root's provider lock. Staleness is
+// decided by reading the owning root's accounts.json — which does not
+// exist until that store write, while the directory around it already
+// does. So for the whole duration of one root's capture, every other
+// root judged its live claim stale and took it.
+//
+// The window is microseconds, so racing real processes only reproduces
+// it sometimes. Holding the capture open at the seam makes the question
+// exact: while a capture is between reserving and storing, can anyone
+// else reserve the same account?
+func TestACaptureInProgressCannotBeStolen(t *testing.T) {
+	isolate(t)
+	nativeHome(t, "user-abc", "ws-1", "person@example.test")
+
+	inWindow := make(chan struct{})
+	proceed := make(chan struct{})
+	verdict := make(chan error, 1)
+
+	old := afterReserve
+	afterReserve = func() {
+		close(inWindow)
+		<-proceed
+	}
+	t.Cleanup(func() { afterReserve = old })
+
+	go func() {
+		<-inWindow
+		// Another cux root, mid-capture, trying to take the same
+		// account. It must not succeed — and it must not hang for ever
+		// either, so the domain lock's timeout is what bounds it.
+		other := ownership.ClaimFor(provider.AccountRef{
+			Provider: provider.Codex, AccountID: "user-abc", WorkspaceID: "ws-1",
+		}, filepath.Join(t.TempDir(), "otherroot"), 1)
+		if err := os.MkdirAll(other.Root, 0o700); err != nil {
+			verdict <- err
+			close(proceed)
+			return
+		}
+		// gone would say the owner is stale, which is exactly the wrong
+		// answer while its capture is still running.
+		err := ownership.Reserve(other, func(ownership.Claim) (bool, error) { return false, nil })
+		verdict <- err
+		close(proceed)
+	}()
+
+	res, err := Capture(context.Background(), Options{})
+	if err != nil {
+		t.Fatalf("the capture failed: %v", err)
+	}
+	if got := <-verdict; got == nil {
+		t.Fatal("another root reserved the account while a capture was in flight")
+	}
+
+	// And exactly one claim survives, naming this root.
+	claims, err := ownership.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claims) != 1 {
+		t.Fatalf("the registry holds %d claims for one account: %+v", len(claims), claims)
+	}
+	if claims[0].Slot != res.Slot.Slot {
+		t.Errorf("the surviving claim names slot %d, want %d", claims[0].Slot, res.Slot.Slot)
 	}
 }
