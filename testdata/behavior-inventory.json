@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 418,
+    "INTENDED": 432,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3542,6 +3542,118 @@
       "classification": "INTENDED",
       "test": "internal/creds.TestAnUnknownProviderDoesNotFallBackToClaudesBackupLocation",
       "source": "creds.backupFileDir",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-001",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestAccountLocksSerialiseOneSlotAndOnlyOne",
+      "source": "providerlock.Account",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-002",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestLockPathsAreProviderAndAccountScoped",
+      "source": "paths.ProviderAccountLockFile",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-003",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestClaudeIsRefusedAProviderLock",
+      "source": "providerlock.Provider",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-004",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestALockPathCannotEscapeTheCuxRoot",
+      "source": "paths.ProviderLockFile",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-005",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestALockIsReleasedWhenItsHolderGoesAway",
+      "source": "providerlock.Account",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-006",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestLockParentsAreNotWorldReadable",
+      "source": "paths.EnsureProviderAccountLockParent",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-007",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestNoCredentialReachesAnyReportableSurface",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-008",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestNoPhase7OperationTouchesTheNativeCodexHome",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-009",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheNativeAuthFileIsByteIdenticalAfterACapture",
+      "source": "codex.CopyLoginInto",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-010",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTwoSlotsShareNoCredentialByContentOrByPath",
+      "source": "codexstore.sharingHome",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-011",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestManagedCredentialMaterialIsNotWorldReadable",
+      "source": "codexcapture.credentialIsPrivate",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-012",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestACaptureWritesNothingOutsideTheProviderRoot",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-013",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheStoreHoldsNoTokenFieldAtAll",
+      "source": "codexstore.Slot",
+      "future_phase": 7
+    },
+    {
+      "id": "CUSTODY-014",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestAnEmptyDirectoryAtTheDestinationIsRefused",
+      "source": "codexcapture.refuseExistingDestination",
       "future_phase": 7
     }
   ]

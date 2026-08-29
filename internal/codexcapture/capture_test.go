@@ -902,3 +902,62 @@ func TestAManagedSourceIsRefusedHoweverItIsSpelled(t *testing.T) {
 		})
 	}
 }
+
+// An EMPTY directory already at the destination.
+//
+// Written for the Phase 7G audit (#117) on the theory that this was the
+// case refuseExistingDestination uniquely catches: a populated
+// destination makes os.Rename fail, and a dangling symlink is refused
+// by HomePath, but POSIX rename(2) replaces an EMPTY directory
+// silently — so this looked like the gap.
+//
+// It is not, and the audit records the correction rather than the
+// theory. Go's os.Rename refuses ANY existing destination, on darwin
+// and on Linux alike — verified by probe on both, the Linux half in a
+// container, after the first guess about Linux turned out to be wrong.
+// So refuseExistingDestination remains defence in depth everywhere, and
+// removing its call still leaves the suite green.
+//
+// The test stays because what it asserts is true and worth pinning
+// whichever layer enforces it: a capture must not take over a directory
+// cux did not create, and must not leave a credential inside one.
+func TestAnEmptyDirectoryAtTheDestinationIsRefused(t *testing.T) {
+	isolate(t)
+	nativeHome(t, "user-abc", "ws-1", "person@example.test")
+
+	accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The name the first capture will choose.
+	squat := filepath.Join(accounts, homeDirName(1, "person@example.test"))
+	if err := os.MkdirAll(squat, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A marker OUTSIDE the directory records whether it was replaced:
+	// the directory itself must stay empty for the case to be the one
+	// under test.
+	before, err := os.Stat(squat)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Capture(context.Background(), Options{}); err == nil {
+		t.Fatal("a capture took over a directory cux did not create")
+	}
+
+	after, err := os.Stat(squat)
+	if err != nil {
+		t.Fatalf("the pre-existing directory was removed: %v", err)
+	}
+	if !os.SameFile(before, after) {
+		t.Error("the pre-existing directory was replaced by the capture's own")
+	}
+	entries, err := os.ReadDir(squat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("a credential was written into a directory cux did not create: %v", entries)
+	}
+}

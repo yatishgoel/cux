@@ -3,6 +3,7 @@ package signals
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -101,7 +102,13 @@ func TestNilPayloadWritesAPresentMarker(t *testing.T) {
 // Payloads can carry session ids and error text, so the mode is a
 // security property, not an accident.
 func TestSignalFileModeIs0600(t *testing.T) {
-	if os.Getenv("GOOS") == "windows" {
+	// runtime.GOOS, not os.Getenv("GOOS"). GOOS is a build constant and
+	// is never present in the environment, so the env-var form skips
+	// nowhere: this asserts POSIX modes on Windows, where FileInfo
+	// reports 0666 for any writable file, and fails there while
+	// Ubuntu-only CI stays green. Found by the Phase 7G audit (#117)
+	// sweeping for a mistake made earlier in the same phase.
+	if runtime.GOOS == "windows" {
 		t.Skip("POSIX modes not meaningful on Windows")
 	}
 	isolateSignals(t)

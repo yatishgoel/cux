@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,6 +13,7 @@ import (
 	"text/tabwriter"
 	"unicode"
 
+	"github.com/yatishgoel/cux/internal/codexcapture"
 	"github.com/yatishgoel/cux/internal/codexslots"
 	"github.com/yatishgoel/cux/internal/codexstore"
 )
@@ -34,6 +36,8 @@ func cmdCodex(args []string) {
 	}
 	rest := args[1:]
 	switch args[0] {
+	case "add":
+		cmdCodexAdd(rest)
 	case "list", "ls":
 		cmdCodexList(rest)
 	case "alias":
@@ -50,13 +54,58 @@ func cmdCodex(args []string) {
 
 const codexUsage = `usage: cux codex <command>
 
+  add [--alias name]   copy your current Codex login into a slot cux owns
   list [--json]        show every managed Codex slot, including broken ones
   alias <slot> [name]  name a slot, or clear its name when name is omitted
   remove <slot>        delete cux's copy of a slot's login
 
-Removing a slot deletes only the directory cux created for it. It never
-touches ~/.codex and never logs you out of native Codex.
+Adding copies ~/.codex/auth.json; it never moves it, and you stay logged
+in to Codex. Removing deletes only the directory cux created for it.
+Neither touches ~/.codex in any other way.
 `
+
+// cmdCodexAdd copies the machine's current Codex login into a slot cux
+// owns.
+//
+// What the user is told before it happens is the whole of the honesty
+// here. A capture leaves TWO copies of one rotating, single-use refresh
+// token on the machine — cux's and Codex's own. cux has not tried the
+// token and has not established that it owns the refresh lifecycle, and
+// it cannot without spending a single-use credential to find out, which
+// is the experiment that logs somebody out.
+//
+// So the message says what was done and stops there. A line implying
+// cux now "manages" the login would be claiming an ownership nobody
+// established.
+func cmdCodexAdd(args []string) {
+	fs := flag.NewFlagSet("cux codex add", flag.ExitOnError)
+	alias := fs.String("alias", "", "a short name for this slot")
+	_ = fs.Parse(args)
+	if fs.NArg() != 0 {
+		fmt.Fprint(os.Stderr, "usage: cux codex add [--alias name]\n")
+		os.Exit(2)
+	}
+
+	res, err := codexcapture.Capture(context.Background(), codexcapture.Options{Alias: *alias})
+	if err != nil {
+		switch {
+		case errors.Is(err, codexcapture.ErrNoNativeLogin):
+			fmt.Fprintln(os.Stderr, "cux codex add: there is no Codex login to copy. Run `codex login` first.")
+		case errors.Is(err, codexstore.ErrAccountAlreadyManaged):
+			fmt.Fprintf(os.Stderr, "cux codex add: %v\n", err)
+			fmt.Fprintln(os.Stderr, "Nothing was copied. `cux codex list` shows the slot that already holds it.")
+		default:
+			fmt.Fprintf(os.Stderr, "cux codex add: %v\n", err)
+		}
+		os.Exit(1)
+	}
+
+	fmt.Printf("Copied %s into slot %d.\n", safe(dashIfEmpty(res.Slot.Email)), res.Slot.Slot)
+	fmt.Printf("Your ~/.codex login is untouched and you are still signed in there.\n")
+	fmt.Printf("\ncux now holds a COPY of a token that Codex rotates. If Codex refreshes it,\n")
+	fmt.Printf("this copy stops working — cux has not tried it and does not claim to own it.\n")
+	fmt.Printf("Remove the copy at any time with `cux codex remove %d`.\n", res.Slot.Slot)
+}
 
 // slotJSON is the shape `--json` prints. Deliberately explicit rather
 // than marshalling codexslots.Entry: this is a user-facing contract, and
