@@ -12,10 +12,16 @@ import (
 	"github.com/yatishgoel/cux/internal/providers/codex"
 )
 
-// realHome is the developer's actual home, captured before TestMain
-// redirects it. Kept so a test can prove the redirect happened rather
-// than trusting it.
-var realHome = os.Getenv("HOME")
+// realBackupRoot is where cux's state ACTUALLY lives on this machine,
+// resolved before TestMain redirects HOME. Kept so a test can prove the
+// redirect happened rather than trusting it.
+//
+// The exact root, not "somewhere under the real home". The first
+// version compared paths.BackupRoot() against a HOME prefix, which is
+// wrong whenever TMPDIR sits inside HOME — a container with HOME=/tmp
+// fails it, and so would any user with TMPDIR=$HOME/tmp. The property
+// is "not the real state root", and that is one path, knowable exactly.
+var realBackupRoot = paths.BackupRoot()
 
 // TestMain points the whole binary at an empty world before a single
 // test runs.
@@ -61,12 +67,11 @@ func TestMain(m *testing.M) {
 // the redirect were removed, cux's state root would sit under the
 // developer's real home and this fails.
 func TestTheSuiteCannotReachTheRealCuxState(t *testing.T) {
-	if realHome == "" {
-		t.Skip("no HOME in the environment to be protected from")
+	if realBackupRoot == "" {
+		t.Skip("no real state root to be protected from")
 	}
-	root := paths.BackupRoot()
-	if strings.HasPrefix(root, filepath.Clean(realHome)+string(filepath.Separator)) {
-		t.Fatalf("cux state root %s is inside the real home %s: this suite can read and rewrite real credentials", root, realHome)
+	if got := paths.BackupRoot(); filepath.Clean(got) == filepath.Clean(realBackupRoot) {
+		t.Fatalf("cux state root is the real one (%s): this suite can read and rewrite real credentials", got)
 	}
 }
 

@@ -200,6 +200,18 @@ func TestLockParentsAreNotWorldReadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Walk up to cux's own root and stop THERE.
+	//
+	// The first version stopped when it saw a component named ".cux",
+	// which is the macOS and Windows layout. On Linux the root is
+	// $XDG_DATA_HOME/cux, so that name never appeared, filepath.Dir("/")
+	// returns "/" for ever, and the loop spun until CI killed the job at
+	// six minutes with exit 143. A hardcoded path component is a
+	// platform assumption; the constructor is not.
+	// dir is the lock FILE's path, so start at its directory.
+	stop := filepath.Clean(paths.BackupRoot())
+	checked := 0
 	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
 		fi, err := os.Stat(p)
 		if err != nil || !fi.IsDir() {
@@ -208,8 +220,12 @@ func TestLockParentsAreNotWorldReadable(t *testing.T) {
 		if fi.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%s is mode %o, which others can read", p, fi.Mode().Perm())
 		}
-		if filepath.Base(p) == ".cux" {
+		checked++
+		if filepath.Clean(p) == stop || filepath.Dir(p) == p {
 			break
 		}
+	}
+	if checked < 2 {
+		t.Fatalf("only %d directories were checked between %s and %s", checked, dir, stop)
 	}
 }
