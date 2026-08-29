@@ -66,17 +66,32 @@ const (
 	// every method a future Codex adds. Refused where a credential is
 	// at stake.
 	ClassUnknown Class = iota
-	// ClassReadOnly asks the server about state without changing it.
-	// Safe everywhere: verified against the real binary that
-	// initialize, thread/list, thread/loaded/list and model/list all
-	// answer with no credential at all.
+	// ClassReadOnly asks the server about state without changing it,
+	// and answers WITHOUT a credential.
+	//
+	// Every entry below was probed against the real 0.146.0 binary with
+	// an empty home, because the first version listed twenty and had
+	// verified four -- and review found that exactly the two unverified
+	// ones fail. account/rateLimits/read and account/usage/read answer
+	// "codex account authentication required", which makes them
+	// authenticating by this file's own definition.
 	ClassReadOnly
 	// ClassLocalMutation changes runtime or on-disk state without
-	// necessarily talking to OpenAI -- resuming a thread, archiving
-	// one, interrupting a turn. "Without necessarily" is the point:
-	// cux has NOT established that loading a session on a managed home
-	// leaves its credential alone, so this is refused there too.
+	// talking to OpenAI: archiving a thread, renaming one, interrupting
+	// a turn.
 	ClassLocalMutation
+	// ClassUnproven reaches a local lookup without a credential, and
+	// what it does with a REAL session is unestablished.
+	//
+	// Its own class rather than a note on ClassLocalMutation, because
+	// review pointed out the trap: archive and rename genuinely are
+	// local and look harmless, so a later phase relaxing that class on
+	// managed homes is plausible -- and resume and fork would ride
+	// along on a name that says they are equally proven. They are not.
+	// Against a real server with an empty home they answer "no rollout
+	// found for thread id", which is a local lookup failing; that says
+	// nothing about instantiating a session that exists.
+	ClassUnproven
 	// ClassAuthenticating makes Codex act on the account's behalf. This
 	// is what spends a token and what provokes the 401 that triggers a
 	// refresh request.
@@ -92,6 +107,8 @@ func (c Class) String() string {
 		return "read-only"
 	case ClassLocalMutation:
 		return "local-mutation"
+	case ClassUnproven:
+		return "not established to be credential-free"
 	case ClassAuthenticating:
 		return "authenticating"
 	case ClassCredentialMutation:
@@ -115,8 +132,6 @@ var classified = map[string]Class{
 	normaliseMethod(codexproto.ThreadRead):      ClassReadOnly,
 	normaliseMethod(codexproto.ModelList):       ClassReadOnly,
 	normaliseMethod(codexproto.AccountRead):     ClassReadOnly,
-	normaliseMethod(codexproto.AccountRateRead): ClassReadOnly,
-	normaliseMethod("account/usage/read"):       ClassReadOnly,
 	normaliseMethod("config/read"):              ClassReadOnly,
 	normaliseMethod("configRequirements/read"):  ClassReadOnly,
 	normaliseMethod("experimentalFeature/list"): ClassReadOnly,
@@ -143,8 +158,9 @@ var classified = map[string]Class{
 	// a real thread, which needs a turn. "Local up to thread lookup" is
 	// what was established, and it is not "does not touch the
 	// credential".
-	normaliseMethod(codexproto.ThreadResume):  ClassLocalMutation,
-	normaliseMethod(codexproto.ThreadFork):    ClassLocalMutation,
+	normaliseMethod(codexproto.ThreadResume): ClassUnproven,
+	normaliseMethod(codexproto.ThreadFork):   ClassUnproven,
+
 	normaliseMethod(codexproto.ThreadUnsub):   ClassLocalMutation,
 	normaliseMethod(codexproto.TurnInterrupt): ClassLocalMutation,
 	normaliseMethod("thread/archive"):         ClassLocalMutation,
@@ -155,14 +171,22 @@ var classified = map[string]Class{
 	normaliseMethod("thread/goal/clear"):      ClassLocalMutation,
 
 	// Authenticating: Codex acts on the account's behalf.
-	normaliseMethod("turn/start"):           ClassAuthenticating,
-	normaliseMethod(codexproto.TurnSteer):   ClassAuthenticating,
-	normaliseMethod("thread/start"):         ClassAuthenticating,
-	normaliseMethod("thread/compact/start"): ClassAuthenticating,
-	normaliseMethod("thread/inject_items"):  ClassAuthenticating,
-	normaliseMethod("thread/shellCommand"):  ClassAuthenticating,
-	normaliseMethod("thread/rollback"):      ClassAuthenticating,
-	normaliseMethod("review/start"):         ClassAuthenticating,
+	//
+	// The two account reads are here on RUNTIME EVIDENCE, not on a
+	// reading of their names. A real server refuses both without a
+	// credential, which means sending them from a managed home presents
+	// that home's access token upstream and can provoke the 401 that
+	// triggers a refresh request — the definition of this class.
+	normaliseMethod(codexproto.AccountRateRead): ClassAuthenticating,
+	normaliseMethod("account/usage/read"):       ClassAuthenticating,
+	normaliseMethod("turn/start"):               ClassAuthenticating,
+	normaliseMethod(codexproto.TurnSteer):       ClassAuthenticating,
+	normaliseMethod("thread/start"):             ClassAuthenticating,
+	normaliseMethod("thread/compact/start"):     ClassAuthenticating,
+	normaliseMethod("thread/inject_items"):      ClassAuthenticating,
+	normaliseMethod("thread/shellCommand"):      ClassAuthenticating,
+	normaliseMethod("thread/rollback"):          ClassAuthenticating,
+	normaliseMethod("review/start"):             ClassAuthenticating,
 
 	// Credential mutation: never, anywhere.
 	normaliseMethod("account/logout"):        ClassCredentialMutation,
@@ -186,6 +210,15 @@ func Classify(method string) Class {
 // method nobody has classified -- needs a connection whose home has no
 // real credential to lose.
 func (c *Client) permitted(method string) error {
+	// A reserved method is never SENT either.
+	//
+	// Neither is a client request in 0.146.0, so this is not reachable
+	// today — but the reservation should hold in both directions for
+	// the same reason Handle refuses it: so it survives a future server
+	// that accepts one.
+	if Reserved(method) {
+		return fmt.Errorf("%w: %s is reserved", ErrMethodNotPermitted, method)
+	}
 	class := Classify(method)
 	switch class {
 	case ClassCredentialMutation:

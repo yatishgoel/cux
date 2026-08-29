@@ -33,6 +33,9 @@ type Client struct {
 	closeCh chan struct{}
 	sendMu  sync.Mutex
 
+	// handlerSlots bounds concurrent server-request handlers.
+	handlerSlots chan struct{}
+
 	wg sync.WaitGroup
 }
 
@@ -83,11 +86,20 @@ func New(t Transport, opts Options) *Client {
 		notify:          make(chan Notification, buf),
 		pending:         map[string]chan *Frame{},
 		closeCh:         make(chan struct{}),
+		handlerSlots:    make(chan struct{}, maxHandlers),
 	}
 	c.wg.Add(1)
 	go c.read()
 	return c
 }
+
+// MayAuthenticate reports whether this connection may send requests
+// that act on the account's behalf.
+//
+// Exported so a caller adopting a client can check that its permissions
+// match the home it claims to serve, rather than recording a kind it
+// cannot enforce.
+func (c *Client) MayAuthenticate() bool { return c.mayAuthenticate }
 
 // Notifications is the stream of server notifications.
 //
@@ -293,14 +305,29 @@ func (c *Client) serverRequest(f *Frame) {
 		c.refuse(f, "appserver: cux does not implement "+f.Method)
 		return
 	}
-	// OFF the reader goroutine.
+	// OFF the reader goroutine, but BOUNDED.
 	//
 	// Handlers used to run inline, which meant a handler that blocked
 	// stopped the reader — so a refresh request queued behind it was
-	// never read and never refused. Review demonstrated it: the exact
-	// silence this package promises never to produce. A handler is
-	// caller code and caller code can block.
-	go c.runHandler(f, fn)
+	// never read and never refused: the exact silence this package
+	// promises never to produce.
+	//
+	// Bounded because the first fix was not: one goroutine per server
+	// request with no limit means a server that floods them spawns
+	// without end. Tracked in the WaitGroup too, so Close means the
+	// client is actually finished rather than only its reader.
+	select {
+	case c.handlerSlots <- struct{}{}:
+	default:
+		c.refuse(f, "appserver: too many server requests in flight")
+		return
+	}
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		defer func() { <-c.handlerSlots }()
+		c.runHandler(f, fn)
+	}()
 }
 
 // runHandler answers one server request on its own goroutine.

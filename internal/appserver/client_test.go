@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -701,9 +702,19 @@ func TestTheClassificationIsExplicitAboutWhatEachMethodDoes(t *testing.T) {
 		{codexproto.ThreadRead, ClassReadOnly},
 		{codexproto.ThreadLoaded, ClassReadOnly},
 		{codexproto.Initialize, ClassReadOnly},
-		{codexproto.ThreadResume, ClassLocalMutation},
-		{codexproto.ThreadFork, ClassLocalMutation},
+		// Their own class, not local-mutation: archive and rename
+		// genuinely are local and look harmless, so a later phase
+		// relaxing that class on managed homes is plausible — and
+		// resume and fork would ride along on a name that says they
+		// are equally proven. They are not.
+		{codexproto.ThreadResume, ClassUnproven},
+		{codexproto.ThreadFork, ClassUnproven},
 		{codexproto.TurnInterrupt, ClassLocalMutation},
+		{"thread/archive", ClassLocalMutation},
+		// Runtime evidence, not a reading of the name: a real server
+		// refuses both without a credential.
+		{codexproto.AccountRateRead, ClassAuthenticating},
+		{"account/usage/read", ClassAuthenticating},
 		{"turn/start", ClassAuthenticating},
 		{codexproto.TurnSteer, ClassAuthenticating},
 		{"account/logout", ClassCredentialMutation},
@@ -737,5 +748,81 @@ func TestCredentialMutationIsRefusedEvenWhenAuthenticationIsPermitted(t *testing
 				t.Errorf("%s reached the wire", m)
 			}
 		}
+	}
+}
+
+// A reserved method is refused in the OUTBOUND direction too.
+//
+// Neither reserved method is a client request in 0.146.0, so this is
+// not reachable today — but the reservation should hold in both
+// directions for the same reason Handle refuses it: so it survives a
+// future server that accepts one.
+func TestAReservedMethodIsNeverSentEither(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true})
+	f.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"ok": "1"}) })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	for _, m := range []string{codexproto.AuthTokensRefresh, "attestation/generate", "ACCOUNT/CHATGPTAUTHTOKENS/REFRESH"} {
+		if err := c.Call(ctx, m, map[string]any{}, nil); !errors.Is(err, ErrMethodNotPermitted) {
+			t.Errorf("Call(%s) = %v, want ErrMethodNotPermitted", m, err)
+		}
+	}
+	time.Sleep(150 * time.Millisecond)
+	for _, fr := range f.Received() {
+		if Reserved(fr.Method) {
+			t.Errorf("a reserved method reached the wire: %s", fr.Method)
+		}
+	}
+}
+
+// Concurrent server-request handlers are bounded, and the bound is
+// answered rather than queued.
+//
+// One goroutine per server request with no limit means a server that
+// floods them spawns without end. Beyond the bound a request gets an
+// error — an answer the server can act on beats a goroutine it will
+// wait behind.
+func TestServerRequestHandlersAreBounded(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	if err := c.Handle("item/tool/call", func(string, json.RawMessage) (any, error) {
+		<-release
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Far more than the bound, all of which block.
+	for i := 0; i < maxHandlers*3; i++ {
+		if err := f.AskClient(fmt.Sprintf("h%d", i), "item/tool/call", map[string]any{}); err != nil {
+			break
+		}
+	}
+	// Some were refused rather than queued, and the refusal says why.
+	deadline := time.Now().Add(5 * time.Second)
+	var refused int
+	for time.Now().Before(deadline) && refused == 0 {
+		for _, fr := range f.Received() {
+			if fr.Error != nil && strings.Contains(fr.Error.Message, "too many server requests") {
+				refused++
+			}
+		}
+		if refused == 0 {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if refused == 0 {
+		t.Fatal("a flood of server requests was queued without bound")
+	}
+	// And the refusal gate is still reachable behind the flood.
+	if err := f.AskClient("refresh", codexproto.AuthTokensRefresh, map[string]any{"reason": "unauthorized"}); err != nil {
+		t.Fatal(err)
+	}
+	fr := waitForReply(t, f, `"refresh"`)
+	if fr.Error == nil {
+		t.Fatal("the refresh refusal was starved by a handler flood")
 	}
 }

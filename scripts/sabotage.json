@@ -769,6 +769,66 @@
       "packages": [
         "./internal/codexthreads/"
       ]
+    },
+    {
+      "id": "S77",
+      "property": "The account reads that need a credential are not classified read-only",
+      "file": "internal/appserver/policy.go",
+      "old": "\tnormaliseMethod(codexproto.AccountRateRead): ClassAuthenticating,\n\tnormaliseMethod(\"account/usage/read\"):       ClassAuthenticating,",
+      "new": "\tnormaliseMethod(codexproto.AccountRateRead): ClassReadOnly,\n\tnormaliseMethod(\"account/usage/read\"):       ClassReadOnly,",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S78",
+      "property": "The zero HomeKind is the restrictive one",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "\tUnknownHome HomeKind = iota\n\t// FixtureHome holds no real credential. Everything is permitted.\n\tFixtureHome",
+      "new": "\tFixtureHome HomeKind = iota\n\tUnknownHome",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S79",
+      "property": "Start refuses a Config with no stated home kind",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif cfg.HomeKind == UnknownHome {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say whether this is a fixture, managed or native home\")\n\t}",
+      "new": "\tif false {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say whether this is a fixture, managed or native home\")\n\t}",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S80",
+      "property": "Adopt refuses a client that disagrees with the home kind",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif client != nil && client.MayAuthenticate() != kind.MayAuthenticate() {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S81",
+      "property": "Resume and fork are not filed with the proven-local operations",
+      "file": "internal/appserver/policy.go",
+      "old": "\tnormaliseMethod(codexproto.ThreadResume): ClassUnproven,\n\tnormaliseMethod(codexproto.ThreadFork):   ClassUnproven,",
+      "new": "\tnormaliseMethod(codexproto.ThreadResume): ClassLocalMutation,\n\tnormaliseMethod(codexproto.ThreadFork):   ClassLocalMutation,",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S82",
+      "property": "A reserved method is never sent either",
+      "file": "internal/appserver/policy.go",
+      "old": "\tif Reserved(method) {\n\t\treturn fmt.Errorf(\"%w: %s is reserved\", ErrMethodNotPermitted, method)\n\t}\n\tclass := Classify(method)",
+      "new": "\tclass := Classify(method)",
+      "packages": [
+        "./internal/appserver/"
+      ]
     }
   ]
 }
