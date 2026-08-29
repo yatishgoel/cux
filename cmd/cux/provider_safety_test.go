@@ -112,8 +112,8 @@ func TestANonClaudeProviderGetsNoSessionSupport(t *testing.T) {
 // The worst version of this failure leaves the machine: a default arm
 // would poll Claude's endpoint, with a real HTTP request, carrying a
 // credential that is not Claude's.
-func TestANonClaudeProviderGetsNoUsageSource(t *testing.T) {
-	for _, id := range []provider.ID{provider.Codex, "gemini", "", "Claude"} {
+func TestAnUnknownProviderGetsNoUsageSource(t *testing.T) {
+	for _, id := range []provider.ID{"gemini", "", "Claude"} {
 		src, err := usageSourceFor(provider.Context{Provider: id})
 		if err == nil {
 			t.Errorf("provider %q obtained a usage source", id)
@@ -128,6 +128,17 @@ func TestANonClaudeProviderGetsNoUsageSource(t *testing.T) {
 	}
 	if src, err := usageSourceFor(pctx); err != nil || src == nil {
 		t.Fatalf("claude did not get a usage source: %v", err)
+	}
+	// Codex has one as of #116. It reads a managed slot's own home
+	// through the resolver installed here, and Claude's arm is
+	// untouched — the point of a fail-closed switch is that adding an
+	// arm adds exactly one provider.
+	cctx, err := provider.NewContext(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src, err := usageSourceFor(cctx); err != nil || src == nil {
+		t.Fatalf("codex did not get a usage source: %v", err)
 	}
 }
 
@@ -315,10 +326,11 @@ func TestInstallRegistersOneSourcePerProvider(t *testing.T) {
 	if monitor.InstalledUsageSource(provider.Claude) == nil {
 		t.Error("Claude has no usage source after installing")
 	}
-	// Codex does not, yet — and that is the honest state. Registering a
-	// placeholder would make an account cux cannot serve look served.
-	if src := monitor.InstalledUsageSource(provider.Codex); src != nil {
-		t.Errorf("Codex was registered a source it does not have: %T", src)
+	// And Codex does too, as of #116. Before that it deliberately had
+	// none, because registering a placeholder would have made an
+	// account cux could not serve look served.
+	if src := monitor.InstalledUsageSource(provider.Codex); src == nil {
+		t.Error("Codex has no usage source after installing")
 	}
 }
 

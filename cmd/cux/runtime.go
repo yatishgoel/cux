@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 
+	"github.com/yatishgoel/cux/internal/codexstore"
 	"github.com/yatishgoel/cux/internal/monitor"
 	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/providers/codex"
 	"github.com/yatishgoel/cux/internal/ptyhost"
 	"github.com/yatishgoel/cux/internal/switcher"
 	"github.com/yatishgoel/cux/internal/wrapper"
@@ -75,8 +77,45 @@ func usageSourceFor(pctx provider.Context) (monitor.UsageSource, error) {
 	switch pctx.Provider {
 	case provider.Claude:
 		return claude.NewUsageSource(), nil
+	case provider.Codex:
+		return codex.NewUsageSourceIn(codexHomeFor), nil
 	}
 	return nil, fmt.Errorf("cux: no usage source for provider %q", pctx.Provider)
+}
+
+// codexHomeFor answers which directory holds one Codex account's
+// credential.
+//
+// This lookup lives HERE rather than in the codex package on purpose.
+// It is entirely about cux's own slot store — a concept the Codex
+// adapter has no business knowing — and an adapter that imported it
+// would be reaching into the orchestrator's state, which is the
+// direction ARCH-003 forbids. The adapter is handed a function and
+// learns nothing.
+//
+// An account cux does not manage falls back to the ambient CODEX_HOME.
+// That is not a guess: it is the machine's own native login, which is
+// exactly what Phase 6's source read, and refusing it would break the
+// read-only reporting that already works. The identity check inside
+// Poll is what keeps that fallback honest — a home holding a different
+// account is refused there rather than filed under the wrong name.
+func codexHomeFor(ref provider.AccountRef) (string, error) {
+	s, _, err := codexstore.Inspect()
+	if err != nil {
+		return "", err
+	}
+	if sl, ok := s.FindByRef(ref); ok {
+		home, err := sl.HomePath()
+		if err != nil {
+			return "", err
+		}
+		return home, nil
+	}
+	native, exists := codex.Home()
+	if !exists {
+		return "", fmt.Errorf("cux: %s is not a managed Codex slot and there is no native Codex login", ref.AccountID)
+	}
+	return native, nil
 }
 
 // eventsFor picks the event source for a provider.

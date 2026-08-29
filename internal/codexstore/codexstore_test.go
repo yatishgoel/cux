@@ -1145,3 +1145,34 @@ func TestCustodyCannotClaimWhatItCannotHave(t *testing.T) {
 		})
 	}
 }
+
+// The cache key must separate every pair of slots that are different
+// accounts, and join every pair that are the same one.
+//
+// Injectivity is asserted over inputs chosen to break a
+// join-on-separator key: ids that contain the separator, and the
+// workspace-present/absent pair that #113 already found walking around
+// the identity check.
+func TestTheCacheKeyCannotCollapseTwoSlotsIntoOne(t *testing.T) {
+	key := func(account, workspace string) string {
+		return Slot{AccountID: account, WorkspaceID: workspace}.CacheKey()
+	}
+	pairs := [][2][2]string{
+		{{"user-a", "ws-1"}, {"user-b", "ws-1"}},
+		{{"user-a", "ws-1"}, {"user-a", "ws-2"}},
+		{{"user-a", ""}, {"user-a", "ws-1"}},
+		{{"user-a", ""}, {"", "user-a"}},
+		{{"a", "bc"}, {"ab", "c"}},
+		{{"a|b", "c"}, {"a", "b|c"}},
+		{{"a\x00b", "c"}, {"a", "b\x00c"}},
+	}
+	for _, p := range pairs {
+		if k1, k2 := key(p[0][0], p[0][1]), key(p[1][0], p[1][1]); k1 == k2 {
+			t.Errorf("%v and %v share the cache key %q", p[0], p[1], k1)
+		}
+	}
+	// And the same seat, spelled the way normaliseID folds, is one key.
+	if key("User-A", "WS-1") != key("  user-a  ", "ws-1") {
+		t.Error("one seat produced two cache keys")
+	}
+}
