@@ -9,7 +9,66 @@ import (
 	"github.com/yatishgoel/cux/internal/hookinstall"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/providers/claude"
+	"github.com/yatishgoel/cux/internal/providers/codex"
 )
+
+// realHome is the developer's actual home, captured before TestMain
+// redirects it. Kept so a test can prove the redirect happened rather
+// than trusting it.
+var realHome = os.Getenv("HOME")
+
+// TestMain points the whole binary at an empty world before a single
+// test runs.
+//
+// isolate() already did this per-test, but per-test isolation is opt-in,
+// and one file in this package never opted in: runtime_test.go called
+// wrapper.Run with only CUX_CLAUDE_BIN set. wrapper.Run launches a
+// fire-and-forget usage refresh, so `go test ./cmd/cux/` read the
+// developer's real ~/.cux, registered a session in their real registry,
+// attempted a live usage poll with their real credentials, and rewrote
+// their real usage-cache.json. That path can also refresh an OAuth token
+// and update the stored blob — a unit test reaching a rotating
+// credential is the one thing this project exists to prevent.
+//
+// It surfaced as a flake, not as the hazard it is: the refresh goroutine
+// outlives the test that started it, so it wrote into whichever
+// t.TempDir() HOME a *later* test had installed by then, and raced that
+// test's cleanup ("TempDir RemoveAll cleanup: directory not empty").
+// Chasing the flake is what found the real-credential read behind it.
+//
+// A guard here rather than a fourth isolate() call because the failure
+// mode is a test forgetting to isolate. Opt-out is the only version of
+// this that holds for tests nobody has written yet.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "cux-cmd-test-home-")
+	if err != nil {
+		panic("cux tests: cannot create an isolated HOME: " + err.Error())
+	}
+	os.Setenv("HOME", home)
+	os.Setenv("USERPROFILE", home)
+	os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	os.Setenv(codex.EnvHome, filepath.Join(home, "no-codex"))
+	os.Setenv(codex.EnvBin, "")
+
+	code := m.Run()
+
+	// Not deferred: os.Exit does not run defers.
+	os.RemoveAll(home)
+	os.Exit(code)
+}
+
+// The guard above is worth exactly as much as this test says it is. If
+// the redirect were removed, cux's state root would sit under the
+// developer's real home and this fails.
+func TestTheSuiteCannotReachTheRealCuxState(t *testing.T) {
+	if realHome == "" {
+		t.Skip("no HOME in the environment to be protected from")
+	}
+	root := paths.BackupRoot()
+	if strings.HasPrefix(root, filepath.Clean(realHome)+string(filepath.Separator)) {
+		t.Fatalf("cux state root %s is inside the real home %s: this suite can read and rewrite real credentials", root, realHome)
+	}
+}
 
 func TestRenderSupportIncludesURL(t *testing.T) {
 	out := renderSupport(false)

@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 372,
+    "INTENDED": 387,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3174,6 +3174,126 @@
       "classification": "INTENDED",
       "test": "internal/codexstore.TestSlotSerialisesOnlyTheseFields",
       "source": "codexstore.Slot",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-001",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestNoFailurePathTouchesTheNativeHome",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-002",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestASuccessfulCaptureProducesAVerifiedSlot",
+      "source": "codex.CopyLoginInto",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-003",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestCaptureClaimsOnlyWhatItEstablished",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-004",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestACopyWhoseIdentityDisagreesIsNotRegistered",
+      "source": "codexcapture.sameIdentity",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-005",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestADuplicateIsRefusedBeforeAnyCredentialIsWritten",
+      "source": "codexstore.Store.WouldAccept",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-006",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestAFailedCaptureLeavesNothingBehind",
+      "source": "codexcapture.Capture",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-007",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestCapturingOutOfAManagedHomeIsRefused",
+      "source": "codexcapture.refuseManagedSource",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-008",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestRefuseExistingDestinationSeesWhatStatWouldMiss",
+      "source": "codexcapture.refuseExistingDestination",
+      "future_phase": 7
+    },
+    {
+      "id": "SAFETY-007",
+      "area": "cmd",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestTheSuiteCannotReachTheRealCuxState",
+      "source": "cmd/cux.TestMain",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-009",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestAFailedStoreWriteLeavesNoLiveCredentialBehind",
+      "source": "codexstore.MutateThenExpose",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-010",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestAStrandedStagingHomeIsReaped",
+      "source": "codexcapture.reapStaleStaging",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-011",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestAManagedSourceIsRefusedHoweverItIsSpelled",
+      "source": "codexcapture.refuseManagedSource",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-012",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestASymlinkInsideTheAccountsRootCannotAliasTwoSlots",
+      "source": "codexstore.sameDir",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-013",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestTwoUnicodeSpellingsOfOneDirectoryCannotAliasTwoSlots",
+      "source": "codexstore.sameDir",
+      "future_phase": 7
+    },
+    {
+      "id": "CODEXIMPORT-014",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestCustodyCannotClaimWhatItCannotHave",
+      "source": "codexstore.Custody.check",
       "future_phase": 7
     }
   ]
