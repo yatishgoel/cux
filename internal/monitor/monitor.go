@@ -205,7 +205,7 @@ func RefreshActive(email string) error {
 // only on the post-401 fallback path to check a live token is not already
 // filed under another slot; pass nil to skip that check.
 func refreshOne(pid provider.ID, slot int, email, orgUUID string, others []store.Account) (usage.AccountUsage, error) {
-	blob, err := creds.ReadBackup(slot, email)
+	blob, err := creds.ReadBackup(provider.Claude, slot, email)
 	if err != nil {
 		return usage.AccountUsage{}, err
 	}
@@ -214,7 +214,7 @@ func refreshOne(pid provider.ID, slot int, email, orgUUID string, others []store
 	// expired or within the 5-minute buffer window.
 	if creds.IsTokenExpired(blob) {
 		if freshBlob, refreshErr := creds.RefreshBlob(blob); refreshErr == nil {
-			if writeErr := creds.WriteBackup(slot, email, freshBlob); writeErr != nil {
+			if writeErr := creds.WriteBackup(provider.Claude, slot, email, freshBlob); writeErr != nil {
 				// If we can't persist the new token, the refresh token may
 				// be single-use (OAuth 2.1) and we'd permanently lose access.
 				// Treat this as fatal rather than silently proceeding with a
@@ -298,9 +298,9 @@ func refreshOne(pid provider.ID, slot int, email, orgUUID string, others []store
 	for _, o := range others {
 		refs = append(refs, creds.SlotRef{Slot: o.Slot, Email: o.Email})
 	}
-	if _, shared := creds.SlotHoldingToken(refs, slot, liveBlob); !shared {
+	if _, shared := creds.SlotHoldingToken(provider.Claude, refs, slot, liveBlob); !shared {
 		// Best-effort: if this fails we still return the valid usage data.
-		_ = creds.WriteBackup(slot, email, liveBlob)
+		_ = creds.WriteBackup(provider.Claude, slot, email, liveBlob)
 	}
 	return u2, nil
 }

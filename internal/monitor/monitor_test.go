@@ -216,7 +216,7 @@ func TestRefreshOnePollsThroughTheAccountsProvider(t *testing.T) {
 	t.Setenv("CUX_CREDS_BACKEND", "file")
 
 	const email = "a@x.test"
-	if err := creds.WriteBackup(1, email, `{"claudeAiOauth":{"accessToken":"fixture-token"}}`); err != nil {
+	if err := creds.WriteBackup(provider.Claude, 1, email, `{"claudeAiOauth":{"accessToken":"fixture-token"}}`); err != nil {
 		t.Fatal(err)
 	}
 

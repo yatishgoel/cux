@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 414,
+    "INTENDED": 418,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3510,6 +3510,38 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestTwoCodexSlotsGetDistinctCacheKeys",
       "source": "usage.CacheKeyFor",
+      "future_phase": 7
+    },
+    {
+      "id": "CREDNS-001",
+      "area": "creds",
+      "classification": "INTENDED",
+      "test": "internal/creds.TestTwoProvidersSharingASlotAndEmailGetDistinctBackups",
+      "source": "creds.backupKeyringUser",
+      "future_phase": 7
+    },
+    {
+      "id": "CREDNS-002",
+      "area": "creds",
+      "classification": "INTENDED",
+      "test": "internal/creds.TestClaudesBackupNamesAreUnchanged",
+      "source": "creds.backupKeyringUser",
+      "future_phase": 7
+    },
+    {
+      "id": "CREDNS-003",
+      "area": "creds",
+      "classification": "INTENDED",
+      "test": "internal/creds.TestBackupNamesAreInjectiveAcrossProviders",
+      "source": "creds.backupFilePath",
+      "future_phase": 7
+    },
+    {
+      "id": "CREDNS-004",
+      "area": "creds",
+      "classification": "INTENDED",
+      "test": "internal/creds.TestAnUnknownProviderDoesNotFallBackToClaudesBackupLocation",
+      "source": "creds.backupFileDir",
       "future_phase": 7
     }
   ]

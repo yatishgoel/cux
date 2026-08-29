@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yatishgoel/cux/internal/provider"
 	"time"
 
 	"github.com/yatishgoel/cux/internal/paths"
@@ -149,8 +152,8 @@ func TestWriteRefusesBlobsThatWouldSignTheUserOut(t *testing.T) {
 		if err := WriteLive(blob); !errors.Is(err, ErrNoAccountToken) {
 			t.Errorf("WriteLive(%s) = %v, want ErrNoAccountToken", blob, err)
 		}
-		if err := WriteBackup(1, "a@x.test", blob); !errors.Is(err, ErrNoAccountToken) {
-			t.Errorf("WriteBackup(%s) = %v, want ErrNoAccountToken", blob, err)
+		if err := WriteBackup(provider.Claude, 1, "a@x.test", blob); !errors.Is(err, ErrNoAccountToken) {
+			t.Errorf("WriteBackup(provider.Claude, %s) = %v, want ErrNoAccountToken", blob, err)
 		}
 	}
 	// Empty stays its own, older error — it never reached storage anyway.
@@ -313,24 +316,24 @@ func TestCheckBackupClassifiesWhatIsActuallyStored(t *testing.T) {
 	t.Setenv("CUX_CREDS_BACKEND", "file")
 
 	// Nothing stored at all — the reporter's state once the keyring emptied.
-	if got, _ := CheckBackup(1, "a@x.test"); got != BackupMissing {
+	if got, _ := CheckBackup(provider.Claude, 1, "a@x.test"); got != BackupMissing {
 		t.Fatalf("CheckBackup on an empty store = %v, want BackupMissing", got)
 	}
 
-	if err := WriteBackup(1, "a@x.test", accountBlob); err != nil {
+	if err := WriteBackup(provider.Claude, 1, "a@x.test", accountBlob); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := CheckBackup(1, "a@x.test"); got != BackupOK || err != nil {
+	if got, err := CheckBackup(provider.Claude, 1, "a@x.test"); got != BackupOK || err != nil {
 		t.Fatalf("CheckBackup on a good slot = %v (%v), want BackupOK", got, err)
 	}
 
 	// An MCP-only blob is stored but would sign the user out (issue #42).
 	// WriteBackup refuses those, so write it underneath to model a slot
 	// captured by an older build.
-	if err := writeBackupFile(2, "b@x.test", mcpOnlyBlob); err != nil {
+	if err := writeBackupFile(provider.Claude, 2, "b@x.test", mcpOnlyBlob); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := CheckBackup(2, "b@x.test"); got != BackupNoToken {
+	if got, _ := CheckBackup(provider.Claude, 2, "b@x.test"); got != BackupNoToken {
 		t.Fatalf("CheckBackup on a token-less slot = %v, want BackupNoToken", got)
 	}
 
@@ -351,25 +354,25 @@ func TestSlotHoldingTokenFindsAMisfiledToken(t *testing.T) {
 
 	blobA := `{"claudeAiOauth":{"accessToken":"tok-a","refreshToken":"r"}}`
 	blobB := `{"claudeAiOauth":{"accessToken":"tok-b","refreshToken":"r"}}`
-	if err := WriteBackup(1, "a@x.test", blobA); err != nil {
+	if err := WriteBackup(provider.Claude, 1, "a@x.test", blobA); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteBackup(2, "b@x.test", blobB); err != nil {
+	if err := WriteBackup(provider.Claude, 2, "b@x.test", blobB); err != nil {
 		t.Fatal(err)
 	}
 	slots := []SlotRef{{1, "a@x.test"}, {2, "b@x.test"}}
 
 	// Writing a's token into slot 2 is the corruption — slot 1 already has it.
-	if ref, ok := SlotHoldingToken(slots, 2, blobA); !ok || ref.Slot != 1 {
+	if ref, ok := SlotHoldingToken(provider.Claude, slots, 2, blobA); !ok || ref.Slot != 1 {
 		t.Fatalf("SlotHoldingToken = %+v (%v), want slot 1", ref, ok)
 	}
 	// Re-writing a slot's own token is the ordinary refresh, not a collision.
-	if ref, ok := SlotHoldingToken(slots, 1, blobA); ok {
+	if ref, ok := SlotHoldingToken(provider.Claude, slots, 1, blobA); ok {
 		t.Fatalf("a slot's own token reported as a collision: %+v", ref)
 	}
 	// A genuinely new token for slot 2 is fine.
 	fresh := `{"claudeAiOauth":{"accessToken":"tok-b2","refreshToken":"r"}}`
-	if ref, ok := SlotHoldingToken(slots, 2, fresh); ok {
+	if ref, ok := SlotHoldingToken(provider.Claude, slots, 2, fresh); ok {
 		t.Fatalf("a rotated token reported as a collision: %+v", ref)
 	}
 }
@@ -389,12 +392,12 @@ func TestSharedTokenSlotsFindsAnAlreadyCorruptedPool(t *testing.T) {
 		email string
 		blob  string
 	}{{1, "a@x.test", same}, {2, "b@x.test", same}, {3, "c@x.test", other}} {
-		if err := WriteBackup(w.slot, w.email, w.blob); err != nil {
+		if err := WriteBackup(provider.Claude, w.slot, w.email, w.blob); err != nil {
 			t.Fatal(err)
 		}
 	}
 	slots := []SlotRef{{1, "a@x.test"}, {2, "b@x.test"}, {3, "c@x.test"}}
-	groups := SharedTokenSlots(slots)
+	groups := SharedTokenSlots(provider.Claude, slots)
 	if len(groups) != 1 {
 		t.Fatalf("groups = %d, want 1", len(groups))
 	}
@@ -402,7 +405,110 @@ func TestSharedTokenSlotsFindsAnAlreadyCorruptedPool(t *testing.T) {
 		t.Fatalf("group = %+v, want slots 1 and 2", groups[0])
 	}
 	// A healthy pool reports nothing.
-	if got := SharedTokenSlots([]SlotRef{{3, "c@x.test"}}); len(got) != 0 {
+	if got := SharedTokenSlots(provider.Claude, []SlotRef{{3, "c@x.test"}}); len(got) != 0 {
 		t.Fatalf("healthy pool reported %+v", got)
+	}
+}
+
+// Two providers holding the same slot number and the same email must
+// not resolve to one stored backup.
+//
+// This is #57. The failure it prevents is quiet: one provider's write
+// overwrites the other's, ErrNotFound surfaces as BackupMissing, and
+// cux reports "no stored login" for an account whose credentials are
+// still there under the other provider's name. The user's instinct is
+// to re-add the account, which creates a duplicate and compounds it.
+func TestTwoProvidersSharingASlotAndEmailGetDistinctBackups(t *testing.T) {
+	const slot, email = 1, "person@example.test"
+
+	// The keystore item name, on every platform that uses one.
+	claude := backupKeyringUser(provider.Claude, slot, email)
+	codex := backupKeyringUser(provider.Codex, slot, email)
+	if claude == codex {
+		t.Fatalf("both providers resolve to the keystore item %q", claude)
+	}
+
+	// And the file backend, which had the same hole: #57 says Phase 4
+	// covered it, and it did not — creds went on calling the legacy
+	// paths.AccountDir rather than the provider-scoped constructor.
+	if backupFilePath(provider.Claude, slot, email) == backupFilePath(provider.Codex, slot, email) {
+		t.Fatalf("both providers resolve to the file %q", backupFilePath(provider.Claude, slot, email))
+	}
+}
+
+// Claude's names are UNCHANGED. A changed item name orphans every
+// existing backup exactly as a changed directory would: the credentials
+// stay in the keystore, invisible, while cux reports the account has
+// none. That is why Claude is the legacy namespace rather than being
+// migrated into a tidier one.
+func TestClaudesBackupNamesAreUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		slot        int
+		email, want string
+	}{
+		{1, "person@example.test", "account-1-person@example.test"},
+		{12, "a@b.c", "account-12-a@b.c"},
+		{0, "", "account-0-"},
+	} {
+		if got := backupKeyringUser(provider.Claude, tc.slot, tc.email); got != tc.want {
+			t.Errorf("backupKeyringUser(claude, %d, %q) = %q, want %q", tc.slot, tc.email, got, tc.want)
+		}
+	}
+	// The file path, too.
+	want := filepath.Join(paths.AccountDir(3, "x@y.z"), "credentials.json")
+	if got := backupFilePath(provider.Claude, 3, "x@y.z"); got != want {
+		t.Errorf("backupFilePath(claude) = %q, want %q", got, want)
+	}
+}
+
+// No two (provider, slot, email) triples share a name.
+//
+// Enumerated over provider.All() rather than argued from a rule,
+// because the argument that the prefixed and unprefixed forms cannot
+// meet relies on the provider set being closed and validated — which is
+// true, and is exactly the kind of premise that stops being true
+// without anyone noticing.
+func TestBackupNamesAreInjectiveAcrossProviders(t *testing.T) {
+	emails := []string{
+		"", "a@b.c", "person@example.test",
+		// Adversarial: an email that looks like another provider's prefix.
+		"account-1-a@b.c", "codex-account-1-a@b.c", "claude-account-2-x",
+	}
+	slots := []int{0, 1, 2, 12, 100}
+
+	seenName := map[string][3]string{}
+	seenPath := map[string][3]string{}
+	ids := append(provider.All(), provider.ID("gemini"))
+	for _, id := range ids {
+		for _, slot := range slots {
+			for _, email := range emails {
+				who := [3]string{string(id), fmt.Sprint(slot), email}
+				n := backupKeyringUser(id, slot, email)
+				if prev, ok := seenName[n]; ok {
+					t.Errorf("keystore item %q is shared by %v and %v", n, prev, who)
+				}
+				seenName[n] = who
+
+				p := backupFilePath(id, slot, email)
+				if prev, ok := seenPath[p]; ok {
+					t.Errorf("backup file %q is shared by %v and %v", p, prev, who)
+				}
+				seenPath[p] = who
+			}
+		}
+	}
+	if len(seenName) == 0 {
+		t.Fatal("nothing was enumerated, so this asserts nothing")
+	}
+}
+
+// A provider paths refuses to build a directory for must not fall back
+// to Claude's, which would restore the exact overwrite this fixes.
+func TestAnUnknownProviderDoesNotFallBackToClaudesBackupLocation(t *testing.T) {
+	claudePath := backupFilePath(provider.Claude, 1, "a@b.c")
+	for _, id := range []provider.ID{"", "gemini", "../claude", "Claude"} {
+		if got := backupFilePath(id, 1, "a@b.c"); got == claudePath {
+			t.Errorf("provider %q resolves to Claude's backup file %q", id, got)
+		}
 	}
 }

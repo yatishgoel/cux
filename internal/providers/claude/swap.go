@@ -46,7 +46,7 @@ func (s *Swapper) Attempt(state *store.State, target store.Account) (
 	noop := func() bool { return false }
 
 	// Stage: read target backups before touching anything live.
-	targetCreds, err := creds.ReadBackup(target.Slot, target.Email)
+	targetCreds, err := creds.ReadBackup(provider.Claude, target.Slot, target.Email)
 	if err != nil {
 		return current, "", false, noop, fmt.Errorf("target credentials missing: %w", err)
 	}
@@ -82,7 +82,7 @@ func (s *Swapper) Attempt(state *store.State, target store.Account) (
 			// the slot would corrupt it, so prefer the stale copy and let
 			// the switch proceed.
 			if bad, _ := slotSharingToken(state, slot, currentLive); bad == 0 {
-				if err := creds.WriteBackup(slot, current.Email, currentLive); err != nil {
+				if err := creds.WriteBackup(provider.Claude, slot, current.Email, currentLive); err != nil {
 					return current, "", false, noop, fmt.Errorf("backing up current creds: %w", err)
 				}
 				if err := store.WriteOAuthBlockBackup(slot, current.Email, currentRaw); err != nil {
@@ -137,7 +137,7 @@ func slotSharingToken(state *store.State, skipSlot int, blob string) (int, strin
 	for _, slot := range state.SortedSlots() {
 		slots = append(slots, creds.SlotRef{Slot: slot, Email: state.Accounts[slot].Email})
 	}
-	if ref, ok := creds.SlotHoldingToken(slots, skipSlot, blob); ok {
+	if ref, ok := creds.SlotHoldingToken(provider.Claude, slots, skipSlot, blob); ok {
 		return ref.Slot, ref.Email
 	}
 	return 0, ""

@@ -694,7 +694,7 @@ func printCredentialHealth(w io.Writer, st *store.State) {
 	var problems []problem
 	for _, slot := range st.SortedSlots() {
 		acct := st.Accounts[slot]
-		if bs, _ := creds.CheckBackup(slot, acct.Email); bs != creds.BackupOK {
+		if bs, _ := creds.CheckBackup(provider.Claude, slot, acct.Email); bs != creds.BackupOK {
 			problems = append(problems, problem{slot, acct.Email, bs})
 		}
 	}
@@ -729,7 +729,7 @@ func printSharedTokenWarning(w io.Writer, st *store.State) {
 	for _, slot := range st.SortedSlots() {
 		slots = append(slots, creds.SlotRef{Slot: slot, Email: st.Accounts[slot].Email})
 	}
-	groups := creds.SharedTokenSlots(slots)
+	groups := creds.SharedTokenSlots(provider.Claude, slots)
 	if len(groups) == 0 {
 		return
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/creds"
 	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/store"
 )
 
@@ -148,7 +149,7 @@ func TestSlotSharingTokenSkipsSlotsItCannotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := creds.DeleteBackup(1, state.Accounts[1].Email); err != nil {
+	if err := creds.DeleteBackup(provider.Claude, 1, state.Accounts[1].Email); err != nil {
 		t.Fatal(err)
 	}
 
@@ -237,7 +238,7 @@ func TestSwitchToKeepsAGoodBackupWhenTheLivePairIsMismatched(t *testing.T) {
 	if slotB == 0 {
 		t.Fatal("b@example.com is no longer managed")
 	}
-	stored, err := creds.ReadBackup(slotB, "b@example.com")
+	stored, err := creds.ReadBackup(provider.Claude, slotB, "b@example.com")
 	if err != nil {
 		t.Fatalf("reading b's backup: %v", err)
 	}
@@ -270,7 +271,7 @@ func TestSwitchToStillRefreshesAMatchingPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	slotB := state.FindByEmail("b@example.com")
-	stored, err := creds.ReadBackup(slotB, "b@example.com")
+	stored, err := creds.ReadBackup(provider.Claude, slotB, "b@example.com")
 	if err != nil {
 		t.Fatalf("reading b's backup: %v", err)
 	}
