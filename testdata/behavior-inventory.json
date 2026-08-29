@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 528,
+    "INTENDED": 541,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -4422,6 +4422,110 @@
       "classification": "INTENDED",
       "test": "internal/codexruntime.TestAManagedHomeRuntimeRefusesToActOnTheAccountsBehalf",
       "source": "codexruntime.Start",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-001",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestEveryThreadBecomesAProviderQualifiedRef",
+      "source": "codexthreads.wireThread.toThread",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-002",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestTheFirstUserMessageIsNotCarried",
+      "source": "codexthreads.Thread",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-003",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestCodexsOwnFieldsAreCarriedUnchanged",
+      "source": "codexthreads.wireThread.toThread",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-004",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestAnUnrecognisedStatusIsNotGuessedAt",
+      "source": "codexthreads.toStatus",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-005",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestAThreadWithNoIdIsDropped",
+      "source": "codexthreads.List",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-006",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestLoadedReturnsRefsNotInventedThreads",
+      "source": "codexthreads.Loaded",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-007",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestListWithLoadedMarksTheLiveThreads",
+      "source": "codexthreads.ListWithLoaded",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-008",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestAFailedLivenessLookupStillReturnsTheListing",
+      "source": "codexthreads.ListWithLoaded",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-009",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestReadRefusesANonCodexRef",
+      "source": "codexthreads.Read",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-010",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestReadNeverAsksForTurns",
+      "source": "codexthreads.Read",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-011",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestTheCursorIsCarriedThrough",
+      "source": "codexthreads.List",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-012",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestThreadListAnswersThroughAPersistentConnection",
+      "source": "codexthreads.ListWithLoaded",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-013",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestReadingAnAbsentThreadIsAnError",
+      "source": "codexthreads.Read",
       "future_phase": 8
     }
   ]
