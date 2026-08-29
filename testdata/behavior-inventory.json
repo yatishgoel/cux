@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 499,
+    "INTENDED": 528,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -4190,6 +4190,238 @@
       "classification": "INTENDED",
       "test": "internal/appserver.TestTheInitializeHandshakeIsWellFormed",
       "source": "appserver.Client.Call",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-018",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestARefreshHandlerCannotBeRegistered",
+      "source": "appserver.Client.Handle",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-019",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheReservationIsCheckedBeforeAnyHandlerLookup",
+      "source": "appserver.Reserved",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-020",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestANonReservedHandlerIsAnswered",
+      "source": "appserver.Client.serverRequest",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-021",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAFailingHandlerStillAnswers",
+      "source": "appserver.Client.refuse",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-001",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestOnlyACuxOwnedRuntimeMayBeStopped",
+      "source": "codexruntime.Ownership.MayStop",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-002",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAnAdoptedRuntimeIsNeverCuxOwned",
+      "source": "codexruntime.Adopt",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-003",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestTheFullSocketPathFitsWithMargin",
+      "source": "codexruntime.SocketPath",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-004",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAnOverlongSocketPathIsRefused",
+      "source": "codexruntime.SocketPath",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-005",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestTheSocketDirectoryIsPrivateAndNotASymlink",
+      "source": "codexruntime.secureDir",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-006",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestOnlyAFixtureHomeMayAuthenticate",
+      "source": "codexruntime.HomeKind.MayAuthenticate",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-007",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestDiagnosticsDoNotNameAManagedHomesPath",
+      "source": "codexruntime.describeHome",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-008",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestStderrIsBoundedAndNeverBlocksTheProcess",
+      "source": "codexruntime.boundedBuffer",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-009",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAnOccupiedSocketPathIsRefusedAndNothingIsRemoved",
+      "source": "codexruntime.requireFreeSocketPath",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-010",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestTeardownRemovesOnlyTheSocketCuxCreated",
+      "source": "codexruntime.requireFreeSocketPath",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-011",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestTeardownWithNoRecordedSocketRemovesNothing",
+      "source": "codexruntime.removeOwnSocket",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-012",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAMissingSocketIsNotAnError",
+      "source": "codexruntime.requireFreeSocketPath",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-013",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestARealAppServerStartsAndCreatesNoCredential",
+      "source": "codexruntime.Start",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-014",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestARealAppServerOverAShortUnixSocket",
+      "source": "codexruntime.dialUnixWebsocket",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-015",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestARealRuntimeDoesNotTouchTheNativeCodexHome",
+      "source": "codexruntime.Start",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-016",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAProcessThatDiesBeforeReadyIsNotARuntime",
+      "source": "codexruntime.Start",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-022",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestNearMissSpellingsOfAReservedMethodAreAlsoRefused",
+      "source": "appserver.normaliseMethod",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-023",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestABlockingHandlerDoesNotStarveTheRefusal",
+      "source": "appserver.Client.runHandler",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-024",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAPanickingHandlerStillAnswers",
+      "source": "appserver.Client.runHandler",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-025",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAZeroValueClientRefusesWithoutPanicking",
+      "source": "appserver.Client.send",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-026",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheOutboundGateRefusesAuthenticatingAndCredentialRequests",
+      "source": "appserver.Client.permitted",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-017",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAnEmptyCodexHomeFailsReadiness",
+      "source": "codexruntime.Runtime.initialize",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-018",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestProcessOutputIsRedactedForANonFixtureHome",
+      "source": "codexruntime.Runtime.redact",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-019",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestDoneClosesEvenWhenStopIsRefused",
+      "source": "codexruntime.Runtime.Stop",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-020",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAManagedHomeRuntimeRefusesToActOnTheAccountsBehalf",
+      "source": "codexruntime.Start",
       "future_phase": 8
     }
   ]
