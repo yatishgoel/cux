@@ -16,6 +16,7 @@ import (
 	"github.com/yatishgoel/cux/internal/creds"
 	"github.com/yatishgoel/cux/internal/lockfile"
 	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/store"
 )
 
@@ -109,7 +110,7 @@ func AddCurrent(preferredSlot int, alias string, skipAutoAlias, force bool) (add
 	if existing := state.FindByIdentity(parsed.EmailAddress, parsed.OrganizationUUID); existing != 0 {
 		// Refresh: overwrite backups for this slot, no state shape change.
 		acct := state.Accounts[existing]
-		if err := creds.WriteBackup(existing, acct.Email, liveCreds); err != nil {
+		if err := creds.WriteBackup(provider.Claude, existing, acct.Email, liveCreds); err != nil {
 			return store.Account{}, false, err
 		}
 		if err := store.WriteOAuthBlockBackup(existing, acct.Email, rawOAuth); err != nil {
@@ -144,22 +145,22 @@ func AddCurrent(preferredSlot int, alias string, skipAutoAlias, force bool) (add
 		}
 	}
 
-	if err := creds.WriteBackup(slot, parsed.EmailAddress, liveCreds); err != nil {
+	if err := creds.WriteBackup(provider.Claude, slot, parsed.EmailAddress, liveCreds); err != nil {
 		return store.Account{}, false, err
 	}
 	if err := store.WriteOAuthBlockBackup(slot, parsed.EmailAddress, rawOAuth); err != nil {
 		// Roll back the credential backup so we don't leave half an account on disk.
-		_ = creds.DeleteBackup(slot, parsed.EmailAddress)
+		_ = creds.DeleteBackup(provider.Claude, slot, parsed.EmailAddress)
 		return store.Account{}, false, err
 	}
 	if err := state.Add(slot, parsed.EmailAddress, parsed.AccountUUID, parsed.OrganizationUUID); err != nil {
-		_ = creds.DeleteBackup(slot, parsed.EmailAddress)
+		_ = creds.DeleteBackup(provider.Claude, slot, parsed.EmailAddress)
 		_ = store.DeleteOAuthBlockBackup(slot, parsed.EmailAddress)
 		return store.Account{}, false, err
 	}
 	if alias != "" {
 		if err := state.SetAlias(slot, alias); err != nil {
-			_ = creds.DeleteBackup(slot, parsed.EmailAddress)
+			_ = creds.DeleteBackup(provider.Claude, slot, parsed.EmailAddress)
 			_ = store.DeleteOAuthBlockBackup(slot, parsed.EmailAddress)
 			_ = state.Remove(slot)
 			return store.Account{}, false, err
@@ -196,7 +197,7 @@ func slotSharingToken(state *store.State, skipSlot int, blob string) (int, strin
 	for _, slot := range state.SortedSlots() {
 		slots = append(slots, creds.SlotRef{Slot: slot, Email: state.Accounts[slot].Email})
 	}
-	if ref, ok := creds.SlotHoldingToken(slots, skipSlot, blob); ok {
+	if ref, ok := creds.SlotHoldingToken(provider.Claude, slots, skipSlot, blob); ok {
 		return ref.Slot, ref.Email
 	}
 	return 0, ""
@@ -414,7 +415,7 @@ func Remove(identifier string, force bool) (store.Account, error) {
 		return store.Account{}, fmt.Errorf("slot %d (%s) is currently active — pass --force to remove anyway", target.Slot, target.Email)
 	}
 
-	if err := creds.DeleteBackup(target.Slot, target.Email); err != nil {
+	if err := creds.DeleteBackup(provider.Claude, target.Slot, target.Email); err != nil {
 		return store.Account{}, err
 	}
 	if err := store.DeleteOAuthBlockBackup(target.Slot, target.Email); err != nil {

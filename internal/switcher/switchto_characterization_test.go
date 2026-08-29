@@ -9,6 +9,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/creds"
 	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/store"
 )
 
@@ -146,7 +147,7 @@ func TestSwitchToRefusesTokenlessTargetBeforeTouchingLiveState(t *testing.T) {
 	seedPool(t)
 
 	// Corrupt slot 2's backup into a tokenless blob (the issue #42 shape).
-	if err := creds.WriteBackup(2, "bob@example.com", `{"mcpOAuth":{"some":"thing"}}`); err == nil {
+	if err := creds.WriteBackup(provider.Claude, 2, "bob@example.com", `{"mcpOAuth":{"some":"thing"}}`); err == nil {
 		t.Fatal("WriteBackup accepted a tokenless blob; the guard moved")
 	}
 	// WriteBackup refuses it, so write the file underneath the API to
@@ -182,7 +183,7 @@ func TestSwitchToRefusesTargetWithMissingBackup(t *testing.T) {
 	isolate(t)
 	seedPool(t)
 
-	if err := creds.DeleteBackup(2, "bob@example.com"); err != nil {
+	if err := creds.DeleteBackup(provider.Claude, 2, "bob@example.com"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -267,7 +268,7 @@ func TestSwitchToRefreshesTheOutgoingAccountBackup(t *testing.T) {
 		t.Fatalf("SwitchTo: %v", err)
 	}
 
-	blob, err := creds.ReadBackup(1, "alice@example.com")
+	blob, err := creds.ReadBackup(provider.Claude, 1, "alice@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +310,7 @@ func TestSwitchToRoundTripIsStable(t *testing.T) {
 	}
 	for _, slot := range []int{1, 2} {
 		acct := st.Accounts[slot]
-		state, err := creds.CheckBackup(slot, acct.Email)
+		state, err := creds.CheckBackup(provider.Claude, slot, acct.Email)
 		if err != nil {
 			t.Errorf("slot %d CheckBackup error: %v", slot, err)
 			continue

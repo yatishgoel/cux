@@ -46,6 +46,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/atomicfile"
 	"github.com/yatishgoel/cux/internal/paths"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // macKeychainServices are the generic-password service names Claude Code is
@@ -157,14 +158,14 @@ func WriteLive(blob string) error {
 
 // ReadBackup returns the saved credential blob for one account, or
 // ErrNotFound if there is no backup for it.
-func ReadBackup(slot int, email string) (string, error) {
+func ReadBackup(id provider.ID, slot int, email string) (string, error) {
 	switch {
 	case runtime.GOOS == "linux" || fileBackendForced():
-		return readBackupFile(slot, email)
+		return readBackupFile(id, slot, email)
 	case runtime.GOOS == "darwin":
-		return readBackupKeychainMacOS(slot, email)
+		return readBackupKeychainMacOS(id, slot, email)
 	}
-	return readBackupKeyring(slot, email)
+	return readBackupKeyring(id, slot, email)
 }
 
 // SlotRef names one managed slot for the backup-scanning helpers below,
@@ -208,7 +209,7 @@ func TokenFingerprint(blob string) (fingerprint string, ok bool) {
 // no account token, is skipped rather than treated as an error. Unreadable
 // credentials are their own live failure mode and must not turn into a
 // refusal to do the caller's work.
-func SlotHoldingToken(slots []SlotRef, skipSlot int, blob string) (SlotRef, bool) {
+func SlotHoldingToken(id provider.ID, slots []SlotRef, skipSlot int, blob string) (SlotRef, bool) {
 	want, ok := TokenFingerprint(blob)
 	if !ok {
 		return SlotRef{}, false
@@ -217,7 +218,7 @@ func SlotHoldingToken(slots []SlotRef, skipSlot int, blob string) (SlotRef, bool
 		if ref.Slot == skipSlot {
 			continue
 		}
-		stored, err := ReadBackup(ref.Slot, ref.Email)
+		stored, err := ReadBackup(id, ref.Slot, ref.Email)
 		if err != nil {
 			continue
 		}
@@ -235,11 +236,11 @@ func SlotHoldingToken(slots []SlotRef, skipSlot int, blob string) (SlotRef, bool
 // Diagnostic counterpart to SlotHoldingToken: that one prevents the pairing
 // at the write boundary, this one finds pools already corrupted by a build
 // that had no such guard.
-func SharedTokenSlots(slots []SlotRef) [][]SlotRef {
+func SharedTokenSlots(id provider.ID, slots []SlotRef) [][]SlotRef {
 	byFingerprint := map[string][]SlotRef{}
 	var order []string
 	for _, ref := range slots {
-		stored, err := ReadBackup(ref.Slot, ref.Email)
+		stored, err := ReadBackup(id, ref.Slot, ref.Email)
 		if err != nil {
 			continue
 		}
@@ -304,8 +305,8 @@ func (b BackupState) Describe() string {
 // pool can look merely quiet for as long as it takes someone to run a
 // direct read (issue #46). Any error is returned alongside the state for
 // callers that want the detail; the state alone is enough to act on.
-func CheckBackup(slot int, email string) (BackupState, error) {
-	blob, err := ReadBackup(slot, email)
+func CheckBackup(id provider.ID, slot int, email string) (BackupState, error) {
+	blob, err := ReadBackup(id, slot, email)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return BackupMissing, err
@@ -321,7 +322,7 @@ func CheckBackup(slot int, email string) (BackupState, error) {
 }
 
 // WriteBackup saves the credential blob for one account.
-func WriteBackup(slot int, email, blob string) error {
+func WriteBackup(id provider.ID, slot int, email, blob string) error {
 	if blob == "" {
 		return errors.New("creds: refusing to write empty backup credentials")
 	}
@@ -330,11 +331,11 @@ func WriteBackup(slot int, email, blob string) error {
 	}
 	switch {
 	case runtime.GOOS == "linux" || fileBackendForced():
-		return writeBackupFile(slot, email, blob)
+		return writeBackupFile(id, slot, email, blob)
 	case runtime.GOOS == "darwin":
-		return writeBackupKeychainMacOS(slot, email, blob)
+		return writeBackupKeychainMacOS(id, slot, email, blob)
 	}
-	return writeBackupKeyring(slot, email, blob)
+	return writeBackupKeyring(id, slot, email, blob)
 }
 
 // ExtractAccessToken pulls the OAuth bearer token out of a credentials
@@ -498,14 +499,14 @@ func RefreshBlob(blob string) (string, error) {
 
 // DeleteBackup removes the saved credential blob for one account.
 // Missing entries are not an error — deletion is idempotent.
-func DeleteBackup(slot int, email string) error {
+func DeleteBackup(id provider.ID, slot int, email string) error {
 	switch {
 	case runtime.GOOS == "linux" || fileBackendForced():
-		return deleteBackupFile(slot, email)
+		return deleteBackupFile(id, slot, email)
 	case runtime.GOOS == "darwin":
-		return deleteBackupKeychainMacOS(slot, email)
+		return deleteBackupKeychainMacOS(id, slot, email)
 	}
-	return deleteBackupKeyring(slot, email)
+	return deleteBackupKeyring(id, slot, email)
 }
 
 // --- macOS live (security CLI) --------------------------------------------
@@ -740,15 +741,42 @@ func writeLiveFile(blob string) error {
 
 // --- Backup: keyring (Windows) --------------------------------------------
 
-func backupKeyringUser(slot int, email string) string {
+// backupKeyringUser is the keystore item name for one account's backup.
+//
+// Two providers holding the same slot number and the same email
+// resolved to the SAME keystore item, and one silently overwrote the
+// other's credentials. The failure is not loud: ErrNotFound surfaces as
+// BackupMissing, so cux reports "no stored login" for an account whose
+// item is still there under the other provider's write, and the user's
+// instinct is to re-add the account, which compounds it. #57.
+//
+// CLAUDE'S NAME IS UNCHANGED, and that is the point of the special
+// case. A changed item name orphans every existing backup exactly as a
+// changed directory would — the credentials stay in the keystore,
+// invisible, while cux reports the account has none. Nobody's login is
+// worth a tidier namespace, so the legacy name IS Claude's namespace
+// and only new providers carry a segment. usage.CacheKeyFor made the
+// same choice for the same reason.
+//
+// The unprefixed and prefixed forms cannot meet: Claude's begins with
+// "account-", and a prefixed one begins with a provider id followed by
+// "-account-", which is longer than "account-" and so can never be a
+// prefix of it. Two prefixed forms differ by their id. That argument
+// relies on provider.All() being a closed, validated set, which is why
+// the injectivity test enumerates it rather than asserting a rule.
+func backupKeyringUser(id provider.ID, slot int, email string) string {
 	// Mirror cc-account-switcher / claude-swap convention so the data
 	// shape is recognisable to a user who switches tools, but under our
 	// own service name to avoid actual collisions.
-	return fmt.Sprintf("account-%d-%s", slot, email)
+	legacy := fmt.Sprintf("account-%d-%s", slot, email)
+	if id == provider.Claude {
+		return legacy
+	}
+	return string(id) + "-" + legacy
 }
 
-func readBackupKeyring(slot int, email string) (string, error) {
-	v, err := keyring.Get(backupKeyringService, backupKeyringUser(slot, email))
+func readBackupKeyring(id provider.ID, slot int, email string) (string, error) {
+	v, err := keyring.Get(backupKeyringService, backupKeyringUser(id, slot, email))
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
 			return "", ErrNotFound
@@ -758,15 +786,15 @@ func readBackupKeyring(slot int, email string) (string, error) {
 	return v, nil
 }
 
-func writeBackupKeyring(slot int, email, blob string) error {
-	if err := keyring.Set(backupKeyringService, backupKeyringUser(slot, email), blob); err != nil {
+func writeBackupKeyring(id provider.ID, slot int, email, blob string) error {
+	if err := keyring.Set(backupKeyringService, backupKeyringUser(id, slot, email), blob); err != nil {
 		return fmt.Errorf("creds: keyring set: %w", err)
 	}
 	return nil
 }
 
-func deleteBackupKeyring(slot int, email string) error {
-	err := keyring.Delete(backupKeyringService, backupKeyringUser(slot, email))
+func deleteBackupKeyring(id provider.ID, slot int, email string) error {
+	err := keyring.Delete(backupKeyringService, backupKeyringUser(id, slot, email))
 	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return fmt.Errorf("creds: keyring delete: %w", err)
 	}
@@ -794,10 +822,10 @@ const (
 	keyringHexPrefix    = "go-keyring-encoded:"
 )
 
-func readBackupKeychainMacOS(slot int, email string) (string, error) {
+func readBackupKeychainMacOS(id provider.ID, slot int, email string) (string, error) {
 	cmd := exec.Command("security", "find-generic-password",
 		"-s", backupKeyringService,
-		"-wa", backupKeyringUser(slot, email))
+		"-wa", backupKeyringUser(id, slot, email))
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -813,14 +841,14 @@ func readBackupKeychainMacOS(slot int, email string) (string, error) {
 	return decodeBackupValue(trimTrailingNewline(string(out)))
 }
 
-func writeBackupKeychainMacOS(slot int, email, blob string) error {
+func writeBackupKeychainMacOS(id provider.ID, slot int, email, blob string) error {
 	// base64 keeps the value single-line ASCII so `security` round-trips
 	// it verbatim instead of hex-mangling multiline/non-ASCII input.
 	encoded := keyringBase64Prefix + base64.StdEncoding.EncodeToString([]byte(blob))
 	cmd := exec.Command("security", "add-generic-password",
 		"-U", // update if already present
 		"-s", backupKeyringService,
-		"-a", backupKeyringUser(slot, email),
+		"-a", backupKeyringUser(id, slot, email),
 		"-w", encoded,
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -829,10 +857,10 @@ func writeBackupKeychainMacOS(slot int, email, blob string) error {
 	return nil
 }
 
-func deleteBackupKeychainMacOS(slot int, email string) error {
+func deleteBackupKeychainMacOS(id provider.ID, slot int, email string) error {
 	cmd := exec.Command("security", "delete-generic-password",
 		"-s", backupKeyringService,
-		"-a", backupKeyringUser(slot, email))
+		"-a", backupKeyringUser(id, slot, email))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if strings.Contains(string(out), "could not be found") {
 			return nil // deletion is idempotent
@@ -865,12 +893,48 @@ func decodeBackupValue(v string) (string, error) {
 
 // --- Backup: file (Linux) -------------------------------------------------
 
-func backupFilePath(slot int, email string) string {
-	return filepath.Join(paths.AccountDir(slot, email), "credentials.json")
+// backupFilePath is the file backend's half of #57, and it had the same
+// hole. Phase 4 added paths.ProviderAccountDir, but creds never adopted
+// it — the issue says the file backend was already covered and it was
+// not, because building a primitive is not the same as using it.
+//
+// Claude keeps paths.AccountDir for the reason above: moving it orphans
+// every existing backup on every Linux machine.
+func backupFilePath(id provider.ID, slot int, email string) string {
+	return filepath.Join(backupFileDir(id, slot, email), "credentials.json")
 }
 
-func readBackupFile(slot int, email string) (string, error) {
-	b, err := os.ReadFile(backupFilePath(slot, email))
+func backupFileDir(id provider.ID, slot int, email string) string {
+	if id == provider.Claude {
+		return paths.AccountDir(slot, email)
+	}
+	dir, err := paths.ProviderAccountDir(id, slot, email)
+	if err != nil {
+		// An unknown provider gets a path it cannot collide on rather
+		// than Claude's. Falling back to AccountDir here would restore
+		// the exact overwrite this function exists to prevent.
+		return filepath.Join(paths.ProvidersRoot(), "unknown-"+string(id),
+			"accounts", formatSlotDir(slot, email))
+	}
+	return dir
+}
+
+// formatSlotDir names a slot directory for the unknown-provider case,
+// where paths refuses to build one.
+func formatSlotDir(slot int, email string) string {
+	return fmt.Sprintf("%02d-%s", slot, strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '.', r == '@':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + 32
+		}
+		return '_'
+	}, email))
+}
+
+func readBackupFile(id provider.ID, slot int, email string) (string, error) {
+	b, err := os.ReadFile(backupFilePath(id, slot, email))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", ErrNotFound
@@ -880,16 +944,16 @@ func readBackupFile(slot int, email string) (string, error) {
 	return string(b), nil
 }
 
-func writeBackupFile(slot int, email, blob string) error {
-	dir := paths.AccountDir(slot, email)
+func writeBackupFile(id provider.ID, slot int, email, blob string) error {
+	dir := backupFileDir(id, slot, email)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creds: mkdir %s: %w", dir, err)
 	}
-	return atomicfile.Write(backupFilePath(slot, email), []byte(blob), 0o600)
+	return atomicfile.Write(backupFilePath(id, slot, email), []byte(blob), 0o600)
 }
 
-func deleteBackupFile(slot int, email string) error {
-	err := os.Remove(backupFilePath(slot, email))
+func deleteBackupFile(id provider.ID, slot int, email string) error {
+	err := os.Remove(backupFilePath(id, slot, email))
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("creds: remove backup: %w", err)
 	}

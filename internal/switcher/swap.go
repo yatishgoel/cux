@@ -6,6 +6,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/claudecfg"
 	"github.com/yatishgoel/cux/internal/creds"
+	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/store"
 )
 
@@ -304,7 +305,7 @@ func (claudeVerifier) VerifyApplied(target store.Account, wroteCreds string) (Sw
 	for _, slot := range state.SortedSlots() {
 		refs = append(refs, creds.SlotRef{Slot: slot, Email: state.Accounts[slot].Email})
 	}
-	if ref, ok := creds.SlotHoldingToken(refs, target.Slot, liveBlob); ok {
+	if ref, ok := creds.SlotHoldingToken(provider.Claude, refs, target.Slot, liveBlob); ok {
 		// The live token came from the target's OWN backup — check 1 just
 		// proved that. So this is not swap divergence: two managed slots
 		// hold the same account token, which makes their usage figures
