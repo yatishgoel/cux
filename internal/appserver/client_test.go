@@ -787,7 +787,9 @@ func TestServerRequestHandlersAreBounded(t *testing.T) {
 	f, c := newClient(t, Options{Owner: NotOwned{}})
 
 	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
 	if err := c.Handle("item/tool/call", func(string, json.RawMessage) (any, error) {
 		<-release
 		return nil, nil
@@ -795,28 +797,36 @@ func TestServerRequestHandlersAreBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Far more than the bound, all of which block.
+	// Far more than the bound, all of which block in the handler.
 	for i := 0; i < maxHandlers*3; i++ {
 		if err := f.AskClient(fmt.Sprintf("h%d", i), "item/tool/call", map[string]any{}); err != nil {
 			break
 		}
 	}
+
 	// Some were refused rather than queued, and the refusal says why.
-	deadline := time.Now().Add(5 * time.Second)
-	var refused int
-	for time.Now().Before(deadline) && refused == 0 {
+	// The wait is bounded and then the handlers are released, because
+	// an unbounded client blocks its reader on the send: the test must
+	// end in a verdict, not in a deadlock.
+	refused := func() int {
+		var n int
 		for _, fr := range f.Received() {
 			if fr.Error != nil && strings.Contains(fr.Error.Message, "too many server requests") {
-				refused++
+				n++
 			}
 		}
-		if refused == 0 {
-			time.Sleep(20 * time.Millisecond)
-		}
+		return n
 	}
-	if refused == 0 {
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && refused() == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	n := refused()
+	unblock()
+	if n == 0 {
 		t.Fatal("a flood of server requests was queued without bound")
 	}
+
 	// And the refusal gate is still reachable behind the flood.
 	if err := f.AskClient("refresh", codexproto.AuthTokensRefresh, map[string]any{"reason": "unauthorized"}); err != nil {
 		t.Fatal(err)

@@ -160,7 +160,10 @@ func apply(root string, s sabotage) (outcome, string) {
 	if out, err := run(root, "go", "build", "./..."); err != nil {
 		return inconclusive, "did not compile: " + lastLine(out)
 	}
-	args := append([]string{"test", "-count=1"}, s.Packages...)
+	// A bounded timeout, because a sabotage can deadlock rather than
+	// fail: without one, a single hung test spends the whole run's
+	// budget waiting for go test's ten-minute default.
+	args := append([]string{"test", "-count=1", "-timeout", "120s"}, s.Packages...)
 	out, err := run(root, "go", args...)
 	if err != nil {
 		return caught, firstFailure(out)
