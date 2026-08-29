@@ -627,6 +627,66 @@
       "packages": [
         "./internal/codexruntime/"
       ]
+    },
+    {
+      "id": "S63",
+      "property": "Threads are provider-qualified, never bare ids",
+      "file": "internal/codexthreads/codexthreads.go",
+      "old": "\t\tRef: provider.SessionRef{\n\t\t\tProvider: provider.Codex,\n\t\t\tID:       w.ID,\n\t\t},",
+      "new": "\t\tRef: provider.SessionRef{ID: w.ID},",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S64",
+      "property": "The first user message is not carried into cux's model",
+      "file": "internal/codexthreads/codexthreads.go",
+      "old": "\t\tAgentNickname: w.AgentNickname,\n\t}",
+      "new": "\t\tAgentNickname: w.AgentNickname + w.Preview,\n\t}",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S65",
+      "property": "An unrecognised thread status is not guessed at",
+      "file": "internal/codexthreads/codexthreads.go",
+      "old": "\treturn StatusUnknown\n}",
+      "new": "\treturn StatusIdle\n}",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S66",
+      "property": "A thread with no id is dropped",
+      "file": "internal/codexthreads/codexthreads.go",
+      "old": "\t\tif w.ID == \"\" {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S67",
+      "property": "Read never asks for the conversation",
+      "file": "internal/codexthreads/codexthreads.go",
+      "old": "\tif err := c.Call(ctx, codexproto.ThreadRead, map[string]any{\n\t\t\"threadId\": ref.ID,\n\t}, &res); err != nil {",
+      "new": "\tif err := c.Call(ctx, codexproto.ThreadRead, map[string]any{\n\t\t\"threadId\": ref.ID, \"includeTurns\": true,\n\t}, &res); err != nil {",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S68",
+      "property": "Read refuses a reference that is not a Codex session",
+      "file": "internal/codexthreads/codexthreads.go",
+      "old": "\tif ref.Provider != provider.Codex {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
     }
   ]
 }
