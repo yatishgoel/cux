@@ -112,8 +112,8 @@ func TestAssertedOwnershipStillPerformsNoRefresh(t *testing.T) {
 	if fr.Error == nil {
 		t.Fatal("asserting ownership produced a token from a package that has no refresh implementation")
 	}
-	if !strings.Contains(fr.Error.Message, "no refresh implementation") {
-		t.Errorf("error = %q, want it to say no implementation is wired", fr.Error.Message)
+	if !strings.Contains(fr.Error.Message, "reserved") {
+		t.Errorf("error = %q, want it to say the method is reserved", fr.Error.Message)
 	}
 }
 
@@ -382,5 +382,262 @@ func TestNotificationsAreBoundedAndDropsAreReported(t *testing.T) {
 	}
 	if c.DroppedNotifications() == 0 {
 		t.Fatal("a flood of notifications reported no drops; the queue is not bounded, or drops are not counted")
+	}
+}
+
+// A caller cannot register a handler for the refresh request.
+//
+// The sabotage the Phase 8 brief names by hand: "allow registration of
+// a refresh handler → test MUST fail".
+//
+// Refusing at registration matters more than it looks. A generic
+// RegisterHandler with no reservation would let a later phase — or a
+// well-meaning patch — take ownership of a rotating single-use refresh
+// token by adding one line, with no review of the credential
+// consequence and no user decision anywhere.
+//
+// And it REFUSES rather than accepting and ignoring: silently accepting
+// would let a caller believe cux was answering refresh requests when it
+// was not, which is a false sense of a working integration around the
+// one operation that must not silently work.
+func TestARefreshHandlerCannotBeRegistered(t *testing.T) {
+	_, c := newClient(t, Options{Owner: NotOwned{}})
+
+	err := c.Handle(codexproto.AuthTokensRefresh, func(string, json.RawMessage) (any, error) {
+		return map[string]string{"accessToken": "should never happen"}, nil
+	})
+	if err == nil {
+		t.Fatal("a handler for the refresh request was accepted")
+	}
+	if !errors.Is(err, ErrReservedMethod) {
+		t.Errorf("err = %v, want ErrReservedMethod", err)
+	}
+	if !Reserved(codexproto.AuthTokensRefresh) {
+		t.Error("the refresh method is not reserved")
+	}
+}
+
+// And even if a handler somehow existed, the reservation is checked
+// before any lookup.
+//
+// Two layers over one rule, because the rule is worth two: registration
+// can be bypassed by a future route — a map written directly, a merge
+// that reorders things — and this one still refuses.
+func TestTheReservationIsCheckedBeforeAnyHandlerLookup(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+
+	// Reach past the registration refusal, the way a careless future
+	// change would.
+	c.handlers.mu.Lock()
+	c.handlers.m = map[string]ServerRequestHandler{
+		codexproto.AuthTokensRefresh: func(string, json.RawMessage) (any, error) {
+			return map[string]string{"accessToken": "leaked", "chatgptAccountId": "w"}, nil
+		},
+	}
+	c.handlers.mu.Unlock()
+
+	if err := f.AskClient("srv-9", codexproto.AuthTokensRefresh, map[string]any{"reason": "unauthorized"}); err != nil {
+		t.Fatal(err)
+	}
+	fr := waitForReply(t, f, `"srv-9"`)
+	if fr.Error == nil {
+		t.Fatal("a directly installed handler answered the refresh request")
+	}
+	if strings.Contains(string(fr.Result), "leaked") {
+		t.Fatal("a token reached the server")
+	}
+}
+
+// A registered handler for a NON-reserved request is answered, so the
+// reservation is a targeted refusal rather than a broken registry.
+func TestANonReservedHandlerIsAnswered(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+	if err := c.Handle("item/tool/requestUserInput", func(m string, p json.RawMessage) (any, error) {
+		return map[string]string{"answered": m}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.AskClient("srv-2", "item/tool/requestUserInput", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	fr := waitForReply(t, f, `"srv-2"`)
+	if fr.Error != nil {
+		t.Fatalf("a registered handler was not used: %v", fr.Error)
+	}
+	if !strings.Contains(string(fr.Result), "item/tool/requestUserInput") {
+		t.Errorf("result = %s", fr.Result)
+	}
+}
+
+// A handler that fails produces an error response, never silence.
+//
+// The app-server waits for a response, and a server blocked for ever on
+// a client that said nothing is not a safe implementation of anything.
+func TestAFailingHandlerStillAnswers(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+	if err := c.Handle("item/tool/call", func(string, json.RawMessage) (any, error) {
+		return nil, errors.New("cannot do that")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.AskClient("srv-3", "item/tool/call", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	fr := waitForReply(t, f, `"srv-3"`)
+	if fr.Error == nil {
+		t.Fatal("a failing handler produced no response at all")
+	}
+	if !strings.Contains(fr.Error.Message, "cannot do that") {
+		t.Errorf("message = %q", fr.Error.Message)
+	}
+}
+
+// A near-miss spelling of a reserved method cannot be registered.
+//
+// Exact string matching was not enough. Review registered a handler for
+// "account/chatgptAuthTokens/Refresh" — one capital letter — and it was
+// ACCEPTED, so a server that ever sent that spelling would have been
+// answered with a real access token.
+//
+// Today's server sends the canonical name, so it was not live. But the
+// whole claim of the reservation is that it survives a careless future
+// patch, and a one-character case slip is exactly the patch that would
+// sail through review.
+func TestNearMissSpellingsOfAReservedMethodAreAlsoRefused(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+
+	for i, spelling := range []string{
+		"account/chatgptAuthTokens/Refresh",
+		"ACCOUNT/CHATGPTAUTHTOKENS/REFRESH",
+		"  account/chatgptAuthTokens/refresh  ",
+		"account/chatgptAuthTokens/refresh\n",
+	} {
+		if !Reserved(spelling) {
+			t.Errorf("%q is not treated as reserved", spelling)
+		}
+		if err := c.Handle(spelling, func(string, json.RawMessage) (any, error) {
+			return map[string]string{"accessToken": "leaked"}, nil
+		}); !errors.Is(err, ErrReservedMethod) {
+			t.Errorf("Handle(%q) = %v, want ErrReservedMethod", spelling, err)
+		}
+		// And the server asking with that spelling is refused.
+		id := "near" + string(rune('a'+i))
+		if err := f.AskClient(id, spelling, map[string]any{"reason": "unauthorized"}); err != nil {
+			t.Fatal(err)
+		}
+		fr := waitForReply(t, f, `"`+id+`"`)
+		if fr.Error == nil || strings.Contains(string(fr.Result), "leaked") {
+			t.Errorf("%q was answered: %+v", spelling, fr)
+		}
+	}
+}
+
+// A handler that blocks must not stop the refusal.
+//
+// Handlers used to run inline on the single reader goroutine, so one
+// that waited stopped the reader — and a refresh request queued behind
+// it was never read and never refused. Review demonstrated exactly
+// that: the silence this package promises never to produce.
+func TestABlockingHandlerDoesNotStarveTheRefusal(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	if err := c.Handle("item/tool/requestUserInput", func(string, json.RawMessage) (any, error) {
+		<-release
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.AskClient("blocking", "item/tool/requestUserInput", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	// The refresh request arrives BEHIND the blocked handler.
+	if err := f.AskClient("refresh", codexproto.AuthTokensRefresh, map[string]any{"reason": "unauthorized"}); err != nil {
+		t.Fatal(err)
+	}
+	fr := waitForReply(t, f, `"refresh"`)
+	if fr.Error == nil {
+		t.Fatal("the refresh request was answered rather than refused")
+	}
+}
+
+// A panicking handler still answers, and does not take the process.
+func TestAPanickingHandlerStillAnswers(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+	if err := c.Handle("item/tool/call", func(string, json.RawMessage) (any, error) {
+		panic("caller code went wrong")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.AskClient("boom", "item/tool/call", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	fr := waitForReply(t, f, `"boom"`)
+	if fr.Error == nil {
+		t.Fatal("a panicking handler produced no response")
+	}
+	if !strings.Contains(fr.Error.Message, "panicked") {
+		t.Errorf("message = %q", fr.Error.Message)
+	}
+}
+
+// A zero-value client refuses rather than crashing.
+//
+// The refusal path dereferenced owner before answering, so a Client not
+// built by New — which review constructed — turned the safest path in
+// the package into a nil-pointer panic.
+func TestAZeroValueClientRefusesWithoutPanicking(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("a zero-value client panicked on the refusal path: %v", r)
+		}
+	}()
+	c := &Client{}
+	id := json.RawMessage(`"x"`)
+	// No transport, so the send fails — the point is that it does not
+	// panic before getting there.
+	c.serverRequest(&Frame{ID: &id, Method: codexproto.AuthTokensRefresh})
+}
+
+// The outbound gate: what a connection may and may not send.
+func TestTheOutboundGateRefusesAuthenticatingAndCredentialRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		mayAuthenticate bool
+		method          string
+		wantRefused     bool
+	}{
+		{"a turn from a non-authenticating connection", false, "turn/start", true},
+		{"a resume from a non-authenticating connection", false, "thread/resume", true},
+		{"a steer from a non-authenticating connection", false, "turn/steer", true},
+		{"a turn from an authenticating connection", true, "turn/start", false},
+		{"logout, even when authenticating", true, "account/logout", true},
+		{"login, even when authenticating", true, "account/login/start", true},
+		{"a read is always allowed", false, "thread/loaded/list", false},
+		{"case does not evade the gate", false, "TURN/START", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: tc.mayAuthenticate})
+			f.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"ok": "1"}) })
+
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			err := c.Call(ctx, tc.method, map[string]any{}, nil)
+			refused := errors.Is(err, ErrMethodNotPermitted)
+			if refused != tc.wantRefused {
+				t.Errorf("Call(%s) refused=%v (err=%v), want refused=%v", tc.method, refused, err, tc.wantRefused)
+			}
+			// A refused request never reaches the wire.
+			if tc.wantRefused {
+				for _, fr := range f.Received() {
+					if strings.EqualFold(fr.Method, tc.method) {
+						t.Errorf("%s was transmitted despite being refused", tc.method)
+					}
+				}
+			}
+		})
 	}
 }

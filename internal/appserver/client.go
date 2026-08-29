@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
-
-	"github.com/yatishgoel/cux/internal/codexproto"
 )
 
 // Client is one connection to an app-server.
@@ -18,8 +16,15 @@ type Client struct {
 	// emits faster than the consumer reads must not grow cux's memory
 	// without limit, so the oldest are dropped and the count reported
 	// rather than queued for ever.
-	notify  chan Notification
-	dropped atomicCounter
+	notify   chan Notification
+	dropped  atomicCounter
+	handlers handlers
+
+	// mayAuthenticate gates the CLIENT-to-server direction. The
+	// reserved map hardens server-to-client; review pointed out that
+	// turn-sending and logout live in the other direction, and that
+	// direction had nothing at all.
+	mayAuthenticate bool
 
 	mu      sync.Mutex
 	nextID  int64
@@ -53,6 +58,10 @@ type Options struct {
 	// NotifyBuffer bounds the notification queue. Zero means a small
 	// default.
 	NotifyBuffer int
+	// MayAuthenticate permits requests that make Codex act on the
+	// account's behalf. False by default, which is what makes
+	// forgetting it safe.
+	MayAuthenticate bool
 }
 
 // New starts a client over a transport and runs its reader.
@@ -68,11 +77,12 @@ func New(t Transport, opts Options) *Client {
 		buf = 64
 	}
 	c := &Client{
-		t:       t,
-		owner:   owner,
-		notify:  make(chan Notification, buf),
-		pending: map[string]chan *Frame{},
-		closeCh: make(chan struct{}),
+		t:               t,
+		owner:           owner,
+		mayAuthenticate: opts.MayAuthenticate,
+		notify:          make(chan Notification, buf),
+		pending:         map[string]chan *Frame{},
+		closeCh:         make(chan struct{}),
 	}
 	c.wg.Add(1)
 	go c.read()
@@ -97,6 +107,15 @@ func (c *Client) DroppedNotifications() int { return c.dropped.get() }
 // observed against the real 0.146.0 binary returning ids 6, 3, 4, 2 for
 // requests issued 2, 3, 4, 6.
 func (c *Client) Call(ctx context.Context, method string, params any, result any) error {
+	// The outbound gate, before anything is marshalled or sent.
+	//
+	// Call takes a free-form method string, so without this
+	// `Call(ctx, "turn/start", ...)` from a managed home was a
+	// one-liner, and so was `account/logout`. Review found exactly that
+	// and demonstrated both.
+	if err := c.permitted(method); err != nil {
+		return err
+	}
 	raw, err := marshalParams(params)
 	if err != nil {
 		return err
@@ -145,6 +164,9 @@ func (c *Client) Call(ctx context.Context, method string, params any, result any
 
 // Notify sends a client notification, which has no reply.
 func (c *Client) Notify(method string, params any) error {
+	if err := c.permitted(method); err != nil {
+		return err
+	}
 	raw, err := marshalParams(params)
 	if err != nil {
 		return err
@@ -175,7 +197,11 @@ func (c *Client) send(f Frame) error {
 	c.mu.Lock()
 	closed := c.closed
 	c.mu.Unlock()
-	if closed {
+	// A nil transport is a closed client, not a panic. A Client not
+	// built by New has one, and review reached the refusal path on
+	// exactly such a client — turning the safest path in the package
+	// into a nil dereference.
+	if closed || c.t == nil {
 		return ErrClosed
 	}
 	return c.t.Send(b)
@@ -239,28 +265,71 @@ func (c *Client) dispatch(f *Frame) {
 // client that half-implements approval prompts is worse than one that
 // declines them.
 func (c *Client) serverRequest(f *Frame) {
-	if f.Method == codexproto.AuthTokensRefresh && !c.owner.MayRefresh() {
-		_ = c.send(Frame{
-			JSONRPC: "2.0", ID: f.ID,
-			Error: &RPCError{Code: -32601, Message: ErrRefreshRefused.Error()},
-		})
+	// The reservation is checked FIRST, before any handler lookup and
+	// before anything is dereferenced.
+	//
+	// Checking it here rather than only at registration means a handler
+	// installed by some future route — reflection, a map written
+	// directly, a merge that reorders the checks — still cannot answer.
+	// And refusing before consulting owner matters because a
+	// zero-value Client has a nil owner: review reached the refusal
+	// path on one and got a nil dereference, which turns the safest
+	// path in the package into a crash.
+	if Reserved(f.Method) {
+		msg := ErrRefreshRefused.Error()
+		if c.owner != nil && c.owner.MayRefresh() {
+			msg = "appserver: refresh ownership is asserted, but " + f.Method +
+				" is reserved and no refresh implementation is wired"
+		}
+		c.refuse(f, msg)
 		return
 	}
-	if f.Method == codexproto.AuthTokensRefresh {
-		// Ownership was asserted, and there is still nothing here that
-		// spends a token: refreshing is a credential operation and this
-		// package does not do credential operations. A future phase
-		// that means to own the lifecycle has to add it deliberately,
-		// at a call site somebody reviews.
-		_ = c.send(Frame{
-			JSONRPC: "2.0", ID: f.ID,
-			Error: &RPCError{Code: -32601, Message: "appserver: refresh ownership is asserted but no refresh implementation is wired"},
-		})
+	fn, ok := c.handlerFor(f.Method)
+	if !ok {
+		// Nothing registered. Decline explicitly rather than staying
+		// silent: the app-server waits for a response, and a server
+		// blocked for ever on a client that said nothing is not a safe
+		// implementation of anything.
+		c.refuse(f, "appserver: cux does not implement "+f.Method)
 		return
 	}
+	// OFF the reader goroutine.
+	//
+	// Handlers used to run inline, which meant a handler that blocked
+	// stopped the reader — so a refresh request queued behind it was
+	// never read and never refused. Review demonstrated it: the exact
+	// silence this package promises never to produce. A handler is
+	// caller code and caller code can block.
+	go c.runHandler(f, fn)
+}
+
+// runHandler answers one server request on its own goroutine.
+func (c *Client) runHandler(f *Frame, fn ServerRequestHandler) {
+	// A panic in caller code must not take the process with it, and
+	// must still leave the server with an answer.
+	defer func() {
+		if r := recover(); r != nil {
+			c.refuse(f, fmt.Sprintf("appserver: the handler for %s panicked", f.Method))
+		}
+	}()
+	result, err := fn(f.Method, f.Params)
+	if err != nil {
+		c.refuse(f, err.Error())
+		return
+	}
+	b, mErr := json.Marshal(result)
+	if mErr != nil {
+		c.refuse(f, mErr.Error())
+		return
+	}
+	_ = c.send(Frame{JSONRPC: "2.0", ID: f.ID, Result: b})
+}
+
+// refuse answers a server request with a JSON-RPC error.
+func (c *Client) refuse(f *Frame, msg string) {
 	_ = c.send(Frame{
 		JSONRPC: "2.0", ID: f.ID,
-		Error: &RPCError{Code: -32601, Message: "appserver: cux does not implement " + f.Method},
+		Error: &RPCError{Code: -32601, Message: msg},
 	})
 }
 

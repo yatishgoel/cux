@@ -447,6 +447,186 @@
       "packages": [
         "./internal/appserver/"
       ]
+    },
+    {
+      "id": "S45",
+      "property": "A refresh handler cannot be registered",
+      "file": "internal/appserver/policy.go",
+      "old": "\tif Reserved(method) {\n\t\treturn fmt.Errorf(\"%w: %s\", ErrReservedMethod, method)\n\t}",
+      "new": "\tif false && Reserved(method) {\n\t\treturn fmt.Errorf(\"%w: %s\", ErrReservedMethod, method)\n\t}",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S46",
+      "property": "The reservation is checked before any handler lookup",
+      "file": "internal/appserver/client.go",
+      "old": "\tif Reserved(f.Method) {",
+      "new": "\tif false && Reserved(f.Method) {",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S47",
+      "property": "A server request never goes unanswered",
+      "file": "internal/appserver/client.go",
+      "old": "\tc.refuse(f, \"appserver: cux does not implement \"+f.Method)",
+      "new": "\t_ = f",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S48",
+      "property": "cux never stops a server it does not own",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif !r.ownership.MayStop() {\n\t\t// Done is closed anyway.",
+      "new": "\tif false {\n\t\t// Done is closed anyway.",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S49",
+      "property": "Unknown ownership may not stop a runtime",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "func (o Ownership) MayStop() bool { return o == CuxOwned }",
+      "new": "func (o Ownership) MayStop() bool { return o != External }",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S50",
+      "property": "An occupied socket path is refused, not cleared",
+      "file": "internal/codexruntime/socket.go",
+      "old": "\treturn fmt.Errorf(\"%w: %s\", ErrSocketOccupied, path)",
+      "new": "\treturn os.Remove(path)",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S51",
+      "property": "Teardown removes only the socket cux created",
+      "file": "internal/codexruntime/socket.go",
+      "old": "\tif !identify(path).sameAs(want) {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S52",
+      "property": "The full socket path is checked against a margin",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "const sunMax = 92",
+      "new": "const sunMax = 104",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S53",
+      "property": "A socket directory must resolve inside the runtime root",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "\tif err := containedIn(root, p); err != nil {\n\t\treturn err\n\t}",
+      "new": "\t_ = containedIn",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S54",
+      "property": "Diagnostics do not name a managed home's path",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "\tif k == FixtureHome {\n\t\treturn \"fixture home \" + filepath.Base(strings.TrimSuffix(home, string(filepath.Separator)))\n\t}\n\treturn k.String() + \" home\"",
+      "new": "\t_ = strings.TrimSuffix\n\treturn k.String() + \" home \" + home",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S55",
+      "property": "A managed home may not act on the account's behalf",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "func (k HomeKind) MayAuthenticate() bool { return k == FixtureHome }",
+      "new": "func (k HomeKind) MayAuthenticate() bool { return true }",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S56",
+      "property": "Stderr capture is bounded",
+      "file": "internal/codexruntime/start.go",
+      "old": "\troom := b.max - b.buf.Len()\n\tif room > len(p) {\n\t\troom = len(p)\n\t}",
+      "new": "\troom := len(p)",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S57",
+      "property": "The outbound gate refuses authenticating requests",
+      "file": "internal/appserver/client.go",
+      "old": "\tif err := c.permitted(method); err != nil {\n\t\treturn err\n\t}\n\traw, err := marshalParams(params)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tc.mu.Lock()",
+      "new": "\t_ = c.permitted\n\traw, err := marshalParams(params)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tc.mu.Lock()",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S58",
+      "property": "Method comparison is normalised",
+      "file": "internal/appserver/policy.go",
+      "old": "func normaliseMethod(m string) string {\n\treturn strings.ToLower(strings.TrimFunc(m, unicode.IsSpace))\n}",
+      "new": "func normaliseMethod(m string) string {\n\t_, _ = strings.ToLower, unicode.IsSpace\n\treturn m\n}",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S59",
+      "property": "Handlers do not run on the reader goroutine",
+      "file": "internal/appserver/client.go",
+      "old": "\tgo c.runHandler(f, fn)",
+      "new": "\tc.runHandler(f, fn)",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S60",
+      "property": "A panicking handler still answers",
+      "file": "internal/appserver/client.go",
+      "old": "\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tc.refuse(f, fmt.Sprintf(\"appserver: the handler for %s panicked\", f.Method))\n\t\t}\n\t}()",
+      "new": "",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S61",
+      "property": "An empty codexHome is named as such (message)",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif res.CodexHome == \"\" {\n\t\treturn fmt.Errorf(\"codexruntime: the app-server did not report which home it is serving; refusing to use it\")\n\t}",
+      "new": "\tif false {\n\t\treturn fmt.Errorf(\"codexruntime: the app-server did not report which home it is serving; refusing to use it\")\n\t}",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S62",
+      "property": "Diagnostics redact a managed home's path from process output",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif r.cfg.HomeKind != FixtureHome && r.cfg.Home != \"\" {\n\t\ts = strings.ReplaceAll(s, r.cfg.Home, \"<\"+r.cfg.HomeKind.String()+\" home>\")\n\t}",
+      "new": "\t_ = strings.ReplaceAll",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
     }
   ]
 }

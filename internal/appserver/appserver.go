@@ -69,6 +69,14 @@ var ErrClosed = errors.New("appserver: the connection is closed")
 // ErrFrameTooLarge means the server sent more than cux will read.
 var ErrFrameTooLarge = fmt.Errorf("appserver: a protocol frame exceeded %d bytes", maxFrame)
 
+// MaxFrame is the frame bound, exported so a transport in another
+// package enforces the same limit rather than inventing its own.
+func MaxFrame() int { return maxFrame }
+
+// ErrFrameTooLargeErr is ErrFrameTooLarge, for transports outside this
+// package.
+func ErrFrameTooLargeErr() error { return ErrFrameTooLarge }
+
 // RefreshOwnership is a caller's answer to one question: may this
 // connection spend the account's refresh token?
 //
