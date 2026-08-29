@@ -274,6 +274,20 @@ type Store struct {
 // A missing file is an empty store and not an error: no Codex account
 // has been added yet, which is the state every machine starts in.
 func Load() (*Store, error) {
+	s, err := parse()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Check(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// parse reads the document and refuses only what makes it unreadable:
+// bad JSON, or a version this cux does not understand. Everything about
+// whether the CONTENTS make sense is Check's business, and Inspect's.
+func parse() (*Store, error) {
 	path, err := storePath()
 	if err != nil {
 		return nil, err
@@ -295,10 +309,96 @@ func Load() (*Store, error) {
 		return nil, fmt.Errorf("codexstore: %s is version %d, and this cux understands %d",
 			storeFileName, s.Version, storeVersion)
 	}
-	if err := s.Check(); err != nil {
-		return nil, err
-	}
 	return &s, nil
+}
+
+// Problem is one slot's defect, reported instead of refusing the whole
+// document.
+type Problem struct {
+	Slot int
+	Err  error
+}
+
+func (p Problem) Error() string { return fmt.Sprintf("slot %d: %v", p.Slot, p.Err) }
+func (p Problem) Unwrap() error { return p.Err }
+
+// Inspect loads the store without refusing it, and reports what is
+// wrong with each slot separately.
+//
+// Load is right for every caller that is about to act on the store: a
+// document that fails Check describes a state cux must not operate on.
+// But it is exactly wrong for the two commands a user reaches for WHEN
+// it fails. `list` that says only "accounts.json holds slot 2 twice"
+// cannot tell them which slot to fix, and `remove` that refuses to load
+// cannot remove the broken slot at all — leaving hand-editing the JSON
+// as the only way out, which is the same route that produces aliased
+// homes and duplicate owners in the first place.
+//
+// So the defect is attached to the slot that carries it and the rest of
+// the document stays usable. A caller that means to CHANGE something
+// still has to reason about the problems; this only makes them visible.
+func Inspect() (*Store, []Problem, error) {
+	s, err := parse()
+	if err != nil {
+		return nil, nil, err
+	}
+	var probs []Problem
+	add := func(slot int, err error) {
+		if err != nil {
+			probs = append(probs, Problem{Slot: slot, Err: err})
+		}
+	}
+	seenSlot := map[int]bool{}
+	for i, sl := range s.Slots {
+		if seenSlot[sl.Slot] {
+			add(sl.Slot, fmt.Errorf("%s holds this slot number more than once", storeFileName))
+		}
+		seenSlot[sl.Slot] = true
+		// Validate already reports an unusable home, so HomePath is not
+		// asked again here — doing both printed every bad home twice.
+		add(sl.Slot, sl.Validate())
+		add(sl.Slot, sl.Custody.check())
+		for _, other := range s.Slots[i+1:] {
+			if sameAccount(sl, other) {
+				add(sl.Slot, fmt.Errorf("%w: it is also slot %d", ErrAccountAlreadyManaged, other.Slot))
+			}
+			if other.Alias != "" && other.Alias == sl.Alias {
+				add(sl.Slot, fmt.Errorf("alias %q is also on slot %d", sl.Alias, other.Slot))
+			}
+		}
+		if existing, ok := s.sharingHome(sl, sl.Slot); ok && existing.Slot > sl.Slot {
+			add(sl.Slot, fmt.Errorf("%w: slot %d resolves to the same directory", ErrHomeAlreadyUsed, existing.Slot))
+		}
+	}
+	return s, probs, nil
+}
+
+// Repair is Mutate for a document Check would refuse.
+//
+// It exists for exactly one reason: removing a broken slot must be
+// possible. Mutate loads through Load, so a store with two slots
+// claiming one account cannot be opened at all — and the command that
+// would fix it is the command that cannot run.
+//
+// The safety this gives up is real, so it is not given up quietly: a
+// caller here is responsible for whatever it writes back, and nothing
+// re-validates on save. Use it to make a store better, never to add to
+// one that is already wrong.
+func Repair(change func(*Store) error) error {
+	lk, err := providerlock.Provider(provider.Codex)
+	if err != nil {
+		return err
+	}
+	defer lk.Unlock()
+
+	s, err := parse()
+	if err != nil {
+		return err
+	}
+	if err := change(s); err != nil {
+		return err
+	}
+	return s.save()
 }
 
 // Check refuses a store that already violates the invariants.
