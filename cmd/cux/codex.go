@@ -1,0 +1,314 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"unicode"
+
+	"github.com/yatishgoel/cux/internal/codexslots"
+	"github.com/yatishgoel/cux/internal/codexstore"
+)
+
+// `cux codex` — the managed Codex slots. Issue #115.
+//
+// Kept under its own verb rather than folded into `cux list` and
+// `cux remove`, which are Claude's. The two providers do not have the
+// same lifecycle: a Claude account is swapped into place and run, and a
+// Codex slot in this phase is a credential cux holds and does not
+// launch. Sharing a command would mean one output shape describing two
+// different things, and a `remove` whose meaning depends on which
+// provider the argument happens to name.
+//
+// Nothing here launches Codex or touches ~/.codex.
+func cmdCodex(args []string) {
+	if len(args) == 0 {
+		fmt.Fprint(os.Stderr, codexUsage)
+		os.Exit(2)
+	}
+	rest := args[1:]
+	switch args[0] {
+	case "list", "ls":
+		cmdCodexList(rest)
+	case "alias":
+		cmdCodexAlias(rest)
+	case "remove", "rm":
+		cmdCodexRemove(rest)
+	case "help", "--help", "-h":
+		fmt.Print(codexUsage)
+	default:
+		fmt.Fprintf(os.Stderr, "cux codex: unknown subcommand %q\n\n%s", args[0], codexUsage)
+		os.Exit(2)
+	}
+}
+
+const codexUsage = `usage: cux codex <command>
+
+  list [--json]        show every managed Codex slot, including broken ones
+  alias <slot> [name]  name a slot, or clear its name when name is omitted
+  remove <slot>        delete cux's copy of a slot's login
+
+Removing a slot deletes only the directory cux created for it. It never
+touches ~/.codex and never logs you out of native Codex.
+`
+
+// slotJSON is the shape `--json` prints. Deliberately explicit rather
+// than marshalling codexslots.Entry: this is a user-facing contract, and
+// an internal field renamed later must not silently change it.
+type slotJSON struct {
+	Slot        int      `json:"slot"`
+	Alias       string   `json:"alias,omitempty"`
+	Email       string   `json:"email"`
+	AccountID   string   `json:"accountId"`
+	WorkspaceID string   `json:"workspaceId,omitempty"`
+	Home        string   `json:"home"`
+	Present     bool     `json:"present"`
+	Custody     custody  `json:"custody"`
+	Problems    []string `json:"problems,omitempty"`
+}
+
+// custody is the four facts, printed as four facts. Collapsing them to
+// one "ok" is what makes a holder look like an owner.
+type custody struct {
+	Captured          bool `json:"captured"`
+	IdentityVerified  bool `json:"identityVerified"`
+	AccessTokenUsable bool `json:"accessTokenUsable"`
+	RefreshOwned      bool `json:"refreshOwned"`
+}
+
+func cmdCodexList(args []string) {
+	fs := flag.NewFlagSet("cux codex list", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "print as JSON")
+	_ = fs.Parse(args)
+
+	entries, err := codexslots.List()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex list: %v\n", err)
+		os.Exit(1)
+	}
+	if *asJSON {
+		out := make([]slotJSON, 0, len(entries))
+		for _, e := range entries {
+			row := slotJSON{
+				Slot: e.Slot.Slot, Alias: e.Slot.Alias, Email: e.Slot.Email,
+				AccountID: e.Slot.AccountID, WorkspaceID: e.Slot.WorkspaceID,
+				Home: e.Home, Present: e.Present,
+				Custody: custody{
+					Captured:          e.Slot.Custody.Captured,
+					IdentityVerified:  e.Slot.Custody.IdentityVerified,
+					AccessTokenUsable: e.Slot.Custody.AccessTokenUsable,
+					RefreshOwned:      e.Slot.Custody.RefreshOwned,
+				},
+			}
+			for _, p := range e.Problems {
+				row.Problems = append(row.Problems, p.Error())
+			}
+			out = append(out, row)
+		}
+		b, err := json.MarshalIndent(out, "", "  ")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cux codex list: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(string(b))
+		return
+	}
+
+	if len(entries) == 0 {
+		fmt.Println("No Codex accounts are managed by cux.")
+		return
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "SLOT\tALIAS\tEMAIL\tHOME\tCUSTODY")
+	for _, e := range entries {
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n",
+			e.Slot.Slot, safe(dashIfEmpty(e.Slot.Alias)), safe(dashIfEmpty(e.Slot.Email)),
+			safe(homeCell(e)), custodyCell(e.Slot.Custody))
+	}
+	_ = w.Flush()
+
+	// Problems go after the table, one line each, naming their slot.
+	// Folding them into a column would truncate the only text that says
+	// what to do about them.
+	for _, e := range entries {
+		for _, p := range e.Problems {
+			fmt.Fprintf(os.Stderr, "slot %d: %s\n", e.Slot.Slot, safe(p.Error()))
+		}
+	}
+}
+
+func homeCell(e codexslots.Entry) string {
+	if e.Home == "" {
+		return "unusable"
+	}
+	if !e.Present {
+		return "missing"
+	}
+	return e.Slot.Home
+}
+
+// custodyCell says what cux established, never more.
+//
+// "held" rather than "ok" or "owned" on purpose. After a capture there
+// are two copies of one rotating refresh token on the machine, cux has
+// not tried the token and has not established that it is the owner —
+// and a column that said "ok" would be claiming both.
+func custodyCell(c codexstore.Custody) string {
+	switch {
+	case !c.Captured:
+		return "not captured"
+	case c.RefreshOwned:
+		return "owned"
+	case c.AccessTokenUsable:
+		return "held, token works"
+	case c.IdentityVerified:
+		return "held, identity verified"
+	default:
+		return "held"
+	}
+}
+
+// safe strips the control characters that would let a hostile
+// accounts.json forge terminal output.
+//
+// The store is the declared hostile input for this command, and email,
+// alias and home are not checked for control characters. Review used an
+// email holding an escape sequence to forge a "Removed slot 1. Your
+// ~/.codex login is unchanged." line INSIDE the confirmation prompt,
+// and a home holding a newline to forge an extra table row. A user
+// cannot make a safe decision from a screen the file can write on.
+func safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return r // the tabwriter's own separator
+		}
+		if unicode.IsControl(r) {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
+}
+
+func dashIfEmpty(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}
+
+func cmdCodexAlias(args []string) {
+	if len(args) < 1 || len(args) > 2 {
+		fmt.Fprint(os.Stderr, "usage: cux codex alias <slot> [name]\n")
+		os.Exit(2)
+	}
+	slot, err := strconv.Atoi(args[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex alias: %q is not a slot number\n", args[0])
+		os.Exit(2)
+	}
+	var name string
+	if len(args) == 2 {
+		name = args[1]
+	}
+	if err := codexslots.SetAlias(slot, name); err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex alias: %v\n", err)
+		os.Exit(1)
+	}
+	if name == "" {
+		fmt.Printf("Slot %d no longer has an alias.\n", slot)
+		return
+	}
+	fmt.Printf("Slot %d is now %q.\n", slot, name)
+}
+
+func cmdCodexRemove(args []string) {
+	fs := flag.NewFlagSet("cux codex remove", flag.ExitOnError)
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	_ = fs.Parse(args)
+	if fs.NArg() != 1 {
+		fmt.Fprint(os.Stderr, "usage: cux codex remove [--yes] <slot>\n")
+		os.Exit(2)
+	}
+	slot, err := strconv.Atoi(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex remove: %q is not a slot number\n", fs.Arg(0))
+		os.Exit(2)
+	}
+
+	// expect carries the account the user was SHOWN into the locked
+	// removal, so a slot that changed while they were reading is
+	// refused rather than deleted.
+	var expect string
+
+	// What is about to be destroyed, before it is destroyed. cux's copy
+	// of a login is not recoverable from cux, and after the native token
+	// has rotated it may not be recoverable at all.
+	if !*yes {
+		entries, err := codexslots.List()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+			os.Exit(1)
+		}
+		var matches []codexslots.Entry
+		for _, e := range entries {
+			if e.Slot.Slot == slot {
+				matches = append(matches, e)
+			}
+		}
+		if len(matches) == 0 {
+			fmt.Fprintf(os.Stderr, "cux codex remove: there is no slot %d\n", slot)
+			os.Exit(1)
+		}
+		if len(matches) > 1 {
+			// Never offer to delete one of several things by a name that
+			// does not distinguish them. An earlier version printed a
+			// paragraph per match, asked once, and deleted whichever was
+			// first in the file.
+			fmt.Fprintf(os.Stderr, "cux codex remove: %s records slot %d %d times, so that number does not name one account:\n",
+				"accounts.json", slot, len(matches))
+			for _, m := range matches {
+				fmt.Fprintf(os.Stderr, "  %s (home %s)\n", safe(dashIfEmpty(m.Slot.Email)), safe(dashIfEmpty(m.Slot.Home)))
+			}
+			fmt.Fprintln(os.Stderr, "Nothing was deleted. Give each record its own slot number first.")
+			os.Exit(1)
+		}
+		expect = matches[0].Slot.AccountID
+		fmt.Printf("This deletes cux's copy of %s (slot %d).\n", safe(dashIfEmpty(matches[0].Slot.Email)), slot)
+		fmt.Printf("Your own ~/.codex login is not touched.\n")
+		fmt.Fprint(os.Stderr, "Remove it? [y/N]: ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != "yes" {
+			fmt.Println("Nothing was removed.")
+			return
+		}
+	}
+
+	sl, err := codexslots.Remove(slot, expect)
+	if err != nil {
+		if errors.Is(err, codexslots.ErrHomeNotOurs) {
+			// The loud refusal #115 asks for. Nothing was deleted, and
+			// the message has to be enough to act on.
+			fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Nothing was deleted. Inspect the home recorded for slot %d before retrying.\n", slot)
+			os.Exit(1)
+		}
+		if errors.Is(err, codexstore.ErrSlotMissing) {
+			fmt.Fprintf(os.Stderr, "cux codex remove: there is no slot %d\n", slot)
+			os.Exit(1)
+		}
+		if errors.Is(err, codexslots.ErrSlotChanged) || errors.Is(err, codexstore.ErrSlotAmbiguous) {
+			fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+			fmt.Fprintln(os.Stderr, "Nothing was deleted. Run `cux codex list` and try again.")
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Removed slot %d (%s). Your ~/.codex login is unchanged.\n", sl.Slot, safe(dashIfEmpty(sl.Email)))
+}

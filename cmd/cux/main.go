@@ -78,6 +78,7 @@ var knownSubcommands = map[string]bool{
 	"status":          true,
 	"sessions":        true,
 	"providers":       true,
+	"codex":           true,
 	"attach":          true,
 	"support":         true,
 	"switch":          true,
@@ -137,6 +138,8 @@ func main() {
 		cmdSessions(rest)
 	case "providers":
 		cmdProviders(rest)
+	case "codex":
+		cmdCodex(rest)
 	case "support":
 		cmdSupport(rest)
 	case "switch":
