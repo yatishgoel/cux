@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/usage"
 )
 
 // Every name in knownSubcommands must have an arm in main's switch.
@@ -130,5 +132,36 @@ func TestHostileStoreFieldsCannotForgeTerminalOutput(t *testing.T) {
 	// A tab survives, because the table depends on it.
 	if got := safe("a\tb"); got != "a\tb" {
 		t.Errorf("safe stripped the column separator: %q", got)
+	}
+}
+
+// Two managed Codex slots must never share a usage cache entry.
+//
+// The cache is one file for every provider, so a key that does not
+// distinguish two accounts means one account's reading is read back as
+// the other's — and for Codex, where a slot may be near its limit while
+// its sibling is idle, that is a wrong answer with no error attached.
+func TestTwoCodexSlotsGetDistinctCacheKeys(t *testing.T) {
+	a := codexstore.Slot{Slot: 1, AccountID: "user-aaa", WorkspaceID: "ws-a", Email: "a@example.test"}
+	b := codexstore.Slot{Slot: 2, AccountID: "user-bbb", WorkspaceID: "ws-b", Email: "b@example.test"}
+
+	ka := usage.CacheKeyFor(provider.Codex, a.CacheKey())
+	kb := usage.CacheKeyFor(provider.Codex, b.CacheKey())
+	if ka == kb {
+		t.Fatalf("two Codex slots share the cache key %q", ka)
+	}
+
+	// And a Codex slot never collides with a Claude account that
+	// happens to carry the same identifiers. The provider segment is
+	// what separates them; without it, the two providers' namespaces
+	// are one namespace.
+	if usage.CacheKeyFor(provider.Claude, a.CacheKey()) == ka {
+		t.Error("a Claude account and a Codex slot with the same ids share a cache key")
+	}
+
+	// Same account, different workspace, is a different seat.
+	c := codexstore.Slot{Slot: 3, AccountID: "user-aaa", WorkspaceID: "ws-other", Email: "a@example.test"}
+	if usage.CacheKeyFor(provider.Codex, c.CacheKey()) == ka {
+		t.Error("two workspaces of one account collapsed to a single cache key")
 	}
 }

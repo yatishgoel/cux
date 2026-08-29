@@ -41,6 +41,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -198,6 +199,25 @@ func (s Slot) Ref() provider.AccountRef {
 // pointing a slot home at a symlink to ~/.codex passed both HomePath
 // and Validate, and a removal through it would have destroyed the
 // user's real login.
+// CacheKey is this slot's key in the usage cache.
+//
+// Length-prefixed rather than joined with a separator, for the reason
+// usage.CacheKeyFor spells out about its own key: join-on-a-separator
+// is not injective when the parts may contain the separator, and two
+// accounts sharing a cache entry means one slot's reading is read back
+// as the other's. Codex ids are uuid- and "user-"-shaped in practice,
+// but "in practice" is not a property the cache can rely on, and this
+// costs one integer.
+//
+// The workspace is ALWAYS included, empty or not. Keying an account
+// with no workspace differently from the same account with one is the
+// walkaround #113 already found on the identity side: the same login
+// gets two entries and each looks fresh to the other's staleness check.
+func (s Slot) CacheKey() string {
+	a := normaliseID(s.AccountID)
+	return strconv.Itoa(len(a)) + "\x00" + a + normaliseID(s.WorkspaceID)
+}
+
 func (s Slot) HomePath() (string, error) {
 	accounts, err := paths.ProviderAccountsDir(provider.Codex)
 	if err != nil {

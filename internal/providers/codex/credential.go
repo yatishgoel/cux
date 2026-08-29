@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 )
 
 // Handing a Codex bearer token to one request, and nowhere else.
@@ -40,6 +41,20 @@ var ErrNoUsableCredential = errors.New("codex: the stored Codex login has no acc
 func bearer(ctx context.Context) (string, Login, error) {
 	home, exists := Home()
 	if !exists {
+		return "", Login{}, ErrNoCodexHome
+	}
+	return bearerIn(ctx, home)
+}
+
+// bearerIn is bearer against a named home rather than the ambient one.
+//
+// The whole of the multi-account story is this parameter. Phase 6's
+// source read CODEX_HOME and could serve exactly one login; a machine
+// with several managed slots has several homes, and a source that
+// cannot be told which one either serves the first or files one
+// account's reading under another's name.
+func bearerIn(ctx context.Context, home string) (string, Login, error) {
+	if strings.TrimSpace(home) == "" {
 		return "", Login{}, ErrNoCodexHome
 	}
 	cfg, err := readConfig(filepath.Join(home, "config.toml"))

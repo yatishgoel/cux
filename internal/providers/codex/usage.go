@@ -147,27 +147,84 @@ var ErrUsageRateLimited = errors.New("codex: the Codex usage endpoint is rate li
 type UsageSource struct {
 	// Client is the HTTP client. Zero value means a bounded default.
 	Client *http.Client
+
+	// HomeFor resolves the Codex home holding one account's credential.
+	//
+	// This is the seam #116 exists to add, and where it lives was the
+	// decision to make deliberately. Two shapes were available and both
+	// were worse.
+	//
+	// Growing provider.UsageRequest a Home field puts a Codex
+	// filesystem path into a provider-NEUTRAL struct. Claude has no
+	// home; the next provider will not either. A shared seam that
+	// carries one implementation's storage model is how the seam stops
+	// being shared.
+	//
+	// Resolving it inside this package means importing cux's slot store
+	// into a Codex adapter — an adapter reaching into the orchestrator's
+	// state, which is the direction ARCH-003 exists to forbid.
+	//
+	// So it is a function the CONSUMER supplies, per poll, keyed on the
+	// account the request already names. The adapter learns nothing
+	// about how cux stores slots, and the neutral struct stays neutral.
+	//
+	// A nil HomeFor means the ambient CODEX_HOME: the Phase 6
+	// behaviour, which is still right for the machine's native login.
+	HomeFor func(provider.AccountRef) (string, error)
 }
 
-// NewUsageSource returns the Codex usage source.
+// NewUsageSource returns a source that reads the machine's native
+// Codex login.
 func NewUsageSource() *UsageSource { return &UsageSource{} }
+
+// NewUsageSourceIn returns a source that asks homeFor which home holds
+// each account's credential.
+func NewUsageSourceIn(homeFor func(provider.AccountRef) (string, error)) *UsageSource {
+	return &UsageSource{HomeFor: homeFor}
+}
+
+// home picks the Codex home this request should be answered from.
+func (s *UsageSource) home(ref provider.AccountRef) (string, error) {
+	if s.HomeFor == nil {
+		h, exists := Home()
+		if !exists {
+			return "", ErrNoCodexHome
+		}
+		return h, nil
+	}
+	return s.HomeFor(ref)
+}
 
 // Poll reads current usage for the Codex login on this machine.
 func (s *UsageSource) Poll(req provider.UsageRequest) (provider.UsageSnapshot, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), usageTimeout)
 	defer cancel()
 
-	// req.Token is Claude-shaped and empty here; see credential.go.
-	token, login, err := bearer(ctx)
+	home, err := s.home(req.Account)
 	if err != nil {
 		return provider.UsageSnapshot{}, err
 	}
 
-	// One Codex home, one login. If the caller named an account, the
-	// reading must be that account's — otherwise a pool with two Codex
-	// accounts would file one machine-local reading under both, which is
-	// verbatim the failure provider.UsageRequest says its shape exists
-	// to prevent. Phase 6 cannot serve two; it can refuse to pretend.
+	// req.Token is Claude-shaped and empty here; see credential.go.
+	token, login, err := bearerIn(ctx, home)
+	if err != nil {
+		return provider.UsageSnapshot{}, err
+	}
+
+	// The reading must belong to the account that was asked for.
+	//
+	// This check mattered in Phase 6 because there was one home and it
+	// might not be the right one. It matters MORE now that a resolver
+	// chooses the home, because the resolver is the thing that can be
+	// wrong: a misconfigured or stale mapping hands back another slot's
+	// directory, and without this the poll would succeed and file that
+	// slot's reading under this account's key. Two accounts, one
+	// reading, and no error anywhere — which is the exact failure
+	// provider.UsageRequest's shape exists to prevent.
+	//
+	// The identity is read from the credential that was actually
+	// loaded, so it cannot agree by construction with the account that
+	// was requested.
 	if req.Account.AccountID != "" && req.Account.AccountID != login.Account.AccountID {
 		return provider.UsageSnapshot{}, ErrWrongAccount
 	}
