@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 432,
+    "INTENDED": 436,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3655,6 +3655,38 @@
       "test": "internal/codexcapture.TestAnEmptyDirectoryAtTheDestinationIsRefused",
       "source": "codexcapture.refuseExistingDestination",
       "future_phase": 7
+    },
+    {
+      "id": "DURABLE-001",
+      "area": "atomicfile",
+      "classification": "INTENDED",
+      "test": "internal/atomicfile.TestTheDirectoryEntryIsSyncedAfterTheRename",
+      "source": "atomicfile.Write",
+      "future_phase": 8
+    },
+    {
+      "id": "DURABLE-002",
+      "area": "atomicfile",
+      "classification": "INTENDED",
+      "test": "internal/atomicfile.TestAFailedDirectorySyncFailsTheWrite",
+      "source": "atomicfile.Write",
+      "future_phase": 8
+    },
+    {
+      "id": "DURABLE-003",
+      "area": "atomicfile",
+      "classification": "INTENDED",
+      "test": "internal/atomicfile.TestAWriteReplacesTheWholeFileAtTheRightMode",
+      "source": "atomicfile.Write",
+      "future_phase": 8
+    },
+    {
+      "id": "DURABLE-004",
+      "area": "atomicfile",
+      "classification": "INTENDED",
+      "test": "internal/atomicfile.TestWriteRefusesAMissingDirectory",
+      "source": "atomicfile.Write",
+      "future_phase": 8
     }
   ]
 }

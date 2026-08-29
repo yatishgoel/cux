@@ -2,10 +2,12 @@
 // concurrent readers. The contract: a reader either sees the old content
 // or the new content, never a partial write.
 //
-// Approach: write to a temp file in the same directory, fsync it, then
-// rename over the destination. Same-directory rename is atomic on every
-// filesystem cux targets. fsync before rename means a power loss after
-// the rename leaves the new content fully on disk, not zero-length.
+// Approach: write to a temp file in the same directory, fsync it,
+// rename over the destination, then fsync the directory. Same-directory
+// rename is atomic on every filesystem cux targets. fsync before rename
+// means a power loss after the rename leaves the new content fully on
+// disk, not zero-length; fsync of the directory afterwards means the
+// NAME survives too, which the file's own fsync does not promise (#123).
 package atomicfile
 
 import (
@@ -14,6 +16,15 @@ import (
 	"path/filepath"
 	"time"
 )
+
+// syncDirFn is syncDir behind a seam.
+//
+// fsync leaves no observable trace, so a test cannot tell a call that
+// happened from one that did not — which means the fix for #123 would
+// be deletable with the suite still green. The seam is the only way to
+// assert that the directory sync is actually reached, and with which
+// directory.
+var syncDirFn = syncDir
 
 // Write writes data to path with the given mode, atomically.
 //
@@ -62,6 +73,15 @@ func Write(path string, data []byte, mode os.FileMode) error {
 	if err := renameWithRetry(tmpName, path); err != nil {
 		cleanup()
 		return fmt.Errorf("atomicfile: rename: %w", err)
+	}
+	// And the directory entry the rename created. Without this the
+	// contents are durable and the NAME is not, so a crash can leave the
+	// destination holding the previous document while the caller was
+	// told the write succeeded (#123). No cleanup here: the rename
+	// already happened, so removing the temp name would do nothing and
+	// the new content is in place either way.
+	if err := syncDirFn(dir); err != nil {
+		return fmt.Errorf("atomicfile: sync dir: %w", err)
 	}
 	return nil
 }
