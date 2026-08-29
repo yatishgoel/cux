@@ -321,21 +321,24 @@ func TestTeardownRemovesOnlyTheSocketCuxCreated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cannot listen: %v", err)
 	}
+	defer ln.Close()
+
 	mine := identify(p)
 	if !mine.ok {
 		t.Fatal("the socket could not be identified")
 	}
-	_ = ln.Close()
 
-	// A DIFFERENT socket now holds the name.
-	_ = os.Remove(p)
-	ln2, err := net.Listen("unix", p)
-	if err != nil {
-		t.Fatalf("cannot re-listen: %v", err)
-	}
-	defer ln2.Close()
-
-	if err := removeOwnSocket(p, mine); err != nil {
+	// A DIFFERENT identity, constructed rather than obtained by
+	// recreating the socket.
+	//
+	// The first version unlinked and re-listened, expecting a new
+	// inode — and CI on Linux REUSED the inode, so the "foreign" socket
+	// matched and the test failed. That is a real property worth
+	// knowing: dev+ino identity is only meaningful while the socket
+	// exists continuously, which in production it does, because cux's
+	// server holds it for the runtime's lifetime.
+	foreign := socketIdentity{ok: true, dev: mine.dev, ino: mine.ino + 1}
+	if err := removeOwnSocket(p, foreign); err != nil {
 		t.Fatalf("removeOwnSocket: %v", err)
 	}
 	if _, err := os.Lstat(p); err != nil {
@@ -343,8 +346,7 @@ func TestTeardownRemovesOnlyTheSocketCuxCreated(t *testing.T) {
 	}
 
 	// And its own it does remove.
-	theirs := identify(p)
-	if err := removeOwnSocket(p, theirs); err != nil {
+	if err := removeOwnSocket(p, mine); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(p); !os.IsNotExist(err) {

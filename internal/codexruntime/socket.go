@@ -78,6 +78,14 @@ func (s socketIdentity) sameAs(o socketIdentity) bool {
 // is strictly weaker than the check at start time -- and it runs at
 // teardown, which is exactly when the path may no longer hold cux's
 // socket. A foreign server that took the name would have been unlinked.
+//
+// The limit of dev+ino, stated because it is real: an inode can be
+// REUSED once the original is unlinked. CI demonstrated it on Linux,
+// where recreating a socket at the same path got the same inode back.
+// That does not weaken the check in production -- cux's server holds
+// the socket continuously for the runtime's lifetime, so there is no
+// window in which the inode is free to be reused -- but it does mean
+// this is identity for a live file, not a durable fingerprint.
 func removeOwnSocket(path string, want socketIdentity) error {
 	if !want.ok {
 		// cux never recorded one, so there is nothing it can prove is
