@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -46,6 +47,12 @@ import (
 // mid-refresh copy is unreachable from a fixture. Review of my own
 // sabotage matrix found exactly that — deleting the comparison left the
 // suite green.
+// stagingPrefix names the directory a capture copies into before the
+// credential is live. The leading dot keeps it out of the way of
+// anything listing managed homes; reapStaleStaging is what makes sure
+// that does not also mean "out of the way forever".
+const stagingPrefix = ".capture-"
+
 var readIdentity = codex.AccountIn
 
 // ErrNoNativeLogin means there is nothing on this machine to capture.
@@ -133,7 +140,27 @@ func Capture(ctx context.Context, opts Options) (Result, error) {
 	}
 
 	var out Result
-	err = codexstore.Mutate(func(store *codexstore.Store) error {
+	// Set by the change phase, run by the expose phase after the store
+	// has been written. See codexstore.MutateThenExpose for why the
+	// rename cannot happen before the save.
+	var expose func() error
+
+	// temp and committed live out here, not inside the change phase.
+	// A defer registered inside that closure fires when it returns —
+	// which is now BEFORE the rename — and would delete the staging
+	// directory out from under the expose phase every time.
+	var temp string
+	committed := false
+	defer func() {
+		if temp != "" && !committed {
+			// Rollback removes only what cux created. The path is one
+			// MkdirTemp returned inside the accounts root, so there is
+			// nothing here that could reach the native home.
+			_ = os.RemoveAll(temp)
+		}
+	}()
+
+	err = codexstore.MutateThenExpose(func(store *codexstore.Store) error {
 		// --- ReserveSlot -----------------------------------------------
 		// Inside the provider lock, so two concurrent captures cannot
 		// pick the same number or both miss the other's duplicate.
@@ -167,24 +194,24 @@ func Capture(ctx context.Context, opts Options) (Result, error) {
 			return err
 		}
 
+		// --- ReapStaleStaging ------------------------------------------
+		// A capture killed between the copy and its rollback leaves a
+		// .capture-* directory holding a live credential. It is a
+		// dotfile nothing else looks at, so without this it survives
+		// forever. Safe to remove unconditionally: every staging
+		// directory is created and destroyed inside this lock, so one
+		// still present while we hold the lock has no owner.
+		reapStaleStaging(accounts)
+
 		// --- CreateTempHome --------------------------------------------
 		// A sibling under the accounts root, created by cux with a name
 		// cux chose. Never a directory that was already there: a
 		// pre-existing one could be a symlink, and populating it would
 		// write a credential wherever it pointed.
-		temp, err := os.MkdirTemp(accounts, ".capture-")
+		temp, err = os.MkdirTemp(accounts, stagingPrefix)
 		if err != nil {
 			return fmt.Errorf("codexcapture: cannot create a staging home: %w", err)
 		}
-		committed := false
-		defer func() {
-			if !committed {
-				// Rollback removes only what cux created. The path is
-				// one MkdirTemp returned inside the accounts root, so
-				// there is nothing here that could reach the native home.
-				_ = os.RemoveAll(temp)
-			}
-		}()
 		if err := os.Chmod(temp, 0o700); err != nil {
 			return fmt.Errorf("codexcapture: cannot secure the staging home: %w", err)
 		}
@@ -208,38 +235,42 @@ func Capture(ctx context.Context, opts Options) (Result, error) {
 			return err
 		}
 
-		// --- ExposeAtomically ------------------------------------------
-		// Rename, so the slot home appears complete or not at all. A
-		// half-populated home is one a later phase would launch Codex
-		// against.
-		if err := os.Rename(temp, final); err != nil {
-			return fmt.Errorf("codexcapture: cannot place the managed home: %w", err)
-		}
-		committed = true
-
 		// --- PersistMetadata -------------------------------------------
-		// Only now. Captured and IdentityVerified are asserted because
-		// both were just done. AccessTokenUsable is NOT: nothing has
-		// tried the token, and claiming it would be a guess about a
-		// network the capture never touched. RefreshOwned is NOT:
-		// establishing it would mean spending a single-use refresh
-		// token to find out who wins, which is the experiment that logs
-		// somebody out.
+		// Before the home is exposed, not after. Captured and
+		// IdentityVerified are asserted because both were just done:
+		// the credential is staged and its identity was read back from
+		// the copy. AccessTokenUsable is NOT: nothing has tried the
+		// token, and claiming it would be a guess about a network the
+		// capture never touched. RefreshOwned is NOT: establishing it
+		// would mean spending a single-use refresh token to find out
+		// who wins, which is the experiment that logs somebody out.
 		candidate.Custody = codexstore.Custody{
 			Captured:         true,
 			IdentityVerified: true,
 			VerifiedAt:       time.Now().UTC(),
 		}
 		if err := store.Add(candidate); err != nil {
-			// The home is already in place. Take it back out, because a
-			// home with no record is an orphan nothing will clean up.
-			_ = os.RemoveAll(final)
-			committed = false
 			return err
+		}
+
+		// --- ExposeAtomically ------------------------------------------
+		// Deferred until the store write has succeeded. Rename, so the
+		// slot home appears complete or not at all — a half-populated
+		// home is one a later phase would launch Codex against.
+		//
+		// committed is set here rather than inside the closure so the
+		// rollback above stays armed for every path that does not reach
+		// a successful rename.
+		expose = func() error {
+			if err := os.Rename(temp, final); err != nil {
+				return fmt.Errorf("codexcapture: cannot place the managed home: %w", err)
+			}
+			committed = true
+			return nil
 		}
 		out = Result{Slot: candidate, SourceHome: srcHome}
 		return nil
-	})
+	}, func() error { return expose() })
 	if err != nil {
 		return Result{}, err
 	}
@@ -268,6 +299,16 @@ func credentialIsPrivate(home string) error {
 	fi, err := os.Stat(filepath.Join(home, "auth.json"))
 	if err != nil {
 		return fmt.Errorf("codexcapture: the copied login is not there: %w", err)
+	}
+	// Windows has no Unix permission bits: os.FileInfo reports 0666 for
+	// any writable file and 0444 for a read-only one, derived from a
+	// single FILE_ATTRIBUTE_READONLY flag. Testing 0o077 there fails
+	// EVERY capture, on a platform this repo builds for, while the test
+	// that would have caught it skips Windows. Access control there is
+	// the ACL the file inherits from cux's own directory tree, which
+	// this check cannot see and must not pretend to.
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	if mode := fi.Mode().Perm(); mode&0o077 != 0 {
 		return fmt.Errorf("codexcapture: the copied login is mode %o, which others can read", mode)
@@ -322,9 +363,28 @@ func refuseManagedSource(srcHome string) error {
 	if err != nil {
 		return nil // the source will fail its own read
 	}
+	// Absolute before comparing. EvalSymlinks preserves a relative
+	// input, and filepath.Rel of an absolute base against a relative
+	// target errors — which this used to swallow as "not managed".
+	// CODEX_HOME is read verbatim from the environment, so a relative
+	// value walked straight past this check. Review of #114 confirmed
+	// it; the store's duplicate check caught it one layer down, which is
+	// why this was a lost defence rather than a hole.
+	if abs, err := filepath.Abs(realSrc); err == nil {
+		realSrc = abs
+	}
 	rel, err := filepath.Rel(realAccounts, realSrc)
 	if err != nil {
 		return nil
+	}
+	// Case-folded where the platform folds, for the same reason
+	// codexstore.samePath does it: on macOS and Windows a path spelled
+	// with different case is the same directory, and comparing the two
+	// as bytes reports "not managed" about a home cux is managing.
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		if r, err := filepath.Rel(strings.ToLower(realAccounts), strings.ToLower(realSrc)); err == nil {
+			rel = r
+		}
 	}
 	if rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("codexcapture: %s is already a cux-managed home; capturing it would make two managed holders of one credential",
@@ -357,4 +417,32 @@ func homeDirName(slot int, email string) string {
 		safe = "account"
 	}
 	return fmt.Sprintf("%02d-%s", slot, safe)
+}
+
+// reapStaleStaging removes staging directories left by a capture that
+// died before its rollback ran.
+//
+// Every .capture-* directory is created and removed while holding the
+// provider lock, so one still on disk while this process holds that
+// lock belongs to nobody: its creator is gone. A dead capture's staging
+// directory holds a full copy of a live, rotating refresh token under a
+// dotfile name that no other code path inspects, so without this it
+// stays there for good.
+//
+// Errors are deliberately not fatal. Failing a capture because an
+// unrelated leftover could not be removed would turn a cleanup problem
+// into an outage; the reap is best-effort and the capture proceeds.
+func reapStaleStaging(accounts string) {
+	entries, err := os.ReadDir(accounts)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), stagingPrefix) {
+			continue
+		}
+		// Join, not the entry path: ReadDir names are single components,
+		// so this cannot escape the accounts root.
+		_ = os.RemoveAll(filepath.Join(accounts, e.Name()))
+	}
 }

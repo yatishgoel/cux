@@ -71,6 +71,28 @@ var ErrSlotExists = errors.New("codexstore: slot already in use")
 // one Codex identity means two copies of one rotating refresh token,
 // and the loser of that race is permanently logged out — so a duplicate
 // is refused and explained, and adopting it has to be an explicit act.
+//
+// THE SCOPE OF THAT REFUSAL IS ONE accounts.json, and it is worth being
+// exact about it because the sentence above reads like a stronger
+// promise than the code makes. Every check here — this one, the shared
+// home, the slot allocator — runs against the store that was loaded,
+// and the provider lock is a file inside the same backup root. A second
+// backup root is a second document with a second lock: capture the same
+// native login under one HOME, then again under another, and both
+// succeed, neither can see the other, and nothing serialises them.
+// Review of #114 reproduced it.
+//
+// That is reachable without an attacker: a service or container with a
+// different XDG_DATA_HOME than the login shell, a restored ~/.cux
+// mounted alongside the live one, sudo -H, or the synced-between-two-
+// machines case this package's own docs cite elsewhere.
+//
+// Detecting it needs state that outlives any single root — a marker in
+// the native home, which this phase is forbidden to write, or a
+// fingerprint of the credential itself, which goes stale the moment the
+// token rotates and puts credential-derived material in a file that
+// deliberately holds none. Neither is free, so the scope is documented
+// rather than quietly assumed. Tracked in #122.
 var ErrAccountAlreadyManaged = errors.New("codexstore: that Codex account is already managed")
 
 // ErrHomeAlreadyUsed means another slot already owns that directory.
@@ -100,11 +122,16 @@ var ErrHomeAlreadyUsed = errors.New("codexstore: another slot already uses that 
 // operational assertion — one managed home, one owner — and it is
 // recorded as such rather than inferred from a successful copy.
 type Custody struct {
-	Captured          bool      `json:"captured"`
-	IdentityVerified  bool      `json:"identityVerified"`
-	AccessTokenUsable bool      `json:"accessTokenUsable"`
-	RefreshOwned      bool      `json:"refreshOwned"`
-	VerifiedAt        time.Time `json:"verifiedAt,omitempty"`
+	Captured          bool `json:"captured"`
+	IdentityVerified  bool `json:"identityVerified"`
+	AccessTokenUsable bool `json:"accessTokenUsable"`
+	RefreshOwned      bool `json:"refreshOwned"`
+	// VerifiedAt dates the most recent of IdentityVerified and
+	// AccessTokenUsable. It does NOT date one of them specifically:
+	// a capture sets it alongside IdentityVerified while leaving
+	// AccessTokenUsable false, so a reader of the JSON must take the
+	// booleans as saying which fact it belongs to.
+	VerifiedAt time.Time `json:"verifiedAt,omitempty"`
 }
 
 // Slot is one managed Codex account.
@@ -293,6 +320,9 @@ func (s *Store) Check() error {
 		if err := sl.Validate(); err != nil {
 			return fmt.Errorf("codexstore: %s holds an unusable record: %w", storeFileName, err)
 		}
+		if err := sl.Custody.check(); err != nil {
+			return fmt.Errorf("codexstore: %s, slot %d: %w", storeFileName, sl.Slot, err)
+		}
 		if seenSlot[sl.Slot] {
 			return fmt.Errorf("codexstore: %s holds slot %d more than once", storeFileName, sl.Slot)
 		}
@@ -454,9 +484,21 @@ func normaliseID(s string) string {
 // is destroyed. It is also a deletion primitive — removing one slot
 // takes the directory the other is still using.
 //
-// Compared on the RESOLVED path, not the stored string. Review got
-// three slots onto one directory using "01-shared" twice and
-// "./01-shared/../01-shared" once, all three Adds returning nil.
+// Two comparisons, because neither alone is enough.
+//
+// When both directories exist, the filesystem is asked directly:
+// os.SameFile compares device and inode, so it sees through a symlink,
+// through a case difference on a case-insensitive volume, and through
+// the NFC/NFD spellings macOS normalises between. An earlier version
+// compared only strings while its comment claimed it resolved paths;
+// review of #114 put two slots onto one directory with a symlink
+// INSIDE the accounts root, and two more using the two Unicode
+// spellings of one macOS directory name. Both passed Add and Check.
+//
+// When a directory does not exist yet the filesystem has no answer, and
+// the lexical comparison carries it. That is the normal case during a
+// capture — the candidate home has not been created — and it is why
+// samePath still folds case where the platform does.
 func (s *Store) sharingHome(cand Slot, ignoreSlot int) (Slot, bool) {
 	want, err := cand.HomePath()
 	if err != nil {
@@ -470,11 +512,32 @@ func (s *Store) sharingHome(cand Slot, ignoreSlot int) (Slot, bool) {
 		if err != nil {
 			continue
 		}
-		if samePath(got, want) {
+		if sameDir(got, want) {
 			return sl, true
 		}
 	}
 	return Slot{}, false
+}
+
+// sameDir reports whether two paths name one directory.
+//
+// The filesystem is the authority when it can answer: os.SameFile
+// compares device and inode, which is the only comparison that is right
+// about symlinks, case-insensitive volumes and Unicode normalisation at
+// the same time. Stat (not Lstat) deliberately follows links — a slot
+// home that IS a symlink to another slot's home is precisely the case
+// this has to catch.
+//
+// When either path is missing there is nothing to compare, and the
+// lexical fallback applies.
+func sameDir(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err == nil {
+		if fb, err := os.Stat(b); err == nil {
+			return os.SameFile(fa, fb)
+		}
+	}
+	return samePath(a, b)
 }
 
 // samePath compares two cleaned paths, case-insensitively where the
@@ -488,6 +551,39 @@ func samePath(a, b string) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
+}
+
+// check refuses a custody record that claims something it cannot have.
+//
+// The four facts are only worth keeping apart if they are trusted, and
+// they are read from a file a user can edit and a sync tool can merge.
+// Review of #114 loaded a store claiming refreshOwned with captured
+// false — cux holding a credential it never took — and nothing objected.
+//
+// The implications run one way: nothing can be verified, usable or
+// owned unless it was captured, and a token cannot be known usable
+// unless the identity on it was checked. VerifiedAt has to accompany a
+// verification; a bare timestamp with nothing verified is a record of
+// something that did not happen.
+//
+// This is not a security boundary — a hostile editor can write a
+// consistent lie just as easily. It catches the corruption and merge
+// damage that produce impossible combinations, which is the same job
+// the duplicate-slot check does.
+func (c Custody) check() error {
+	if !c.Captured && (c.IdentityVerified || c.AccessTokenUsable || c.RefreshOwned) {
+		return errors.New("custody claims a credential that was never captured")
+	}
+	if c.AccessTokenUsable && !c.IdentityVerified {
+		return errors.New("custody claims a usable token on an unverified identity")
+	}
+	if !c.VerifiedAt.IsZero() && !c.IdentityVerified && !c.AccessTokenUsable {
+		return errors.New("custody carries a verification time but verified nothing")
+	}
+	if c.VerifiedAt.IsZero() && (c.IdentityVerified || c.AccessTokenUsable) {
+		return errors.New("custody claims a verification with no time")
+	}
+	return nil
 }
 
 // FindByAlias returns the slot with an alias.
@@ -649,7 +745,43 @@ func storePath() (string, error) {
 //
 // The provider lock, not an account lock: this rewrites the whole
 // document, so it is not one account's business.
+//
+// It is an advisory flock, which a network filesystem may implement as
+// a no-op. The argument that this is survivable is load-bearing enough
+// to write down: two unserialised captures both pick the same slot
+// number and therefore the same home directory name, so the second
+// rename fails rather than overwriting. The worst case is a failed
+// capture, not two records over one credential.
 func Mutate(change func(*Store) error) error {
+	return MutateThenExpose(change, nil)
+}
+
+// MutateThenExpose is Mutate with a second phase that runs AFTER the
+// store has been written and BEFORE the lock is released.
+//
+// It exists because of the ordering a capture needs, and the ordering is
+// the whole point. A capture stages a credential in a temporary
+// directory and then makes it live by renaming it into place. If it
+// renames first and saves second, a failed save leaves a managed home
+// holding a live, rotating refresh token that no record points at —
+// invisible to every command cux has, and permanently blocking a
+// re-capture of that account, since the destination now exists. Both
+// independent reviews of #114 found and reproduced exactly that.
+//
+// So `expose` runs last. The failure it can produce is a record naming a
+// home that was never created: visible in `list`, removable, and holding
+// no credential at all. Neither ordering is atomic — but one fails
+// toward an invisible live credential and the other toward a dangling
+// record, and only one of those is recoverable by a user who cannot see
+// the problem.
+//
+// This also survives process death, which a rollback cannot: killed
+// between save and expose yields the dangling record, not the orphan.
+//
+// It is not the caller's job to undo a failed expose. The record stays,
+// and that is deliberate — it is the only durable evidence that the
+// capture happened at all.
+func MutateThenExpose(change func(*Store) error, expose func() error) error {
 	lk, err := providerlock.Provider(provider.Codex)
 	if err != nil {
 		return err
@@ -665,7 +797,13 @@ func Mutate(change func(*Store) error) error {
 	if err := change(s); err != nil {
 		return err
 	}
-	return s.save()
+	if err := s.save(); err != nil {
+		return err
+	}
+	if expose == nil {
+		return nil
+	}
+	return expose()
 }
 
 // WouldAccept reports whether Add would take this slot, without adding

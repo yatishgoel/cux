@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -725,5 +726,179 @@ func TestRefuseExistingDestinationSeesWhatStatWouldMiss(t *testing.T) {
 				t.Error("a dangling symlink was accepted; Lstat is the point")
 			}
 		}
+	}
+}
+
+// A store write that fails must not leave a live credential on disk.
+//
+// This is the finding both independent reviews of #114 reported and
+// reproduced. The old order was rename-then-save: the rename set
+// `committed`, disarming the rollback, and `Mutate`'s save ran after the
+// change closure returned, outside it. A failed save therefore left
+// accounts/NN-email/auth.json holding a real, rotating refresh token
+// that no store record pointed at — invisible to every cux command, and
+// permanently blocking re-capture of that account because the
+// destination now existed.
+//
+// The store write is made to fail by removing write permission from the
+// directory the store file lives in, after the accounts directory and
+// the lock already exist so everything upstream of the save still runs.
+func TestAFailedStoreWriteLeavesNoLiveCredentialBehind(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	isolate(t)
+	nativeHome(t, "user-abc", "ws-1", "person@example.test")
+
+	// A first capture creates the provider root, the accounts dir and
+	// the lock, so the second failure lands on the store write itself.
+	if _, err := Capture(context.Background(), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	nativeHome(t, "user-def", "ws-1", "other@example.test")
+
+	root, err := paths.ProviderRoot(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+
+	if _, err := Capture(context.Background(), Options{}); err == nil {
+		t.Fatal("capture succeeded with an unwritable store")
+	}
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nothing for the second account may exist on disk.
+	accounts, err := paths.ProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), "other") {
+			t.Errorf("a home for the failed capture survived: %s", e.Name())
+		}
+		if strings.HasPrefix(e.Name(), stagingPrefix) {
+			t.Errorf("a staging home survived: %s", e.Name())
+		}
+	}
+
+	// And the decisive assertion: no copy of the second account's
+	// credential is anywhere under the managed root.
+	var found []string
+	_ = filepath.WalkDir(accounts, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil //nolint:nilerr
+		}
+		b, readErr := os.ReadFile(p)
+		if readErr == nil && strings.Contains(string(b), "user-def") {
+			found = append(found, p)
+		}
+		return nil
+	})
+	if len(found) != 0 {
+		t.Errorf("credential material for the failed capture is still on disk: %v", found)
+	}
+
+	store, err := codexstore.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.Slots) != 1 {
+		t.Errorf("the store holds %d slots, want only the first capture's", len(store.Slots))
+	}
+}
+
+// A staging directory left by a capture that died before its rollback
+// ran must not survive the next capture. It holds a live credential
+// under a dotfile name nothing else inspects.
+func TestAStrandedStagingHomeIsReaped(t *testing.T) {
+	isolate(t)
+	nativeHome(t, "user-abc", "ws-1", "person@example.test")
+
+	accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphan, err := os.MkdirTemp(accounts, stagingPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(orphan, "auth.json"), []byte("a live token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Capture(context.Background(), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(orphan); !os.IsNotExist(err) {
+		t.Errorf("the stranded staging home survived the next capture: %v", err)
+	}
+}
+
+// refuseManagedSource exists to catch a capture whose SOURCE is a home
+// cux already manages, before the copy. Its doc claims the store's own
+// checks would not see it, so a walkaround here is a lost defence even
+// though the store refuses one layer down.
+//
+// Both inputs below reached it in review of #114: CODEX_HOME is read
+// verbatim from the environment, so a relative value is reachable
+// without an attacker, and EvalSymlinks does not fold case.
+func TestAManagedSourceIsRefusedHoweverItIsSpelled(t *testing.T) {
+	isolate(t)
+	nativeHome(t, "user-abc", "ws-1", "person@example.test")
+	got, err := Capture(context.Background(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	managed, err := got.Slot.HomePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(cwd) })
+
+	for _, tc := range []struct {
+		name string
+		home func(t *testing.T) string
+	}{
+		{"absolute", func(*testing.T) string { return managed }},
+		{"relative", func(t *testing.T) string {
+			if err := os.Chdir(filepath.Dir(managed)); err != nil {
+				t.Fatal(err)
+			}
+			return filepath.Base(managed)
+		}},
+		{"case-variant", func(t *testing.T) string {
+			up := strings.ToUpper(filepath.Dir(filepath.Dir(managed)))
+			alt := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(managed))), filepath.Base(up), "accounts", filepath.Base(managed))
+			if _, err := os.Stat(alt); err != nil {
+				t.Skip("this filesystem keeps the two spellings apart")
+			}
+			return alt
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := refuseManagedSource(tc.home(t))
+			_ = os.Chdir(cwd)
+			if err == nil {
+				t.Fatal("a cux-managed home was not recognised as managed")
+			}
+			if !strings.Contains(err.Error(), "already a cux-managed home") {
+				t.Fatalf("err = %v, want the managed-home refusal", err)
+			}
+		})
 	}
 }

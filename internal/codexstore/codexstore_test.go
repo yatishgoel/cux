@@ -1036,3 +1036,112 @@ func TestSlotsAreStoredInOrder(t *testing.T) {
 		}
 	}
 }
+
+// A symlink INSIDE the accounts root puts two slots on one directory.
+//
+// Review of #114 found this: every lexical check passes, containedOnDisk
+// passes (the link resolves inside the root), and Add and Check both
+// returned nil while two slot records claimed one auth.json — one
+// rotating refresh lifecycle with two claimed owners. It is also a
+// deletion primitive: removing the alias slot walks the link and
+// destroys the real slot's home.
+//
+// Not reachable from Capture, which refuses a pre-existing destination.
+// Reachable exactly where Check is meant to help: a hand-edited store, a
+// half-restored backup, a ~/.cux synced between machines.
+func TestASymlinkInsideTheAccountsRootCannotAliasTwoSlots(t *testing.T) {
+	isolate(t)
+	accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(accounts, "01-real")
+	if err := os.MkdirAll(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(accounts, "02-alias")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	s, _ := Load()
+	alice := aSlot(1)
+	alice.Home = "01-real"
+	if err := s.Add(alice); err != nil {
+		t.Fatal(err)
+	}
+	bob := aSlot(2)
+	bob.Home = "02-alias"
+	if err := s.Add(bob); !errors.Is(err, ErrHomeAlreadyUsed) {
+		t.Fatalf("Add through a symlink = %v, want ErrHomeAlreadyUsed", err)
+	}
+}
+
+// macOS stores one directory name in one normalisation and finds it
+// under either, so the two Unicode spellings of "café" are one
+// directory and were two accepted slots. Same consequence as the
+// symlink case, same route in.
+func TestTwoUnicodeSpellingsOfOneDirectoryCannotAliasTwoSlots(t *testing.T) {
+	isolate(t)
+	accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const nfc = "01-café"  // é as one rune
+	const nfd = "01-café" // e + combining acute
+	if err := os.MkdirAll(filepath.Join(accounts, nfc), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Only meaningful where the filesystem normalises. Elsewhere these
+	// really are two directories and two slots is the right answer.
+	if _, err := os.Stat(filepath.Join(accounts, nfd)); err != nil {
+		t.Skip("this filesystem keeps the two spellings apart")
+	}
+
+	s, _ := Load()
+	alice := aSlot(1)
+	alice.Home = nfc
+	if err := s.Add(alice); err != nil {
+		t.Fatal(err)
+	}
+	bob := aSlot(2)
+	bob.Home = nfd
+	if err := s.Add(bob); !errors.Is(err, ErrHomeAlreadyUsed) {
+		t.Fatalf("Add of the other spelling = %v, want ErrHomeAlreadyUsed", err)
+	}
+}
+
+// The four custody facts are only worth keeping apart if they are
+// trusted. Review of #114 loaded a store claiming refreshOwned with
+// captured false — cux owning a credential it never took — and Check
+// said nothing.
+func TestCustodyCannotClaimWhatItCannotHave(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		c    Custody
+		want bool // want an error
+	}{
+		{"owned without captured", Custody{RefreshOwned: true}, true},
+		{"verified without captured", Custody{IdentityVerified: true, VerifiedAt: time.Now()}, true},
+		{"usable without captured", Custody{AccessTokenUsable: true, VerifiedAt: time.Now()}, true},
+		{"usable on an unverified identity", Custody{Captured: true, AccessTokenUsable: true, VerifiedAt: time.Now()}, true},
+		{"a verification time with nothing verified", Custody{Captured: true, VerifiedAt: time.Now()}, true},
+		{"a verification with no time", Custody{Captured: true, IdentityVerified: true}, true},
+		{"what a capture actually writes", Custody{Captured: true, IdentityVerified: true, VerifiedAt: time.Now()}, false},
+		{"captured but nothing verified yet", Custody{Captured: true}, false},
+		{"the zero value", Custody{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			s, _ := Load()
+			sl := aSlot(1)
+			sl.Custody = tc.c
+			if err := s.Add(sl); err != nil {
+				t.Fatal(err)
+			}
+			err := s.Check()
+			if tc.want != (err != nil) {
+				t.Fatalf("Check() = %v, want error: %v", err, tc.want)
+			}
+		})
+	}
+}
