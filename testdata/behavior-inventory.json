@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 482,
+    "INTENDED": 499,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -4054,6 +4054,142 @@
       "classification": "INTENDED",
       "test": "internal/codexproto.TestSteerIsInTheProtocolDespiteItsFeatureFlag",
       "source": "codexproto.TurnSteer",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-001",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestCuxRefusesToRefreshAuthTokens",
+      "source": "appserver.Client.serverRequest",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-002",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAMissingOwnerIsTreatedAsNotOwned",
+      "source": "appserver.New",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-003",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAssertedOwnershipStillPerformsNoRefresh",
+      "source": "appserver.Client.serverRequest",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-004",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestOtherServerRequestsAreDeclined",
+      "source": "appserver.Client.serverRequest",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-005",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestResponsesAreMatchedByIdNotByOrder",
+      "source": "appserver.Client.Call",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-006",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAnUnmatchedResponseIsDropped",
+      "source": "appserver.Client.response",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-007",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAnRPCErrorReachesTheCaller",
+      "source": "appserver.RPCError",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-008",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestUnknownNotificationsAreDelivered",
+      "source": "appserver.Client.notification",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-009",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAMalformedFrameDoesNotKillTheConnection",
+      "source": "appserver.Client.read",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-010",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestADisconnectWakesPendingCallers",
+      "source": "appserver.Client.shutdown",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-011",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestACancelledCallReleasesItsCaller",
+      "source": "appserver.Client.Call",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-012",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestCallingAClosedClientFails",
+      "source": "appserver.Client.Call",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-013",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestNotificationsAreBoundedAndDropsAreReported",
+      "source": "appserver.Client.notification",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-014",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestNoMalformedFrameCanBreakTheConnection",
+      "source": "appserver.Client.read",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-015",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestConcurrentCallsAndNotificationsSurviveADisconnect",
+      "source": "appserver.Client",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-016",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestCloseIsIdempotentAndSafeUnderLoad",
+      "source": "appserver.Client.Close",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-017",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheInitializeHandshakeIsWellFormed",
+      "source": "appserver.Client.Call",
       "future_phase": 8
     }
   ]
