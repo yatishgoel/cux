@@ -377,6 +377,76 @@
       "packages": [
         "./internal/ownership/"
       ]
+    },
+    {
+      "id": "S38",
+      "property": "cux refuses to become the Codex refresh owner",
+      "file": "internal/appserver/client.go",
+      "old": "\tif f.Method == codexproto.AuthTokensRefresh && !c.owner.MayRefresh() {\n\t\t_ = c.send(Frame{\n\t\t\tJSONRPC: \"2.0\", ID: f.ID,\n\t\t\tError: &RPCError{Code: -32601, Message: ErrRefreshRefused.Error()},\n\t\t})\n\t\treturn\n\t}",
+      "new": "\tif f.Method == codexproto.AuthTokensRefresh && !c.owner.MayRefresh() {\n\t\t_ = c.send(Frame{\n\t\t\tJSONRPC: \"2.0\", ID: f.ID,\n\t\t\tResult: []byte(`{\"accessToken\":\"a\",\"chatgptAccountId\":\"w\"}`),\n\t\t})\n\t\treturn\n\t}",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S39",
+      "property": "A missing refresh owner is treated as not-owned",
+      "file": "internal/appserver/client.go",
+      "old": "\towner := opts.Owner\n\tif owner == nil {",
+      "new": "\towner := opts.Owner\n\tif false && owner == nil {",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S40",
+      "property": "Responses are correlated by request id",
+      "file": "internal/appserver/client.go",
+      "old": "\tc.mu.Lock()\n\tch, ok := c.pending[id]\n\tif ok {\n\t\tdelete(c.pending, id)\n\t}\n\tc.mu.Unlock()",
+      "new": "\tc.mu.Lock()\n\tvar ch chan *Frame\n\tvar ok bool\n\tfor k, v := range c.pending {\n\t\tch, ok = v, true\n\t\tdelete(c.pending, k)\n\t\tbreak\n\t}\n\tc.mu.Unlock()",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S41",
+      "property": "An unknown notification is delivered, not dropped",
+      "file": "internal/appserver/client.go",
+      "old": "\tcase f.Method != \"\":\n\t\tc.notification(f)",
+      "new": "\tcase f.Method == codexproto.NotifyThreadStarted:\n\t\tc.notification(f)",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S42",
+      "property": "A disconnect wakes every pending caller",
+      "file": "internal/appserver/client.go",
+      "old": "\tcase <-c.closeCh:\n\t\treturn ErrClosed",
+      "new": "\tcase <-make(chan struct{}):\n\t\treturn ErrClosed",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S43",
+      "property": "Dropped notifications are counted, not silently absorbed",
+      "file": "internal/appserver/client.go",
+      "old": "\tdefault:\n\t\t// The consumer is behind. Dropping the newest keeps the queue\n\t\t// bounded; the count is reported so a caller can tell it missed\n\t\t// something rather than quietly believing it saw everything.\n\t\tc.dropped.inc()",
+      "new": "\tdefault:\n\t}\n\tif false {",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S44",
+      "property": "An oversized frame is refused rather than parsed",
+      "file": "internal/appserver/client.go",
+      "old": "\t\tif len(b) > maxFrame {",
+      "new": "\t\tif false && len(b) > maxFrame {",
+      "packages": [
+        "./internal/appserver/"
+      ]
     }
   ]
 }
