@@ -44,9 +44,17 @@ type inventoryFile struct {
 }
 
 var (
-	idRE       = regexp.MustCompile(`^[A-Z]+-\d+$`)
-	allowed    = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
-	nearMissRE = regexp.MustCompile(`^[A-Z]{2,}-[0-9A-Za-z]+$`)
+	idRE    = regexp.MustCompile(`^[A-Z]+-\d+$`)
+	allowed = map[string]bool{"INTENDED": true, "LEGACY-CONTRACT": true, "BUG": true, "DEAD-CODE": true, "UNRESOLVED": true}
+	// Deliberately wider than idRE, so a row that LOOKS like a behavior
+	// row fails loudly instead of vanishing.
+	//
+	// It was not wide enough. idRE requires an all-letter prefix, and
+	// this required one too — so "P7AUDIT-001", with a digit in the
+	// prefix, matched neither: fourteen rows were dropped in silence
+	// during #117 and the only symptom was a count mismatch elsewhere,
+	// which names no row. A digit in the prefix is now a near miss.
+	nearMissRE = regexp.MustCompile(`^[A-Z][0-9A-Z]+-[0-9A-Za-z]+$`)
 )
 
 // looksLikeBehaviorID spots a near-miss ID: uppercase letters, a hyphen,

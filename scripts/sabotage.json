@@ -1,0 +1,163 @@
+{
+  "_comment": "Phase 7G sabotage manifest (#117). Each entry breaks one safety property on purpose; the suite must fail. A sabotage that SURVIVES means the property is not covered by a test, and the honest response is to record that rather than weaken the claim. Every sabotage must COMPILE \u2014 one that does not compile proves nothing about the tests. Run: go run ./scripts/sabotage",
+  "sabotages": [
+    {
+      "id": "S01",
+      "property": "The credential namespace is provider-scoped",
+      "file": "internal/creds/creds.go",
+      "old": "\tlegacy := fmt.Sprintf(\"account-%d-%s\", slot, email)\n\tif id == provider.Claude {\n\t\treturn legacy\n\t}\n\treturn string(id) + \"-\" + legacy",
+      "new": "\t_ = id\n\treturn fmt.Sprintf(\"account-%d-%s\", slot, email)",
+      "packages": [
+        "./internal/creds/"
+      ]
+    },
+    {
+      "id": "S02",
+      "property": "Two slots cannot share one managed home",
+      "file": "internal/codexstore/codexstore.go",
+      "old": "\tif existing, ok := s.sharingHome(sl, 0); ok {\n\t\treturn fmt.Errorf(\"%w: slot %d already uses that home\", ErrHomeAlreadyUsed, existing.Slot)\n\t}",
+      "new": "\t_ = s.sharingHome",
+      "packages": [
+        "./internal/codexstore/",
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S03",
+      "property": "A capture destination cannot be a pre-existing path",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\t\tif err := refuseExistingDestination(final); err != nil {\n\t\t\treturn err\n\t\t}",
+      "new": "\t\t_ = refuseExistingDestination",
+      "packages": [
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S04",
+      "property": "A removal cannot follow metadata out of the managed root",
+      "file": "internal/codexslots/codexslots.go",
+      "old": "\thome, err := sl.HomePath()\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrHomeNotOurs, err)\n\t}",
+      "new": "\thome := filepath.Join(accounts, sl.Home)",
+      "packages": [
+        "./internal/codexslots/"
+      ]
+    },
+    {
+      "id": "S05",
+      "property": "A removal cannot be redirected by a directory swapped after the checks",
+      "file": "internal/codexslots/codexslots.go",
+      "old": "\troot, err := os.OpenRoot(accounts)\n\tif err != nil {\n\t\tif os.IsNotExist(err) {\n\t\t\treturn nil // no accounts directory, so nothing to delete\n\t\t}\n\t\treturn fmt.Errorf(\"%w: the managed root cannot be opened: %v\", ErrHomeNotOurs, err)\n\t}\n\tdefer root.Close() //nolint:errcheck\n\n\tfi, err := root.Lstat(rel)",
+      "new": "\tfi, err := os.Lstat(home)",
+      "packages": [
+        "./internal/codexslots/"
+      ],
+      "also": {
+        "old": "\tif err := root.RemoveAll(rel); err != nil {",
+        "new": "\troot, rootErr := os.OpenRoot(accounts)\n\tif rootErr != nil {\n\t\treturn rootErr\n\t}\n\tdefer root.Close() //nolint:errcheck\n\tif err := root.RemoveAll(rel); err != nil {"
+      }
+    },
+    {
+      "id": "S06",
+      "property": "Two slots' usage readings cannot cross",
+      "file": "internal/providers/codex/usage.go",
+      "old": "\tif req.Account.AccountID != \"\" && req.Account.AccountID != login.Account.AccountID {\n\t\treturn provider.UsageSnapshot{}, ErrWrongAccount\n\t}",
+      "new": "\t_ = login",
+      "packages": [
+        "./internal/providers/codex/"
+      ]
+    },
+    {
+      "id": "S07",
+      "property": "Identity is never email",
+      "file": "internal/codexstore/codexstore.go",
+      "old": "func sameAccount(a, b Slot) bool {",
+      "new": "func sameAccount(a, b Slot) bool {\n\tif a.Email != \"\" && a.Email == b.Email {\n\t\treturn true\n\t}",
+      "packages": [
+        "./internal/codexstore/"
+      ]
+    },
+    {
+      "id": "S08",
+      "property": "The capture copies rather than moves the native login",
+      "file": "internal/providers/codex/copy.go",
+      "old": "\tf, err := openRegular(src, maxAuthFile)",
+      "new": "\tif err := os.Rename(src, dest); err == nil {\n\t\treturn nil\n\t}\n\tf, err := openRegular(src, maxAuthFile)",
+      "packages": [
+        "./internal/codexcapture/",
+        "./internal/providers/codex/"
+      ]
+    },
+    {
+      "id": "S09",
+      "property": "Metadata is not registered before the identity is verified",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\t\tif err := sameIdentity(source, copied); err != nil {\n\t\t\treturn err\n\t\t}",
+      "new": "\t\t_, _ = copied, sameIdentity",
+      "packages": [
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S10",
+      "property": "A managed credential is not world-readable",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\t\tif err := credentialIsPrivate(temp); err != nil {\n\t\t\treturn err\n\t\t}",
+      "new": "\t\t_ = credentialIsPrivate",
+      "packages": [
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S11",
+      "property": "A capture out of a cux-managed home is refused",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\tif err := refuseManagedSource(srcHome); err != nil {\n\t\treturn Result{}, err\n\t}",
+      "new": "\t_ = refuseManagedSource",
+      "packages": [
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S12",
+      "property": "The store write happens before the credential is exposed",
+      "file": "internal/codexstore/codexstore.go",
+      "old": "\tif err := s.save(); err != nil {\n\t\treturn err\n\t}\n\tif expose == nil {\n\t\treturn nil\n\t}\n\treturn expose()",
+      "new": "\tif expose != nil {\n\t\tif err := expose(); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn s.save()",
+      "packages": [
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S13",
+      "property": "Custody cannot claim what it did not establish",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\t\t\tCaptured:         true,\n\t\t\tIdentityVerified: true,",
+      "new": "\t\t\tCaptured:         true,\n\t\t\tIdentityVerified: true,\n\t\t\tAccessTokenUsable: true,\n\t\t\tRefreshOwned:      true,",
+      "packages": [
+        "./internal/codexcapture/",
+        "./internal/codexstore/"
+      ]
+    },
+    {
+      "id": "S14",
+      "property": "The provider lock is taken before the store is loaded",
+      "file": "internal/codexstore/codexstore.go",
+      "old": "\tlk, err := providerlock.Provider(provider.Codex)\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer lk.Unlock()\n\n\t// Loaded INSIDE the lock.",
+      "new": "\tlk, err := providerlock.Provider(provider.Codex)\n\tif err != nil {\n\t\treturn err\n\t}\n\tlk.Unlock()\n\n\t// Loaded INSIDE the lock.",
+      "packages": [
+        "./internal/codexcapture/",
+        "./internal/codexstore/"
+      ]
+    },
+    {
+      "id": "S15",
+      "property": "The usage cache key separates two slots",
+      "file": "internal/codexstore/codexstore.go",
+      "old": "\ta := normaliseID(s.AccountID)\n\treturn strconv.Itoa(len(a)) + \"\\x00\" + a + normaliseID(s.WorkspaceID)",
+      "new": "\t_ = strconv.Itoa\n\treturn normaliseID(s.AccountID) + \"|\" + normaliseID(s.WorkspaceID)",
+      "packages": [
+        "./internal/codexstore/"
+      ]
+    }
+  ]
+}
