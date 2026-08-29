@@ -40,6 +40,7 @@ import (
 	"strings"
 
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
 )
@@ -48,6 +49,18 @@ import (
 // a no-op in production and exists so a test can occupy the race window
 // the os.Root backstop is there to survive.
 var afterChecks = func() {}
+
+// releaseFn is Session.Release behind a seam.
+//
+// A release failure after the credential is already deleted is the one
+// state ReleaseError exists for, and it is not reachable from a test
+// otherwise: the domain lock is held, the directory has just been
+// created and tightened, and the write is atomic. Without a seam the
+// wrapping is deletable with the suite green, which is exactly the
+// unfalsifiable-guard shape the Phase 7 audit recorded twice.
+var releaseFn = func(sess *ownership.Session, c ownership.Claim) error {
+	return sess.Release(c)
+}
 
 // ErrHomeNotOurs means the recorded home is not a directory cux may
 // delete. It is deliberately one error for every way that can be true:
@@ -144,38 +157,93 @@ func SetAlias(slot int, alias string) error {
 // cannot fix anything.
 func Remove(slot int, expectAccountID string) (codexstore.Slot, error) {
 	var out codexstore.Slot
-	err := codexstore.Repair(func(s *codexstore.Store) error {
-		sl, err := s.Get(slot)
-		if err != nil {
-			return err
+	var relErr error
+	// Domain lock first, then the provider lock inside Repair — the
+	// same order codexcapture.Capture uses. The reverse in either one
+	// deadlocks a capture in one root against a removal in another.
+	err := ownership.WithDomain(func(sess *ownership.Session) error {
+		repairErr := codexstore.Repair(func(s *codexstore.Store) error {
+			sl, err := s.Get(slot)
+			if err != nil {
+				return err
+			}
+			// The caller says which account it believes is in this slot, and
+			// that belief is re-checked HERE, under the lock.
+			//
+			// List is lock-free on purpose, so an interactive confirmation
+			// reads the store, shows the user an account, and waits for a
+			// keystroke. In that gap another process can remove this slot
+			// and a capture can reallocate the number — NextSlot hands back
+			// the lowest free one — and the "y" would then destroy an
+			// account the user was never shown. Review found it; an empty
+			// expectation means the caller genuinely has none.
+			if expectAccountID != "" && sl.AccountID != expectAccountID {
+				return fmt.Errorf("%w: slot %d now holds a different account than the one you were shown",
+					ErrSlotChanged, slot)
+			}
+			if err := deleteHome(s, sl); err != nil {
+				return err
+			}
+			if _, err := s.Remove(slot); err != nil {
+				return err
+			}
+			out = sl
+			return nil
+		})
+		if repairErr != nil {
+			return repairErr
 		}
-		// The caller says which account it believes is in this slot, and
-		// that belief is re-checked HERE, under the lock.
-		//
-		// List is lock-free on purpose, so an interactive confirmation
-		// reads the store, shows the user an account, and waits for a
-		// keystroke. In that gap another process can remove this slot
-		// and a capture can reallocate the number — NextSlot hands back
-		// the lowest free one — and the "y" would then destroy an
-		// account the user was never shown. Review found it; an empty
-		// expectation means the caller genuinely has none.
-		if expectAccountID != "" && sl.AccountID != expectAccountID {
-			return fmt.Errorf("%w: slot %d now holds a different account than the one you were shown",
-				ErrSlotChanged, slot)
-		}
-		if err := deleteHome(s, sl); err != nil {
-			return err
-		}
-		if _, err := s.Remove(slot); err != nil {
-			return err
-		}
-		out = sl
+		// --- ReleaseOwnership ------------------------------------------
+		// Inside the same held domain lock, after the credential is gone
+		// and the record is written. Releasing before either would open
+		// a window in which the managed credential is still on disk and
+		// another root is free to claim it — two copies of one rotating
+		// lifecycle, reached through the removal path instead of the
+		// capture one.
+		relErr = releaseFn(sess, ownership.ClaimFor(out.Ref(), paths.BackupRoot(), out.Slot))
 		return nil
 	})
 	if err != nil {
 		return codexstore.Slot{}, err
 	}
+	// The release error is returned SEPARATELY, not as the removal's
+	// error.
+	//
+	// Review reproduced the conflation as a lie about a destructive
+	// act: a removal that deleted the credential and then failed to
+	// release printed only the ownership error and exited 1, so the
+	// user was told — twice, since the retry then said "there is no
+	// slot 1" — that nothing had happened. A scripted caller checking
+	// the exit status concluded the credential was still held. It was
+	// gone.
+	if relErr != nil {
+		return out, ReleaseError{Err: relErr}
+	}
 	return out, nil
+}
+
+// ReleaseError reports that the credential was deleted and the slot
+// forgotten, but the ownership claim could not be cleared.
+//
+// A distinct type so a caller cannot mistake it for a failed removal.
+// The claim left behind is recoverable — the staleness rule reclaims a
+// claim whose root no longer records the account — but the user should
+// be told, because until then another root will still be refused.
+type ReleaseError struct{ Err error }
+
+func (e ReleaseError) Error() string {
+	return "codexslots: the slot was removed but its ownership claim was not released: " + e.Err.Error()
+}
+func (e ReleaseError) Unwrap() error { return e.Err }
+
+// Removed reports whether an error from Remove still means the slot and
+// its credential are gone.
+func Removed(err error) bool {
+	if err == nil {
+		return true
+	}
+	var re ReleaseError
+	return errors.As(err, &re)
 }
 
 // deleteHome removes one slot's directory, or refuses and removes

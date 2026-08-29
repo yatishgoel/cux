@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/providerlock"
@@ -18,6 +19,13 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// The ownership domain is anchored on the PASSWD home, which is the
+	// whole point of #122 — so it does NOT move when HOME does, and a
+	// test that sets only HOME writes claims into the developer's real
+	// ~/.cux-ownership and blocks their real captures. Same hazard as
+	// SAFETY-007, reintroduced by the fix for #122; pinned here and
+	// guarded by each package's TestMain.
+	t.Setenv(ownership.EnvDomain, filepath.Join(home, "ownership-domain"))
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	return home

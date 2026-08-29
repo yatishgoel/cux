@@ -175,17 +175,23 @@ list` cannot tell you that has happened, because finding out means trying the
 token. There is currently no supported way to re-capture afterwards
 (**#124**).
 
-### The duplicate refusal is scoped to one `accounts.json`
+### The duplicate refusal is scoped to one `accounts.json` — RESOLVED in Phase 7.5
+
+*This section described the state at the Phase 7 merge. #122 was fixed in
+Phase 7.5; `internal/ownership` now anchors a claim registry outside any backup
+root, on the passwd home, so two roots for one OS user on one machine do see
+each other. What follows is kept because it is the reasoning the fix answers.*
 
 Every guard runs against the loaded store, and the provider lock is a file
 inside the same backup root. A second backup root is a second document with a
-second lock: capturing the same native login under two `HOME`s succeeds twice,
-and neither store can see the other. Reproduced during review of #114.
+second lock: capturing the same native login under two `HOME`s succeeded twice,
+and neither store could see the other. Reproduced during review of #114.
 
 Reachable without an attacker — a container with a different `XDG_DATA_HOME`,
-a restored `~/.cux` mounted alongside, `sudo -H`. Tracked as **#122**;
-`ErrAccountAlreadyManaged` documents the scope rather than implying a stronger
-promise.
+a restored `~/.cux` mounted alongside, `sudo -H`. **All three now resolve to one
+ownership domain and are refused.** What remains outside the guarantee:
+different OS users, different machines, and a `~/.cux` tree copied to another
+machine. See `docs/ownership-domain.md`.
 
 ### Advisory locks
 

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -16,6 +17,8 @@ import (
 	"github.com/yatishgoel/cux/internal/codexcapture"
 	"github.com/yatishgoel/cux/internal/codexslots"
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/ownership"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 // `cux codex` — the managed Codex slots. Issue #115.
@@ -44,6 +47,8 @@ func cmdCodex(args []string) {
 		cmdCodexAlias(rest)
 	case "remove", "rm":
 		cmdCodexRemove(rest)
+	case "ownership":
+		cmdCodexOwnership(rest)
 	case "help", "--help", "-h":
 		fmt.Print(codexUsage)
 	default:
@@ -58,6 +63,9 @@ const codexUsage = `usage: cux codex <command>
   list [--json]        show every managed Codex slot, including broken ones
   alias <slot> [name]  name a slot, or clear its name when name is omitted
   remove <slot>        delete cux's copy of a slot's login
+  ownership [--json]   show which cux installation owns each account
+  ownership --release <account-id>
+                       forcibly clear a claim whose owner is unreachable
 
 Adding copies ~/.codex/auth.json; it never moves it, and you stay logged
 in to Codex. Removing deletes only the directory cux created for it.
@@ -94,8 +102,21 @@ func cmdCodexAdd(args []string) {
 		case errors.Is(err, codexstore.ErrAccountAlreadyManaged):
 			fmt.Fprintf(os.Stderr, "cux codex add: %v\n", err)
 			fmt.Fprintln(os.Stderr, "Nothing was copied. `cux codex list` shows the slot that already holds it.")
+		case errors.Is(err, ownership.ErrOwnedElsewhere):
+			// The refusal that only the ownership domain can make, and
+			// the one a user has no other way to diagnose: the other
+			// installation is somewhere else on this machine.
+			fmt.Fprintf(os.Stderr, "cux codex add: %s\n", safe(err.Error()))
+			fmt.Fprintln(os.Stderr, "Nothing was copied. Two cux installations holding one rotating Codex")
+			fmt.Fprintln(os.Stderr, "token means whichever refreshes first signs the other out, and your")
+			fmt.Fprintln(os.Stderr, "native login with it. Use that installation, or remove its slot there.")
+			fmt.Fprintln(os.Stderr, "`cux codex ownership` shows the whole picture.")
+		case errors.Is(err, ownership.ErrRegistryUnreadable):
+			fmt.Fprintf(os.Stderr, "cux codex add: %s\n", safe(err.Error()))
+			fmt.Fprintln(os.Stderr, "Nothing was copied. cux refuses rather than guess: a registry it cannot")
+			fmt.Fprintln(os.Stderr, "read may already name an owner. `cux codex ownership` shows where it is.")
 		default:
-			fmt.Fprintf(os.Stderr, "cux codex add: %v\n", err)
+			fmt.Fprintf(os.Stderr, "cux codex add: %s\n", safe(err.Error()))
 		}
 		os.Exit(1)
 	}
@@ -339,11 +360,21 @@ func cmdCodexRemove(args []string) {
 	}
 
 	sl, err := codexslots.Remove(slot, expect)
+	if codexslots.Removed(err) && err != nil {
+		// The credential IS gone. Reporting this as a failed removal is
+		// what review caught: the user was told nothing happened about
+		// an irreversible act.
+		fmt.Printf("Removed slot %d (%s). Your ~/.codex login is unchanged.\n", sl.Slot, safe(dashIfEmpty(sl.Email)))
+		fmt.Fprintf(os.Stderr, "\nwarning: %v\n", safe(err.Error()))
+		fmt.Fprintln(os.Stderr, "The copy is deleted. The stale claim clears itself the next time any")
+		fmt.Fprintln(os.Stderr, "cux checks it, or immediately with `cux codex ownership --release`.")
+		return
+	}
 	if err != nil {
 		if errors.Is(err, codexslots.ErrHomeNotOurs) {
 			// The loud refusal #115 asks for. Nothing was deleted, and
 			// the message has to be enough to act on.
-			fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+			fmt.Fprintf(os.Stderr, "cux codex remove: %s\n", safe(err.Error()))
 			fmt.Fprintf(os.Stderr, "Nothing was deleted. Inspect the home recorded for slot %d before retrying.\n", slot)
 			os.Exit(1)
 		}
@@ -352,12 +383,126 @@ func cmdCodexRemove(args []string) {
 			os.Exit(1)
 		}
 		if errors.Is(err, codexslots.ErrSlotChanged) || errors.Is(err, codexstore.ErrSlotAmbiguous) {
-			fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+			fmt.Fprintf(os.Stderr, "cux codex remove: %s\n", safe(err.Error()))
 			fmt.Fprintln(os.Stderr, "Nothing was deleted. Run `cux codex list` and try again.")
 			os.Exit(1)
 		}
-		fmt.Fprintf(os.Stderr, "cux codex remove: %v\n", err)
+		fmt.Fprintf(os.Stderr, "cux codex remove: %s\n", safe(err.Error()))
 		os.Exit(1)
 	}
 	fmt.Printf("Removed slot %d (%s). Your ~/.codex login is unchanged.\n", sl.Slot, safe(dashIfEmpty(sl.Email)))
+}
+
+// cmdCodexOwnership shows who owns what, and says plainly how far the
+// guarantee reaches.
+//
+// The scope line is not decoration. cux can prevent two managed owners
+// for one OS user on one machine; it cannot see another user's domain,
+// another machine, or a tree copied to one. Printing the guarantee is
+// the difference between a user knowing that and assuming otherwise.
+func cmdCodexOwnership(args []string) {
+	fs := flag.NewFlagSet("cux codex ownership", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "print as JSON")
+	release := fs.String("release", "", "forcibly release the claim on this account id")
+	_ = fs.Parse(args)
+
+	dir, scope, err := ownership.Domain()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex ownership: %v\n", err)
+		os.Exit(1)
+	}
+	// The header goes out BEFORE List is consulted.
+	//
+	// It used to come after, so a registry cux could not read produced
+	// an error naming no file and no path — while the `add` refusal
+	// told the user "`cux codex ownership` shows where it is", which
+	// was provably false because that command failed the same way.
+	// Review caught it. The domain path is the one thing a user needs
+	// in exactly that situation.
+	if !*asJSON {
+		fmt.Printf("Ownership domain: %s\n", safe(dir))
+		fmt.Printf("Guarantee:        %s\n\n", scope.Guarantee())
+	}
+
+	if *release != "" {
+		forceRelease(dir, *release)
+		return
+	}
+
+	claims, err := ownership.List()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex ownership: %v\n", safe(err.Error()))
+		fmt.Fprintf(os.Stderr, "\nThe registry is %s.\n", filepath.Join(dir, "ownership.json"))
+		fmt.Fprintln(os.Stderr, "cux refuses to guess: a registry it cannot read may already name an owner.")
+		os.Exit(1)
+	}
+
+	if *asJSON {
+		b, err := json.MarshalIndent(struct {
+			Domain    string            `json:"domain"`
+			Scope     string            `json:"scope"`
+			Guarantee string            `json:"guarantee"`
+			Claims    []ownership.Claim `json:"claims"`
+		}{dir, scope.String(), scope.Guarantee(), claims}, "", "  ")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cux codex ownership: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(string(b))
+		return
+	}
+
+	if len(claims) == 0 {
+		fmt.Println("No account is owned by any cux installation in this domain.")
+	} else {
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "PROVIDER\tACCOUNT\tWORKSPACE\tSLOT\tOWNING CUX ROOT\tHOST")
+		for _, c := range claims {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\n",
+				safe(string(c.Provider)), safe(c.AccountID), safe(dashIfEmpty(c.WorkspaceID)),
+				c.Slot, safe(c.Root), safe(c.Host))
+		}
+		_ = w.Flush()
+	}
+	fmt.Printf("\ncux cannot see another OS user's domain, another machine, or a cux tree\ncopied to one. Ownership does not travel inside ~/.cux.\n")
+}
+
+// forceRelease is the way out of a state cux refuses to resolve itself.
+//
+// Every other refusal here is fail-closed on purpose: an owner cux
+// cannot read is an owner, not an absence, because the alternative is
+// that an unmounted volume silently frees somebody else's credential.
+// The cost of that choice is that a user CAN reach a claim nothing will
+// clear — an owning root on a volume that is never coming back — and
+// review found no escape hatch at all. This is it.
+//
+// Loud, explicit, and never automatic. It prints what it removed and
+// what that now permits, because the whole point of the claim was to
+// stop two installations holding one rotating token, and overriding it
+// is the user taking that risk knowingly.
+func forceRelease(dir, accountID string) {
+	c := ownership.Claim{Provider: provider.Codex, AccountID: accountID}
+	removed, found, dropped, err := ownership.ForceRelease(c)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex ownership: %v\n", safe(err.Error()))
+		fmt.Fprintf(os.Stderr, "\nThe registry is %s. If it cannot be read, no claim can be\nreleased through cux; inspect that file directly.\n",
+			filepath.Join(dir, "ownership.json"))
+		os.Exit(1)
+	}
+	if !found {
+		if dropped > 0 {
+			fmt.Printf("Dropped %d unreadable claim(s). No claim on account %s.\n", dropped, safe(accountID))
+			return
+		}
+		fmt.Fprintf(os.Stderr, "cux codex ownership: no claim on account %s\n", safe(accountID))
+		os.Exit(1)
+	}
+	if dropped > 0 {
+		fmt.Printf("Dropped %d claim(s) cux could not parse; a claim it cannot read is one\nit could never honour either.\n\n", dropped)
+	}
+	fmt.Printf("Released the claim on %s, held by %s.\n",
+		safe(removed.AccountID), safe(removed.Root))
+	fmt.Printf("\nIf that installation still holds a copy of this login, TWO copies of one\n")
+	fmt.Printf("rotating token now exist. Whichever refreshes first signs the other out,\n")
+	fmt.Printf("and your native ~/.codex login with it. Remove the slot there if it is\nstill reachable.\n")
 }

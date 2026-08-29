@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 436,
+    "INTENDED": 479,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -3686,6 +3686,350 @@
       "classification": "INTENDED",
       "test": "internal/atomicfile.TestWriteRefusesAMissingDirectory",
       "source": "atomicfile.Write",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-001",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestASecondRootCannotOwnAnAccountTheFirstAlreadyOwns",
+      "source": "ownership.Reserve",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-002",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestTwoWorkspacesOfOneAccountAreSeparatelyOwnable",
+      "source": "ownership.Claim.Key",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-003",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestTwoAccountsSharingAnEmailAreSeparatelyOwnable",
+      "source": "ownership.Claim.Key",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-004",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestOmittingTheWorkspaceIsNotAWayAroundOwnership",
+      "source": "ownership.Claim.Key",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-005",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestCosmeticAccountIdDifferencesCannotCreateASecondOwner",
+      "source": "ownership.normalise",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-006",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestConflictsMatchesTheStoresNotionOfOneAccount",
+      "source": "ownership.conflicts",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-007",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestACrashedReservationIsReclaimable",
+      "source": "ownership.stale",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-008",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAnUnreadableOwnerIsNotTreatedAsAbsent",
+      "source": "ownership.stale",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-009",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestTheSameRootMayReReserveItsOwnAccount",
+      "source": "ownership.Reserve",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-010",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestOnlyTheOwningRootCanRelease",
+      "source": "ownership.Release",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-011",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAClaimFromAnotherMachineIsNotSilentlyReclaimed",
+      "source": "ownership.stale",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-012",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAnUntrustworthyRegistryFailsClosed",
+      "source": "ownership.load",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-013",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestASymlinkedRegistryIsRefused",
+      "source": "ownership.load",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-014",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestTheRegistryIsNotWorldReadable",
+      "source": "ownership.withRegistry",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-015",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestALooseDomainDirectoryIsTightened",
+      "source": "ownership.withRegistry",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-016",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestConcurrentRootsCannotBothCommitOwnership",
+      "source": "ownership.withRegistry",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-017",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAnUnknownProviderCannotBeRecorded",
+      "source": "ownership.Claim.valid",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-018",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestARelativeDomainIsRefused",
+      "source": "ownership.Domain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-019",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestTheDefaultDomainDoesNotFollowHome",
+      "source": "ownership.Domain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-020",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestTheScopeReportsWhatItActuallyCovers",
+      "source": "ownership.Scope.Guarantee",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-021",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestASecondCuxRootCannotCaptureTheSameLogin",
+      "source": "codexcapture.Capture",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-022",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestRemovalReleasesOwnershipOnlyAfterTheCredentialIsGone",
+      "source": "codexslots.Remove",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-023",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestAFailedCaptureDoesNotLeaveTheAccountClaimed",
+      "source": "codexcapture.Capture",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-024",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestTheSuiteCannotReachTheRealOwnershipDomain",
+      "source": "codexcapture.TestMain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-025",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestTheSuiteCannotReachTheRealOwnershipDomain",
+      "source": "codexslots.TestMain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-026",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheSuiteCannotReachTheRealOwnershipDomain",
+      "source": "audit.TestMain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-027",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestARootThatMovedCanStillReleaseItsClaim",
+      "source": "ownership.Release",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-028",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAClaimWhoseRootWasDeletedIsReclaimable",
+      "source": "ownership.stale",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-029",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestADeletedRootIsReclaimableEvenFromAnotherHost",
+      "source": "ownership.stale",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-030",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAForeignHostClaimWithALiveRootIsStillProtected",
+      "source": "ownership.stale",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-031",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAClaimWithControlCharactersIsRefused",
+      "source": "ownership.Claim.valid",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-032",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAnOversizedRegistryIsRefused",
+      "source": "ownership.load",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-033",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestAnUnreadableDomainRefusesTheRemovalBeforeDeletingAnything",
+      "source": "ownership.WithDomain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-034",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestAnUnjudgeableClaimCanStillBeClearedByHand",
+      "source": "ownership.ForceRelease",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-035",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestDeletingTheOwningRootDoesNotLockTheAccountOut",
+      "source": "codexcapture.stillHeld",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-036",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestAnOwningRootThatExistsButCannotBeReadStaysHeld",
+      "source": "codexcapture.stillHeld",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-037",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestARootThatNoLongerRecordsTheAccountIsFree",
+      "source": "codexcapture.stillHeld",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-038",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestReleaseErrorSaysTheCredentialIsGone",
+      "source": "codexslots.Removed",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-039",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestACaptureInProgressCannotBeStolen",
+      "source": "ownership.WithDomain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-040",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestManyRootsRacingToCaptureOneLoginProduceOneCredential",
+      "source": "ownership.WithDomain",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-041",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestAWildcardClaimCannotSlipPastASecondConflict",
+      "source": "ownership.Session.Reserve",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-042",
+      "area": "ownership",
+      "classification": "INTENDED",
+      "test": "internal/ownership.TestReleaseRemovesTheCallersOwnClaim",
+      "source": "ownership.Session.Release",
+      "future_phase": 8
+    },
+    {
+      "id": "OWNER-043",
+      "area": "codexslots",
+      "classification": "INTENDED",
+      "test": "internal/codexslots.TestRemoveWrapsAReleaseFailure",
+      "source": "codexslots.releaseFn",
       "future_phase": 8
     }
   ]

@@ -26,8 +26,8 @@
       "id": "S03",
       "property": "A capture destination cannot be a pre-existing path",
       "file": "internal/codexcapture/capture.go",
-      "old": "\t\tif err := refuseExistingDestination(final); err != nil {\n\t\t\treturn err\n\t\t}",
-      "new": "\t\t_ = refuseExistingDestination",
+      "old": "\t\t\tif err := refuseExistingDestination(final); err != nil {\n\t\t\t\treturn err\n\t\t\t}",
+      "new": "\t\t\t_ = refuseExistingDestination",
       "packages": [
         "./internal/codexcapture/"
       ]
@@ -91,8 +91,8 @@
       "id": "S09",
       "property": "Metadata is not registered before the identity is verified",
       "file": "internal/codexcapture/capture.go",
-      "old": "\t\tif err := sameIdentity(source, copied); err != nil {\n\t\t\treturn err\n\t\t}",
-      "new": "\t\t_, _ = copied, sameIdentity",
+      "old": "\t\t\tif err := sameIdentity(source, copied); err != nil {\n\t\t\t\treturn err\n\t\t\t}",
+      "new": "\t\t\t_, _ = copied, sameIdentity",
       "packages": [
         "./internal/codexcapture/"
       ]
@@ -101,8 +101,8 @@
       "id": "S10",
       "property": "A managed credential is not world-readable",
       "file": "internal/codexcapture/capture.go",
-      "old": "\t\tif err := credentialIsPrivate(temp); err != nil {\n\t\t\treturn err\n\t\t}",
-      "new": "\t\t_ = credentialIsPrivate",
+      "old": "\t\t\tif err := credentialIsPrivate(temp); err != nil {\n\t\t\t\treturn err\n\t\t\t}",
+      "new": "\t\t\t_ = credentialIsPrivate",
       "packages": [
         "./internal/codexcapture/"
       ]
@@ -131,8 +131,8 @@
       "id": "S13",
       "property": "Custody cannot claim what it did not establish",
       "file": "internal/codexcapture/capture.go",
-      "old": "\t\t\tCaptured:         true,\n\t\t\tIdentityVerified: true,",
-      "new": "\t\t\tCaptured:         true,\n\t\t\tIdentityVerified: true,\n\t\t\tAccessTokenUsable: true,\n\t\t\tRefreshOwned:      true,",
+      "old": "\t\t\t\tCaptured:         true,\n\t\t\t\tIdentityVerified: true,",
+      "new": "\t\t\t\tCaptured:         true,\n\t\t\t\tIdentityVerified: true,\n\t\t\t\tAccessTokenUsable: true,\n\t\t\t\tRefreshOwned:      true,",
       "packages": [
         "./internal/codexcapture/",
         "./internal/codexstore/"
@@ -157,6 +157,225 @@
       "new": "\t_ = strconv.Itoa\n\treturn normaliseID(s.AccountID) + \"|\" + normaliseID(s.WorkspaceID)",
       "packages": [
         "./internal/codexstore/"
+      ]
+    },
+    {
+      "id": "S16",
+      "property": "Ownership is checked across cux roots",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\t\t\tclaim = ownership.ClaimFor(candidate.Ref(), paths.BackupRoot(), slotNo)\n\t\t\tif err := sess.Reserve(claim, stillHeld); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\treserved = true",
+      "new": "\t\t\tclaim = ownership.ClaimFor(candidate.Ref(), paths.BackupRoot(), slotNo)\n\t\t\t_ = sess.Reserve\n\t\t\treserved = false",
+      "packages": [
+        "./internal/audit/",
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S17",
+      "property": "Ownership is reserved before the credential is copied",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\t\t\tif err := sess.Reserve(claim, stillHeld); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\treserved = true",
+      "new": "\t\t\tif err := sess.Reserve(claim, stillHeld); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\treserved = false",
+      "packages": [
+        "./internal/audit/",
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S18",
+      "property": "An unreadable owning root is not treated as free",
+      "file": "internal/ownership/claim.go",
+      "old": "\tok, err := held(c)\n\tif err != nil {\n\t\treturn false, nil\n\t}\n\treturn !ok, nil",
+      "new": "\tok, err := held(c)\n\tif err != nil {\n\t\treturn true, nil\n\t}\n\treturn !ok, nil",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S19",
+      "property": "A corrupt ownership registry fails closed",
+      "file": "internal/ownership/claim.go",
+      "old": "\tvar r registry\n\tif err := json.Unmarshal(b, &r); err != nil {\n\t\t// The contents are not echoed: they name accounts.\n\t\treturn nil, fmt.Errorf(\"%w: it is not valid JSON\", ErrRegistryUnreadable)\n\t}",
+      "new": "\tvar r registry\n\tif err := json.Unmarshal(b, &r); err != nil {\n\t\treturn &registry{Version: registryVersion}, nil\n\t}",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S20",
+      "property": "A symlinked ownership registry is named as such (message)",
+      "file": "internal/ownership/claim.go",
+      "old": "\tif fi.Mode()&os.ModeSymlink != 0 {\n\t\treturn nil, fmt.Errorf(\"%w: it is a symlink\", ErrRegistryUnreadable)\n\t}",
+      "new": "\t_ = fi.Mode()",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S21",
+      "property": "Ownership is released only after the credential is deleted",
+      "file": "internal/codexslots/codexslots.go",
+      "old": "\t\t\tif err := deleteHome(s, sl); err != nil {\n\t\t\t\treturn err\n\t\t\t}",
+      "new": "\t\t\t_ = releaseFn(sess, ownership.ClaimFor(sl.Ref(), paths.BackupRoot(), sl.Slot))\n\t\t\tif err := deleteHome(s, sl); err != nil {\n\t\t\t\treturn err\n\t\t\t}",
+      "packages": [
+        "./internal/audit/",
+        "./internal/codexslots/"
+      ]
+    },
+    {
+      "id": "S22",
+      "property": "Removing a slot releases its ownership",
+      "file": "internal/codexslots/codexslots.go",
+      "old": "\t\trelErr = releaseFn(sess, ownership.ClaimFor(out.Ref(), paths.BackupRoot(), out.Slot))",
+      "new": "\t\t_, _ = releaseFn, paths.BackupRoot",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S23",
+      "property": "The ownership domain does not follow HOME",
+      "file": "internal/ownership/ownership.go",
+      "old": "\tif u, err := user.Current(); err == nil && strings.TrimSpace(u.HomeDir) != \"\" {\n\t\treturn filepath.Join(u.HomeDir, \".cux-ownership\"), ScopeUser, nil\n\t}",
+      "new": "\tif _, err := user.Current(); err == nil {\n\t\treturn filepath.Join(paths.BackupRoot(), \"ownership\"), ScopeUser, nil\n\t}",
+      "packages": [
+        "./internal/ownership/",
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S25",
+      "property": "An unknown provider cannot be recorded as an owner",
+      "file": "internal/ownership/claim.go",
+      "old": "\tif !c.Provider.Known() {\n\t\treturn fmt.Errorf(\"ownership: a claim needs a known provider, got %q\", c.Provider)\n\t}",
+      "new": "\tif false {\n\t\treturn fmt.Errorf(\"ownership: a claim needs a known provider, got %q\", c.Provider)\n\t}",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S26",
+      "property": "The ownership registry is not world-readable",
+      "file": "internal/ownership/claim.go",
+      "old": "\treturn atomicfile.Write(filepath.Join(dir, registryFileName), b, 0o600)",
+      "new": "\treturn atomicfile.Write(filepath.Join(dir, registryFileName), b, 0o644)",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S27",
+      "property": "Concurrent roots are serialised on the domain lock",
+      "file": "internal/ownership/claim.go",
+      "old": "\tlk, err := lockfile.Acquire(filepath.Join(dir, lockFileName), lockTimeout)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"ownership: %w\", err)\n\t}\n\tdefer lk.Unlock() //nolint:errcheck",
+      "new": "\tlk, err := lockfile.Acquire(filepath.Join(dir, lockFileName), lockTimeout)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"ownership: %w\", err)\n\t}\n\tlk.Unlock() //nolint:errcheck",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S28",
+      "property": "Ownership agrees with the store about an empty workspace",
+      "file": "internal/ownership/ownership.go",
+      "old": "\twa, wb := normalise(a.WorkspaceID), normalise(b.WorkspaceID)\n\tif wa != \"\" && wb != \"\" && wa != wb {\n\t\treturn false // two workspaces, two logins, two refresh tokens\n\t}\n\treturn true",
+      "new": "\treturn normalise(a.WorkspaceID) == normalise(b.WorkspaceID)",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S29",
+      "property": "A root that no longer records an account does not hold it",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\tif os.IsNotExist(err) {\n\t\t// The root is there and records nothing. Genuinely free.\n\t\treturn false, nil\n\t}",
+      "new": "\tif os.IsNotExist(err) {\n\t\treturn false, fmt.Errorf(\"codexcapture: the owning root %s has no store\", c.Root)\n\t}",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S30",
+      "property": "A moved cux root can still release its own claim",
+      "file": "internal/ownership/claim.go",
+      "old": "\t\tif !rootExists(existing.Root) && orphan < 0 {",
+      "new": "\t\tif false && orphan < 0 {",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S31",
+      "property": "A deleted root is reclaimable regardless of host",
+      "file": "internal/ownership/claim.go",
+      "old": "\tif !rootExists(c.Root) {",
+      "new": "\tif false && !rootExists(c.Root) {",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S32",
+      "property": "A removal that could not release still reports the credential gone",
+      "file": "internal/codexslots/codexslots.go",
+      "old": "\tif relErr != nil {\n\t\treturn out, ReleaseError{Err: relErr}\n\t}\n\treturn out, nil",
+      "new": "\treturn out, relErr",
+      "packages": [
+        "./internal/codexslots/",
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S33",
+      "property": "A control character in a claim makes the registry untrustworthy",
+      "file": "internal/ownership/claim.go",
+      "old": "\tfor _, f := range []string{c.AccountID, c.WorkspaceID, c.Root, c.Host} {\n\t\tfor _, r := range f {\n\t\t\tif unicode.IsControl(r) {\n\t\t\t\treturn fmt.Errorf(\"ownership: a claim field holds a control character\")\n\t\t\t}\n\t\t}\n\t}",
+      "new": "\t_ = unicode.IsControl",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S34",
+      "property": "The ownership registry read is bounded",
+      "file": "internal/ownership/claim.go",
+      "old": "\tif fi.Size() > maxRegistry {",
+      "new": "\tif false && fi.Size() > maxRegistry {",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S35",
+      "property": "The domain lock is held across the whole capture",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\terr = ownership.WithDomain(func(sess *ownership.Session) error {\n\t\treturn codexstore.MutateThenExpose(func(store *codexstore.Store) error {",
+      "new": "\tvar sess *ownership.Session\n\t_ = sess\n\terr = codexstore.MutateThenExpose(func(store *codexstore.Store) error {",
+      "also": {
+        "old": "\t\t\tout = Result{Slot: candidate, SourceHome: srcHome}\n\t\t\treturn nil\n\t\t}, func() error { return expose() })\n\t})",
+        "new": "\t\t\tout = Result{Slot: candidate, SourceHome: srcHome}\n\t\t\treturn nil\n\t\t}, func() error { return expose() })"
+      },
+      "packages": [
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S36",
+      "property": "Reserve considers every conflicting claim, not just the first",
+      "file": "internal/ownership/claim.go",
+      "old": "\t\t\treturn err\n\t\t}\n\t\tif !ok {\n\t\t\treturn fmt.Errorf(\"%w: %s holds %s (slot %d, host %s, since %s)\",\n\t\t\t\tErrOwnedElsewhere, existing.Root, describe(existing),\n\t\t\t\texisting.Slot, existing.Host, existing.ClaimedAt.Format(time.RFC3339))\n\t\t}\n\t\treplace = append(replace, i)",
+      "new": "\t\t\treturn err\n\t\t}\n\t\tif !ok {\n\t\t\treturn fmt.Errorf(\"%w: %s holds %s (slot %d, host %s, since %s)\",\n\t\t\t\tErrOwnedElsewhere, existing.Root, describe(existing),\n\t\t\t\texisting.Slot, existing.Host, existing.ClaimedAt.Format(time.RFC3339))\n\t\t}\n\t\ts.r.Claims[i] = c\n\t\treturn s.save()",
+      "packages": [
+        "./internal/ownership/"
+      ]
+    },
+    {
+      "id": "S37",
+      "property": "Release removes this root's claim, not another root's",
+      "file": "internal/ownership/claim.go",
+      "old": "\t\tif sameRoot(existing.Root, c.Root) {\n\t\t\tmine = i\n\t\t\tbreak\n\t\t}",
+      "new": "\t\tif sameRoot(existing.Root, c.Root) || !rootExists(existing.Root) {\n\t\t\tmine = i\n\t\t\tbreak\n\t\t}",
+      "packages": [
+        "./internal/ownership/"
       ]
     }
   ]

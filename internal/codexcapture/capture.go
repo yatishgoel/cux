@@ -24,6 +24,7 @@ package codexcapture
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -34,6 +35,7 @@ import (
 	"time"
 
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/providers/codex"
@@ -52,6 +54,17 @@ import (
 // anything listing managed homes; reapStaleStaging is what makes sure
 // that does not also mean "out of the way forever".
 const stagingPrefix = ".capture-"
+
+// afterReserve runs inside the held ownership domain, immediately after
+// the reservation and before the credential is copied.
+//
+// A seam, because the property it exists to test is a WINDOW and a
+// window cannot be observed from outside. Review's reproduction of the
+// unlocked version was probabilistic — eight processes, a window of
+// microseconds, several trials — and a test that only sometimes fails
+// is not a test. This lets one capture be held open while another root
+// tries to take the same account.
+var afterReserve = func() {}
 
 var readIdentity = codex.AccountIn
 
@@ -151,6 +164,24 @@ func Capture(ctx context.Context, opts Options) (Result, error) {
 	// directory out from under the expose phase every time.
 	var temp string
 	committed := false
+
+	// An ownership reservation made and then abandoned is released on
+	// the way out. A stale claim is recoverable — the staleness rule
+	// reclaims one whose root no longer records the account — but
+	// leaving one behind on a failure cux noticed would make the user
+	// wait for that rule to notice something cux already knows.
+	var claim ownership.Claim
+	reserved := false
+	defer func() {
+		if reserved && !committed {
+			// Runs after WithDomain has returned, so it takes the lock
+			// itself. A stale claim is recoverable, but leaving one
+			// behind on a failure cux noticed would make the user wait
+			// for the staleness rule to find out something cux knew.
+			_ = ownership.Release(claim)
+		}
+	}()
+
 	defer func() {
 		if temp != "" && !committed {
 			// Rollback removes only what cux created. The path is one
@@ -160,117 +191,148 @@ func Capture(ctx context.Context, opts Options) (Result, error) {
 		}
 	}()
 
-	err = codexstore.MutateThenExpose(func(store *codexstore.Store) error {
-		// --- ReserveSlot -----------------------------------------------
-		// Inside the provider lock, so two concurrent captures cannot
-		// pick the same number or both miss the other's duplicate.
-		slotNo := store.NextSlot()
-		rel := homeDirName(slotNo, source.Account.Email)
+	// The domain lock is held across the WHOLE capture, not just the
+	// reservation.
+	//
+	// Staleness is decided by reading the owning root's accounts.json,
+	// and that file does not exist until this transaction's store write
+	// — while the directory around it already does. So a reservation
+	// that was written and unlocked left a window, exactly as long as
+	// the copy, in which every other root judged this claim stale and
+	// took it. Review reproduced six roots each writing a
+	// byte-identical refresh token with one claim in the registry.
+	//
+	// Lock order is domain THEN provider, here and in codexslots.Remove.
+	// The reverse in either one deadlocks a capture against a removal.
+	err = ownership.WithDomain(func(sess *ownership.Session) error {
+		return codexstore.MutateThenExpose(func(store *codexstore.Store) error {
+			// --- ReserveSlot -----------------------------------------------
+			// Inside the provider lock, so two concurrent captures cannot
+			// pick the same number or both miss the other's duplicate.
+			slotNo := store.NextSlot()
+			rel := homeDirName(slotNo, source.Account.Email)
 
-		candidate := codexstore.Slot{
-			Slot:        slotNo,
-			AccountID:   source.Account.AccountID,
-			WorkspaceID: source.Account.WorkspaceID,
-			Email:       source.Account.Email,
-			Home:        rel,
-			Alias:       opts.Alias,
-			AddedAt:     time.Now().UTC(),
-		}
-		// Duplicate and shared-home checks run BEFORE anything is
-		// created, so a refused capture leaves nothing behind at all.
-		if err := store.WouldAccept(candidate); err != nil {
-			return err
-		}
-
-		final, err := candidate.HomePath()
-		if err != nil {
-			return err
-		}
-		accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
-		if err != nil {
-			return err
-		}
-		if err := refuseExistingDestination(final); err != nil {
-			return err
-		}
-
-		// --- ReapStaleStaging ------------------------------------------
-		// A capture killed between the copy and its rollback leaves a
-		// .capture-* directory holding a live credential. It is a
-		// dotfile nothing else looks at, so without this it survives
-		// forever. Safe to remove unconditionally: every staging
-		// directory is created and destroyed inside this lock, so one
-		// still present while we hold the lock has no owner.
-		reapStaleStaging(accounts)
-
-		// --- CreateTempHome --------------------------------------------
-		// A sibling under the accounts root, created by cux with a name
-		// cux chose. Never a directory that was already there: a
-		// pre-existing one could be a symlink, and populating it would
-		// write a credential wherever it pointed.
-		temp, err = os.MkdirTemp(accounts, stagingPrefix)
-		if err != nil {
-			return fmt.Errorf("codexcapture: cannot create a staging home: %w", err)
-		}
-		if err := os.Chmod(temp, 0o700); err != nil {
-			return fmt.Errorf("codexcapture: cannot secure the staging home: %w", err)
-		}
-
-		// --- CopyCredential --------------------------------------------
-		if err := codex.CopyLoginInto(ctx, srcHome, temp); err != nil {
-			return err
-		}
-
-		// --- CheckPermissions ------------------------------------------
-		if err := credentialIsPrivate(temp); err != nil {
-			return err
-		}
-
-		// --- RereadDestination + CompareIdentity -----------------------
-		copied, err := readIdentity(ctx, temp)
-		if err != nil {
-			return fmt.Errorf("codexcapture: the copied login could not be read back: %w", err)
-		}
-		if err := sameIdentity(source, copied); err != nil {
-			return err
-		}
-
-		// --- PersistMetadata -------------------------------------------
-		// Before the home is exposed, not after. Captured and
-		// IdentityVerified are asserted because both were just done:
-		// the credential is staged and its identity was read back from
-		// the copy. AccessTokenUsable is NOT: nothing has tried the
-		// token, and claiming it would be a guess about a network the
-		// capture never touched. RefreshOwned is NOT: establishing it
-		// would mean spending a single-use refresh token to find out
-		// who wins, which is the experiment that logs somebody out.
-		candidate.Custody = codexstore.Custody{
-			Captured:         true,
-			IdentityVerified: true,
-			VerifiedAt:       time.Now().UTC(),
-		}
-		if err := store.Add(candidate); err != nil {
-			return err
-		}
-
-		// --- ExposeAtomically ------------------------------------------
-		// Deferred until the store write has succeeded. Rename, so the
-		// slot home appears complete or not at all — a half-populated
-		// home is one a later phase would launch Codex against.
-		//
-		// committed is set here rather than inside the closure so the
-		// rollback above stays armed for every path that does not reach
-		// a successful rename.
-		expose = func() error {
-			if err := os.Rename(temp, final); err != nil {
-				return fmt.Errorf("codexcapture: cannot place the managed home: %w", err)
+			candidate := codexstore.Slot{
+				Slot:        slotNo,
+				AccountID:   source.Account.AccountID,
+				WorkspaceID: source.Account.WorkspaceID,
+				Email:       source.Account.Email,
+				Home:        rel,
+				Alias:       opts.Alias,
+				AddedAt:     time.Now().UTC(),
 			}
-			committed = true
+			// Duplicate and shared-home checks run BEFORE anything is
+			// created, so a refused capture leaves nothing behind at all.
+			if err := store.WouldAccept(candidate); err != nil {
+				return err
+			}
+
+			// --- ReserveOwnership ------------------------------------------
+			// The check no single root can make for itself: is another cux
+			// installation already managing this credential? (#122.)
+			//
+			// Before the copy, deliberately. Reserving first means a failure
+			// leaves a claim with no credential — recognisable as stale,
+			// reclaimable, holding nothing. Copying first would leave a
+			// credential with no claim, which is a second writer nobody can
+			// see, and is the whole subject of the issue.
+			claim = ownership.ClaimFor(candidate.Ref(), paths.BackupRoot(), slotNo)
+			if err := sess.Reserve(claim, stillHeld); err != nil {
+				return err
+			}
+			reserved = true
+			afterReserve()
+
+			final, err := candidate.HomePath()
+			if err != nil {
+				return err
+			}
+			accounts, err := paths.EnsureProviderAccountsDir(provider.Codex)
+			if err != nil {
+				return err
+			}
+			if err := refuseExistingDestination(final); err != nil {
+				return err
+			}
+
+			// --- ReapStaleStaging ------------------------------------------
+			// A capture killed between the copy and its rollback leaves a
+			// .capture-* directory holding a live credential. It is a
+			// dotfile nothing else looks at, so without this it survives
+			// forever. Safe to remove unconditionally: every staging
+			// directory is created and destroyed inside this lock, so one
+			// still present while we hold the lock has no owner.
+			reapStaleStaging(accounts)
+
+			// --- CreateTempHome --------------------------------------------
+			// A sibling under the accounts root, created by cux with a name
+			// cux chose. Never a directory that was already there: a
+			// pre-existing one could be a symlink, and populating it would
+			// write a credential wherever it pointed.
+			temp, err = os.MkdirTemp(accounts, stagingPrefix)
+			if err != nil {
+				return fmt.Errorf("codexcapture: cannot create a staging home: %w", err)
+			}
+			if err := os.Chmod(temp, 0o700); err != nil {
+				return fmt.Errorf("codexcapture: cannot secure the staging home: %w", err)
+			}
+
+			// --- CopyCredential --------------------------------------------
+			if err := codex.CopyLoginInto(ctx, srcHome, temp); err != nil {
+				return err
+			}
+
+			// --- CheckPermissions ------------------------------------------
+			if err := credentialIsPrivate(temp); err != nil {
+				return err
+			}
+
+			// --- RereadDestination + CompareIdentity -----------------------
+			copied, err := readIdentity(ctx, temp)
+			if err != nil {
+				return fmt.Errorf("codexcapture: the copied login could not be read back: %w", err)
+			}
+			if err := sameIdentity(source, copied); err != nil {
+				return err
+			}
+
+			// --- PersistMetadata -------------------------------------------
+			// Before the home is exposed, not after. Captured and
+			// IdentityVerified are asserted because both were just done:
+			// the credential is staged and its identity was read back from
+			// the copy. AccessTokenUsable is NOT: nothing has tried the
+			// token, and claiming it would be a guess about a network the
+			// capture never touched. RefreshOwned is NOT: establishing it
+			// would mean spending a single-use refresh token to find out
+			// who wins, which is the experiment that logs somebody out.
+			candidate.Custody = codexstore.Custody{
+				Captured:         true,
+				IdentityVerified: true,
+				VerifiedAt:       time.Now().UTC(),
+			}
+			if err := store.Add(candidate); err != nil {
+				return err
+			}
+
+			// --- ExposeAtomically ------------------------------------------
+			// Deferred until the store write has succeeded. Rename, so the
+			// slot home appears complete or not at all — a half-populated
+			// home is one a later phase would launch Codex against.
+			//
+			// committed is set here rather than inside the closure so the
+			// rollback above stays armed for every path that does not reach
+			// a successful rename.
+			expose = func() error {
+				if err := os.Rename(temp, final); err != nil {
+					return fmt.Errorf("codexcapture: cannot place the managed home: %w", err)
+				}
+				committed = true
+				return nil
+			}
+			out = Result{Slot: candidate, SourceHome: srcHome}
 			return nil
-		}
-		out = Result{Slot: candidate, SourceHome: srcHome}
-		return nil
-	}, func() error { return expose() })
+		}, func() error { return expose() })
+	})
 	if err != nil {
 		return Result{}, err
 	}
@@ -445,4 +507,73 @@ func reapStaleStaging(accounts string) {
 		// so this cannot escape the accounts root.
 		_ = os.RemoveAll(filepath.Join(accounts, e.Name()))
 	}
+}
+
+// stillHeld answers whether the root named by a claim still records the
+// account, which is what lets a crashed capture's reservation be taken
+// over rather than poisoning the account for good.
+//
+// It lives here rather than in the ownership package because only a
+// provider's own store can answer it, and a store that imported
+// ownership while ownership imported the store is a cycle.
+//
+// Reading ANOTHER root's store means reading a file this process does
+// not own, so every uncertainty is reported as an error and the caller
+// treats an error as "still held". An unreadable root is an owner, not
+// an absence: the alternative is that unmounting a volume silently frees
+// somebody else's credential.
+func stillHeld(c ownership.Claim) (bool, error) {
+	// A root that is not there at all is the strongest evidence there
+	// is that nobody holds this.
+	//
+	// DEFENCE IN DEPTH, not a guard, and sabotage says so: ownership's
+	// own stale() checks rootExists before it ever calls this, so
+	// removing this branch leaves the suite green. It stays because
+	// this function's contract is "does that root still hold it", and a
+	// caller that asked without the other check in front of it would
+	// otherwise be told a deleted root is unreadable.
+	//
+	// The ordering it mirrors is what review found inverted: an absent
+	// root produced an ERROR, stale() turned every error into "still
+	// held", and the account could never be captured again by any root
+	// — while the refusal message itself invited the user to "remove
+	// its slot there", which a reader can reasonably do by deleting the
+	// other installation.
+	if _, err := os.Lstat(c.Root); err != nil {
+		return false, nil
+	}
+
+	path := filepath.Join(c.Root, "providers", string(provider.Codex), "accounts.json")
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		// The root is there and records nothing. Genuinely free.
+		return false, nil
+	}
+	if err != nil {
+		// There and unreadable: a permissions change, an I/O error. An
+		// owner cux cannot read is an owner, not an absence.
+		return false, fmt.Errorf("codexcapture: the owning root %s cannot be read", c.Root)
+	}
+	var doc struct {
+		Slots []struct {
+			AccountID   string `json:"accountId"`
+			WorkspaceID string `json:"workspaceId"`
+		} `json:"slots"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		// Unparseable is not empty. Refusing to call it free is the
+		// fail-closed half of this function.
+		return false, fmt.Errorf("codexcapture: the owning root %s holds an unreadable store", c.Root)
+	}
+	for _, sl := range doc.Slots {
+		got := ownership.Claim{
+			Provider: c.Provider, AccountID: sl.AccountID, WorkspaceID: sl.WorkspaceID,
+		}
+		// The same predicate the registry uses, so a store record and a
+		// claim cannot disagree about whether they name one account.
+		if ownership.Conflicts(got, c) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
