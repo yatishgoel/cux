@@ -829,6 +829,16 @@
       "packages": [
         "./internal/appserver/"
       ]
+    },
+    {
+      "id": "S83",
+      "property": "Concurrent server-request handlers are bounded",
+      "file": "internal/appserver/client.go",
+      "old": "\tselect {\n\tcase c.handlerSlots <- struct{}{}:\n\tdefault:\n\t\tc.refuse(f, \"appserver: too many server requests in flight\")\n\t\treturn\n\t}",
+      "new": "\tc.handlerSlots <- struct{}{}",
+      "packages": [
+        "./internal/appserver/"
+      ]
     }
   ]
 }
