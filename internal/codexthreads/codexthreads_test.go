@@ -53,7 +53,7 @@ func TestEveryThreadBecomesAProviderQualifiedRef(t *testing.T) {
 		})
 	})
 
-	page, err := List(context.Background(), c, ListOptions{})
+	page, err := List(testCtx(t), c, ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestTheFirstUserMessageIsNotCarried(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"data": []any{oneThread("t1")}})
 	})
 
-	page, err := List(context.Background(), c, ListOptions{})
+	page, err := List(testCtx(t), c, ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestCodexsOwnFieldsAreCarriedUnchanged(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"data": []any{th}})
 	})
 
-	page, err := List(context.Background(), c, ListOptions{})
+	page, err := List(testCtx(t), c, ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestAnUnrecognisedStatusIsNotGuessedAt(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"data": []any{th}})
 	})
 
-	page, err := List(context.Background(), c, ListOptions{})
+	page, err := List(testCtx(t), c, ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestAThreadWithNoIdIsDropped(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"data": []any{bad, oneThread("good")}})
 	})
 
-	page, err := List(context.Background(), c, ListOptions{})
+	page, err := List(testCtx(t), c, ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestLoadedReturnsRefsNotInventedThreads(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"data": []string{"a", "", "b"}})
 	})
 
-	refs, err := Loaded(context.Background(), c)
+	refs, err := Loaded(testCtx(t), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestListWithLoadedMarksTheLiveThreads(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"data": []string{"live"}})
 	})
 
-	page, err := ListWithLoaded(context.Background(), c, ListOptions{})
+	page, err := ListWithLoaded(testCtx(t), c, ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestAFailedLivenessLookupStillReturnsTheListing(t *testing.T) {
 		return appserver.Fail(req, -32000, "not today")
 	})
 
-	page, err := ListWithLoaded(context.Background(), c, ListOptions{})
+	page, err := ListWithLoaded(testCtx(t), c, ListOptions{})
 	if err == nil {
 		t.Fatal("a failed liveness lookup was not reported")
 	}
@@ -301,7 +301,7 @@ func TestReadNeverAsksForTurns(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"thread": oneThread("t1")})
 	})
 
-	if _, err := Read(context.Background(), c, provider.SessionRef{Provider: provider.Codex, ID: "t1"}); err != nil {
+	if _, err := Read(testCtx(t), c, provider.SessionRef{Provider: provider.Codex, ID: "t1"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, fr := range f.Received() {
@@ -330,14 +330,14 @@ func TestTheCursorIsCarriedThrough(t *testing.T) {
 		return appserver.Reply(req, map[string]any{"data": []any{oneThread("a")}, "nextCursor": "page2"})
 	})
 
-	first, err := List(context.Background(), c, ListOptions{})
+	first, err := List(testCtx(t), c, ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.NextCursor != "page2" {
 		t.Fatalf("nextCursor = %q", first.NextCursor)
 	}
-	second, err := List(context.Background(), c, ListOptions{Cursor: first.NextCursor})
+	second, err := List(testCtx(t), c, ListOptions{Cursor: first.NextCursor})
 	if err != nil {
 		t.Fatal(err)
 	}

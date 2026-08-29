@@ -20,6 +20,20 @@ func newClient(t *testing.T, opts Options) (*Fake, *Client) {
 	return f, c
 }
 
+// wireClient is for tests about the TRANSPORT rather than the policy:
+// correlation, framing, disconnects, malformed input.
+//
+// MayAuthenticate is set because those tests use invented method names
+// like "one" and "hang", which the classification correctly treats as
+// unknown and refuses on a credential-holding connection. Making that
+// explicit here beats loosening the policy so fixtures keep working —
+// the policy refusing an unclassified method is the property, not an
+// inconvenience.
+func wireClient(t *testing.T) (*Fake, *Client) {
+	t.Helper()
+	return newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true})
+}
+
 // cux refuses to refresh ChatGPT auth tokens.
 //
 // THE central safety property of this package. On a 401 the app-server
@@ -159,7 +173,7 @@ func waitForReply(t *testing.T, f *Fake, id string) Frame {
 // came back 6, 3, 4, 2. Matching by arrival order would hand every
 // caller somebody else's answer.
 func TestResponsesAreMatchedByIdNotByOrder(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := wireClient(t)
 
 	// The fake answers in reverse, after a pause, so order cannot
 	// accidentally be right.
@@ -216,7 +230,7 @@ func TestResponsesAreMatchedByIdNotByOrder(t *testing.T) {
 // A response to a request nobody is waiting for is dropped, not
 // delivered to somebody else and not fatal.
 func TestAnUnmatchedResponseIsDropped(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := wireClient(t)
 	f.Handle("real", func(req Frame) []Frame {
 		// A duplicate and a response to an id that was never issued.
 		out := Reply(req, map[string]string{"v": "ok"})
@@ -243,7 +257,7 @@ func TestAnUnmatchedResponseIsDropped(t *testing.T) {
 
 // An RPC error reaches the caller as an error, with its code.
 func TestAnRPCErrorReachesTheCaller(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := wireClient(t)
 	f.Handle("bad", func(req Frame) []Frame {
 		return Fail(req, -32600, "Invalid request: unknown variant `bad`")
 	})
@@ -285,7 +299,7 @@ func TestUnknownNotificationsAreDelivered(t *testing.T) {
 // One bad message from an external process must not take out a live
 // session.
 func TestAMalformedFrameDoesNotKillTheConnection(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := wireClient(t)
 	f.Handle("ok", func(req Frame) []Frame { return Reply(req, map[string]string{"v": "fine"}) })
 
 	if err := f.SendRaw([]byte("{not json at all")); err != nil {
@@ -305,7 +319,7 @@ func TestAMalformedFrameDoesNotKillTheConnection(t *testing.T) {
 // A disconnect wakes every waiter rather than leaving one blocked for
 // ever.
 func TestADisconnectWakesPendingCallers(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := wireClient(t)
 	f.Handle("hang", func(Frame) []Frame { return nil }) // never answers
 
 	done := make(chan error, 1)
@@ -326,7 +340,7 @@ func TestADisconnectWakesPendingCallers(t *testing.T) {
 // A cancelled context releases its caller and does not leak the pending
 // entry.
 func TestACancelledCallReleasesItsCaller(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := wireClient(t)
 	f.Handle("hang", func(Frame) []Frame { return nil })
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -356,7 +370,7 @@ func TestACancelledCallReleasesItsCaller(t *testing.T) {
 
 // A call on a closed client fails rather than blocking.
 func TestCallingAClosedClientFails(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := wireClient(t)
 	f.Close()
 	c.Close()
 	if err := c.Call(context.Background(), "anything", nil, nil); err == nil {
@@ -370,7 +384,7 @@ func TestCallingAClosedClientFails(t *testing.T) {
 // cux's memory without limit; a caller that missed events should be
 // able to find out rather than quietly believing it saw everything.
 func TestNotificationsAreBoundedAndDropsAreReported(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}, NotifyBuffer: 4})
+	f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true, NotifyBuffer: 4})
 	for i := 0; i < 200; i++ {
 		if err := f.Emit("flood", map[string]int{"i": i}); err != nil {
 			break
@@ -632,6 +646,7 @@ func TestTheOutboundGateRefusesAuthenticatingAndCredentialRequests(t *testing.T)
 			}
 			// A refused request never reaches the wire.
 			if tc.wantRefused {
+				time.Sleep(100 * time.Millisecond)
 				for _, fr := range f.Received() {
 					if strings.EqualFold(fr.Method, tc.method) {
 						t.Errorf("%s was transmitted despite being refused", tc.method)
@@ -639,5 +654,88 @@ func TestTheOutboundGateRefusesAuthenticatingAndCredentialRequests(t *testing.T)
 				}
 			}
 		})
+	}
+}
+
+// A method nobody classified is refused where a credential is at stake.
+//
+// This is the allow-list's whole reason for existing. The first version
+// was a DENY-list — two sets of dangerous methods, everything else
+// permitted — which is backwards for a protocol with ninety client
+// requests today and more in every release: a method Codex adds next
+// version would have been allowed from a managed home automatically,
+// with nobody having looked at it.
+func TestAnUnclassifiedFutureMethodIsRefusedWhereACredentialIsAtStake(t *testing.T) {
+	future := "thread/someCapabilityInventedNextYear"
+	if Classify(future) != ClassUnknown {
+		t.Fatalf("%s is already classified; pick a name that is not", future)
+	}
+
+	// A connection holding a credential cux does not own: refused.
+	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"ok": "1"}) })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := c.Call(ctx, future, map[string]any{}, nil); !errors.Is(err, ErrMethodNotPermitted) {
+		t.Errorf("an unknown method was permitted: %v", err)
+	}
+	// And it never reached the wire. Given a moment first: the fixture
+	// records on its own goroutine, so an immediate check is a race
+	// that lets a transmitted frame go unseen.
+	time.Sleep(200 * time.Millisecond)
+	for _, fr := range f.Received() {
+		if fr.Method == future {
+			t.Error("an unknown method was transmitted before being refused")
+		}
+	}
+}
+
+// The classification covers what cux actually sends, and says what each
+// thing is.
+func TestTheClassificationIsExplicitAboutWhatEachMethodDoes(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		want   Class
+	}{
+		{codexproto.ThreadList, ClassReadOnly},
+		{codexproto.ThreadRead, ClassReadOnly},
+		{codexproto.ThreadLoaded, ClassReadOnly},
+		{codexproto.Initialize, ClassReadOnly},
+		{codexproto.ThreadResume, ClassLocalMutation},
+		{codexproto.ThreadFork, ClassLocalMutation},
+		{codexproto.TurnInterrupt, ClassLocalMutation},
+		{"turn/start", ClassAuthenticating},
+		{codexproto.TurnSteer, ClassAuthenticating},
+		{"account/logout", ClassCredentialMutation},
+		{"account/login/start", ClassCredentialMutation},
+		{"nothing/at/all", ClassUnknown},
+		// Case does not change what a thing is.
+		{"TURN/START", ClassAuthenticating},
+		{"  account/logout  ", ClassCredentialMutation},
+	} {
+		if got := Classify(tc.method); got != tc.want {
+			t.Errorf("Classify(%q) = %v, want %v", tc.method, got, tc.want)
+		}
+	}
+}
+
+// Credential mutation is refused on EVERY connection, including one
+// that may otherwise authenticate.
+func TestCredentialMutationIsRefusedEvenWhenAuthenticationIsPermitted(t *testing.T) {
+	f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true})
+	f.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"ok": "1"}) })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	for _, m := range []string{"account/logout", "account/login/start", "account/login/cancel", "mcpServer/oauth/login"} {
+		if err := c.Call(ctx, m, map[string]any{}, nil); !errors.Is(err, ErrMethodNotPermitted) {
+			t.Errorf("%s was permitted on an authenticating connection: %v", m, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+		for _, fr := range f.Received() {
+			if strings.EqualFold(fr.Method, m) {
+				t.Errorf("%s reached the wire", m)
+			}
+		}
 	}
 }

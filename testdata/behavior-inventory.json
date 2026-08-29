@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 541,
+    "INTENDED": 559,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -4526,6 +4526,150 @@
       "classification": "INTENDED",
       "test": "internal/codexthreads.TestReadingAnAbsentThreadIsAnError",
       "source": "codexthreads.Read",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-027",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAnUnclassifiedFutureMethodIsRefusedWhereACredentialIsAtStake",
+      "source": "appserver.Classify",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-028",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheClassificationIsExplicitAboutWhatEachMethodDoes",
+      "source": "appserver.classified",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-029",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestCredentialMutationIsRefusedEvenWhenAuthenticationIsPermitted",
+      "source": "appserver.Client.permitted",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-001",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestResumeNeverStartsATurn",
+      "source": "codexthreads.Resume",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-002",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestForkNeverStartsATurn",
+      "source": "codexthreads.Fork",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-003",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestAForkThatReturnsTheParentIsRefused",
+      "source": "codexthreads.Fork",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-004",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestResumeCarriesCodexsSettingsVerbatim",
+      "source": "codexthreads.rawString",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-005",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestControlRefusesBadReferencesAndBadAnswers",
+      "source": "codexthreads.checkRef",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-006",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestAServerRefusalReachesTheCaller",
+      "source": "codexthreads.Resume",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-007",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestADisconnectDuringResumeReleasesTheCaller",
+      "source": "codexthreads.Resume",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-008",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestInterruptRequiresBothThreadAndTurn",
+      "source": "codexthreads.Interrupt",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-009",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestInterruptSurfacesServerRefusals",
+      "source": "codexthreads.Interrupt",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-010",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestSteerRequiresTheExpectedTurnPrecondition",
+      "source": "codexthreads.Steer",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-011",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestASteerAgainstAMovedOnTurnIsRefused",
+      "source": "codexthreads.Steer",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-012",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestASteerWithNoTurnIdInTheAnswerIsRefused",
+      "source": "codexthreads.Steer",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-013",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestControlIsRefusedOnACredentialHoldingConnection",
+      "source": "appserver.Client.permitted",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-014",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestWhatResumeAndForkDoWithoutAuthentication",
+      "source": "codexthreads.Resume",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXCONTROL-015",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestInterruptWithNoActiveTurnAgainstARealServer",
+      "source": "codexthreads.Interrupt",
       "future_phase": 8
     }
   ]
