@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 479,
+    "INTENDED": 482,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -4030,6 +4030,30 @@
       "classification": "INTENDED",
       "test": "internal/codexslots.TestRemoveWrapsAReleaseFailure",
       "source": "codexslots.releaseFn",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRPC-001",
+      "area": "codexproto",
+      "classification": "INTENDED",
+      "test": "internal/codexproto.TestEveryMethodCuxNamesExistsInTheProtocol",
+      "source": "codexproto",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRPC-002",
+      "area": "codexproto",
+      "classification": "INTENDED",
+      "test": "internal/codexproto.TestTheAuthRefreshRequestComesFromTheServer",
+      "source": "codexproto.AuthTokensRefresh",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRPC-003",
+      "area": "codexproto",
+      "classification": "INTENDED",
+      "test": "internal/codexproto.TestSteerIsInTheProtocolDespiteItsFeatureFlag",
+      "source": "codexproto.TurnSteer",
       "future_phase": 8
     }
   ]
