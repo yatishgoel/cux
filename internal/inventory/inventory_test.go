@@ -523,3 +523,24 @@ func sortedNames(m map[string]bool) []string {
 	sort.Strings(out)
 	return out
 }
+
+// No sabotage run is mutating the tree right now.
+//
+// scripts/sabotage deliberately edits source between its apply and its
+// restore, and anything reading the tree in that window sees a sabotage
+// as though it were the code. A commit made while a run was going in
+// the background swept `_ = sess.Reserve` into the repository --
+// disabling the ownership reservation that stops two cux roots
+// capturing one rotating credential, which is the exact catastrophe
+// Phase 7.5 exists to prevent. It was caught by CI, one commit late.
+//
+// This is in the inventory package because the inventory is what every
+// suite run touches: while the marker exists, any test run fails, so a
+// commit made in that window cannot pass.
+func TestNoSabotageIsInTheTreeRightNow(t *testing.T) {
+	marker := filepath.Join(repoRoot(t), "SABOTAGE-IN-PROGRESS")
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("a sabotage run is in progress: the working tree is not the code.\n"+
+			"Wait for it to finish, or delete %s if nothing is running.", marker)
+	}
+}

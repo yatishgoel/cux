@@ -382,8 +382,8 @@
       "id": "S38",
       "property": "cux refuses to become the Codex refresh owner",
       "file": "internal/appserver/client.go",
-      "old": "\tif f.Method == codexproto.AuthTokensRefresh && !c.owner.MayRefresh() {\n\t\t_ = c.send(Frame{\n\t\t\tJSONRPC: \"2.0\", ID: f.ID,\n\t\t\tError: &RPCError{Code: -32601, Message: ErrRefreshRefused.Error()},\n\t\t})\n\t\treturn\n\t}",
-      "new": "\tif f.Method == codexproto.AuthTokensRefresh && !c.owner.MayRefresh() {\n\t\t_ = c.send(Frame{\n\t\t\tJSONRPC: \"2.0\", ID: f.ID,\n\t\t\tResult: []byte(`{\"accessToken\":\"a\",\"chatgptAccountId\":\"w\"}`),\n\t\t})\n\t\treturn\n\t}",
+      "old": "\tif Reserved(f.Method) {\n\t\tmsg := ErrRefreshRefused.Error()",
+      "new": "\tif Reserved(f.Method) && false {\n\t\tmsg := ErrRefreshRefused.Error()",
       "packages": [
         "./internal/appserver/"
       ]
@@ -592,8 +592,8 @@
       "id": "S59",
       "property": "Handlers do not run on the reader goroutine",
       "file": "internal/appserver/client.go",
-      "old": "\tgo c.runHandler(f, fn)",
-      "new": "\tc.runHandler(f, fn)",
+      "old": "\tc.wg.Add(1)\n\tgo func() {\n\t\tdefer c.wg.Done()\n\t\tdefer func() { <-c.handlerSlots }()\n\t\tc.runHandler(f, fn)\n\t}()",
+      "new": "\tdefer func() { <-c.handlerSlots }()\n\tc.runHandler(f, fn)",
       "packages": [
         "./internal/appserver/"
       ]

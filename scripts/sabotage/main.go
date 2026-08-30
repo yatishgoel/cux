@@ -75,6 +75,13 @@ func (o outcome) String() string {
 	return "INCONCLUSIVE"
 }
 
+// markerFile says a sabotage run is in progress.
+//
+// Not under .git and not a dotfile the tooling ignores: it must be
+// visible to `git status` too, so a human who commits mid-run sees it
+// in the staged list.
+const markerFile = "SABOTAGE-IN-PROGRESS"
+
 func main() {
 	root, err := repoRoot()
 	if err != nil {
@@ -102,12 +109,33 @@ func main() {
 		fail(fmt.Errorf("working tree is dirty; refusing to edit files it would then restore:\n%s", out))
 	}
 
+	// A marker, for the whole length of the run.
+	//
+	// The tree is deliberately mutated between the apply and the
+	// restore, and anything that reads the tree in that window sees a
+	// sabotage as though it were the code. That is not hypothetical: a
+	// commit made while this was running in the background swept
+	// `_ = sess.Reserve` into the repository, disabling the ownership
+	// reservation that stops two cux roots capturing one credential.
+	// The suite caught it, but only because CI ran later.
+	//
+	// TestNoSabotageIsInTheTreeRightNow fails while this file exists,
+	// so any test run -- and so any commit whose suite is run -- in that
+	// window fails loudly instead of passing on sabotaged code.
+	markerText := "A sabotage run is in progress. The working tree is not the code.\n" +
+		"Delete this file only if no sabotage run is going.\n"
+	if err := os.WriteFile(filepath.Join(root, markerFile), []byte(markerText), 0o600); err != nil {
+		fail(err)
+	}
+
 	// Restore on any exit path, including Ctrl-C. A sabotage left in
 	// the tree is a booby trap for whoever runs the next command.
 	restore := func() { _, _ = run(root, "git", "checkout", "--", ".") }
+	clearMarker := func() { _ = os.Remove(filepath.Join(root, markerFile)) }
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() { <-sig; restore(); os.Exit(130) }()
+	go func() { <-sig; restore(); clearMarker(); os.Exit(130) }()
+	defer clearMarker()
 	defer restore()
 
 	var results []string

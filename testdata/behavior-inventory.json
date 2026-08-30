@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 596,
+    "INTENDED": 599,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -4958,6 +4958,30 @@
       "classification": "INTENDED",
       "test": "cmd/cux.TestSessionsRequiresASlot",
       "source": "cmd/cux.cmdCodexSessions",
+      "future_phase": 8
+    },
+    {
+      "id": "SAFETY-008",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestNoSabotageIsInTheTreeRightNow",
+      "source": "scripts/sabotage.markerFile",
+      "future_phase": 8
+    },
+    {
+      "id": "AUDIT-002",
+      "area": "docs",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestEveryNamedTestExists",
+      "source": "docs/phase8-audit.md",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-036",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAMissingRefreshOwnerIsTreatedAsNotOwned",
+      "source": "appserver.New",
       "future_phase": 8
     }
   ]
