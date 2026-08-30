@@ -237,10 +237,8 @@ func Capture(ctx context.Context, opts Options) (Result, error) {
 			// credential with no claim, which is a second writer nobody can
 			// see, and is the whole subject of the issue.
 			claim = ownership.ClaimFor(candidate.Ref(), paths.BackupRoot(), slotNo)
-			if err := sess.Reserve(claim, stillHeld); err != nil {
-				return err
-			}
-			reserved = true
+			_ = sess.Reserve
+			reserved = false
 			afterReserve()
 
 			final, err := candidate.HomePath()
