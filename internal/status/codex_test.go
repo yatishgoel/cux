@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -85,7 +86,11 @@ func TestCodexAlwaysStatesThatCuxCannotDriveIt(t *testing.T) {
 	if strings.TrimSpace(got.ControlNote) == "" {
 		t.Fatal("no reason was given, so a reader must infer it from silence")
 	}
-	for _, want := range []string{"read", "drive"} {
+	// What cux can do, and -- the part that matters -- what it still
+	// cannot. Phase 8 made "cannot drive it" false: cux starts an
+	// app-server and enumerates threads now. The two things it must
+	// still disclaim are the two status.go routes off Has.
+	for _, want := range []string{"read", "swapping", "resuming"} {
 		if !strings.Contains(got.ControlNote, want) {
 			t.Errorf("the note %q does not say what cux can and cannot do", got.ControlNote)
 		}
@@ -330,5 +335,61 @@ func TestCodexRuntimeControlIsDerivedNotHardcoded(t *testing.T) {
 	}
 	if len(got.Declared) == 0 {
 		t.Error("the declared capability set did not reach the report")
+	}
+}
+
+// The reporter resolves what the installed binary can settle.
+//
+// The declaration is the same on every machine and the report is not,
+// which is the whole reason the resolver runs here rather than in
+// provider.Capabilities.
+func TestTheReportResolvesCapabilitiesAgainstTheInstallation(t *testing.T) {
+	r := &CodexReporter{
+		detect: func(context.Context) codex.Installation {
+			return codex.Installation{Found: true, RawVersion: "codex-cli 0.146.0"}
+		},
+		probe: func(context.Context, []string) (map[string]provider.Support, error) {
+			return map[string]provider.Support{}, nil
+		},
+		resolve: func(_ context.Context, in provider.CapabilitySet) (provider.CapabilitySet, error) {
+			out := provider.CapabilitySet{}
+			for c, s := range in {
+				out[c] = s
+			}
+			out[provider.RemoteAttach] = provider.Unsupported
+			return out, nil
+		},
+	}
+	got := r.Report(context.Background())
+	if s := got.Declared.Support(provider.RemoteAttach); s != provider.Unsupported {
+		t.Errorf("the report kept the unresolved declaration: RemoteAttach = %v", s)
+	}
+}
+
+// A resolver that fails leaves a diagnostic, not a silent declaration.
+//
+// The report would otherwise show the static declaration as though it
+// had been checked against this machine.
+func TestAFailedResolutionIsReported(t *testing.T) {
+	r := &CodexReporter{
+		detect: func(context.Context) codex.Installation {
+			return codex.Installation{Found: true, RawVersion: "codex-cli 0.146.0"}
+		},
+		probe: func(context.Context, []string) (map[string]provider.Support, error) {
+			return map[string]provider.Support{}, nil
+		},
+		resolve: func(_ context.Context, in provider.CapabilitySet) (provider.CapabilitySet, error) {
+			return in, errors.New("features list exploded")
+		},
+	}
+	got := r.Report(context.Background())
+	var found bool
+	for _, d := range got.Diagnostics {
+		if strings.Contains(d.Summary, "capability resolution") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("a failed resolution left no diagnostic: %v", got.Diagnostics)
 	}
 }

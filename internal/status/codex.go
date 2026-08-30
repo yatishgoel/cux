@@ -17,6 +17,16 @@ import (
 // adapter has no opinion about — "can cux drive this runtime" is a fact
 // about cux, not about Codex.
 
+// controlNote says what cux can and cannot do with a Codex.
+//
+// Updated in Phase 8: cux CAN now start an app-server against a home it
+// prepared, enumerate the threads it holds and attach a second client.
+// What it still cannot do is the part this note exists to warn about --
+// swapping an account under a running Codex, or resuming a session as
+// one. Saying "cannot drive it" now would be false; saying nothing
+// would be worse.
+const controlNote = "cux can read this installation, start an app-server against a home it prepared, and enumerate its threads; swapping an account and resuming a session as one are not implemented"
+
 // probeCapabilities is the small set worth asking about.
 //
 // Not every one of the 100 features Codex reports: a status snapshot is
@@ -41,8 +51,9 @@ type CodexReporter struct {
 	// able to fail because the machine was busy.
 	//
 	// Nil means the real ones. Nothing outside this package sets them.
-	detect func(context.Context) codex.Installation
-	probe  func(context.Context, []string) (map[string]provider.Support, error)
+	detect  func(context.Context) codex.Installation
+	probe   func(context.Context, []string) (map[string]provider.Support, error)
+	resolve func(context.Context, provider.CapabilitySet) (provider.CapabilitySet, error)
 
 	// PollUsage asks Codex's usage endpoint for a live reading.
 	//
@@ -81,7 +92,7 @@ func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
 		// declared set is Supported and controlOf answers none.
 		Declared:       declared,
 		RuntimeControl: ControlOf(declared),
-		ControlNote:    "cux can read this installation and cannot drive it; launching, swapping and resuming Codex are not implemented",
+		ControlNote:    controlNote,
 	}
 
 	install := r.detector()(ctx)
@@ -146,6 +157,21 @@ func (r *CodexReporter) Report(ctx context.Context) ProviderStatus {
 	}
 
 	if out.Installed == Present {
+		// Resolve what the installed binary can settle.
+		//
+		// The declaration is the same on every machine; this is not,
+		// which is why it happens here and not in
+		// provider.Capabilities. codex.Resolve can only DOWNGRADE, so
+		// RuntimeControl can only shrink -- a probe cannot hand cux a
+		// control path it did not already declare.
+		resolved, err := r.resolver()(ctx, declared)
+		out.Declared = resolved
+		out.RuntimeControl = ControlOf(resolved)
+		if err != nil {
+			out.Diagnostics = append(out.Diagnostics,
+				Diagnostic{Summary: fmt.Sprintf("capability resolution: %v", err)})
+		}
+
 		caps, err := r.prober()(ctx, probeCapabilities)
 		out.Capabilities = caps
 		if err != nil {
@@ -176,6 +202,13 @@ func (r *CodexReporter) detector() func(context.Context) codex.Installation {
 		return r.detect
 	}
 	return codex.Detect
+}
+
+func (r *CodexReporter) resolver() func(context.Context, provider.CapabilitySet) (provider.CapabilitySet, error) {
+	if r.resolve != nil {
+		return r.resolve
+	}
+	return codex.Resolve
 }
 
 func (r *CodexReporter) prober() func(context.Context, []string) (map[string]provider.Support, error) {

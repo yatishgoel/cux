@@ -859,6 +859,96 @@
       "packages": [
         "./internal/codexruntime/"
       ]
+    },
+    {
+      "id": "S86",
+      "property": "The capability resolver can only refute",
+      "file": "internal/providers/codex/bridge.go",
+      "old": "\t\t\tcase provider.Unsupported:\n\t\t\t\tout[c] = provider.Unsupported",
+      "new": "\t\t\tcase provider.Unsupported:\n\t\t\t\tout[c] = provider.Unsupported\n\t\t\tcase provider.Supported:\n\t\t\t\tout[c] = provider.Supported",
+      "packages": [
+        "./internal/providers/codex/"
+      ]
+    },
+    {
+      "id": "S87",
+      "property": "A failed capability probe is Unresolved, not the declaration",
+      "file": "internal/providers/codex/bridge.go",
+      "old": "\t\tfor c := range refutedBy {\n\t\t\tif _, declaredHere := out[c]; declaredHere {\n\t\t\t\tout[c] = provider.Unresolved\n\t\t\t}\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tout[provider.RemoteAttach] = provider.Unresolved\n\t\t}",
+      "packages": [
+        "./internal/providers/codex/"
+      ]
+    },
+    {
+      "id": "S88",
+      "property": "Resolve does not invent capabilities the declaration left out",
+      "file": "internal/providers/codex/bridge.go",
+      "old": "\t\tif _, declaredHere := out[c]; !declaredHere {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/providers/codex/"
+      ]
+    },
+    {
+      "id": "S89",
+      "property": "A rollout with no session id is not named after its file",
+      "file": "internal/codexthreads/rollouts.go",
+      "old": "\tif id == \"\" {\n\t\t// A rollout with no id is not a session cux can refer to, and\n\t\t// naming it after its file would invent an identity.\n\t\treturn Rollout{}, errors.New(\"codexthreads: rollout records no session id\")\n\t}",
+      "new": "\tif id == \"\" {\n\t\tid = filepath.Base(p)\n\t}",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S90",
+      "property": "An unreadable rollout is counted rather than hidden",
+      "file": "internal/codexthreads/rollouts.go",
+      "old": "\tif skipped > 0 {\n\t\treturn out, &PartialError{Read: len(out), Skipped: skipped}\n\t}",
+      "new": "\tif false {\n\t\treturn out, &PartialError{Read: len(out), Skipped: skipped}\n\t}",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S91",
+      "property": "A file whose first line is not session metadata is not a rollout",
+      "file": "internal/codexthreads/rollouts.go",
+      "old": "\tif m.Type != \"session_meta\" {\n\t\treturn Rollout{}, errors.New(\"codexthreads: first line is not session metadata\")\n\t}",
+      "new": "\tif false {\n\t\treturn Rollout{}, errors.New(\"codexthreads: first line is not session metadata\")\n\t}",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S92",
+      "property": "The control note still discloses what cux cannot do",
+      "file": "internal/status/codex.go",
+      "old": "const controlNote = \"cux can read this installation, start an app-server against a home it prepared, and enumerate its threads; swapping an account and resuming a session as one are not implemented\"",
+      "new": "const controlNote = \"cux can read this installation and start an app-server against a home it prepared\"",
+      "packages": [
+        "./internal/status/"
+      ]
+    },
+    {
+      "id": "S93",
+      "property": "The report resolves capabilities against the installation",
+      "file": "internal/status/codex.go",
+      "old": "\t\tresolved, err := r.resolver()(ctx, declared)\n\t\tout.Declared = resolved\n\t\tout.RuntimeControl = ControlOf(resolved)",
+      "new": "\t\tresolved, err := r.resolver()(ctx, declared)\n\t\t_ = resolved",
+      "packages": [
+        "./internal/status/"
+      ]
+    },
+    {
+      "id": "S94",
+      "property": "cux codex offers no command that sends a model turn",
+      "file": "cmd/cux/codex.go",
+      "old": "  sessions --slot <n>  list the Codex sessions written under a slot's home",
+      "new": "  sessions --slot <n>  list the Codex sessions written under a slot's home\n  run <prompt>         send a prompt to Codex",
+      "packages": [
+        "./cmd/cux/"
+      ]
     }
   ]
 }

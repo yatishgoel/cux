@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -163,5 +164,39 @@ func TestTwoCodexSlotsGetDistinctCacheKeys(t *testing.T) {
 	c := codexstore.Slot{Slot: 3, AccountID: "user-aaa", WorkspaceID: "ws-other", Email: "a@example.test"}
 	if usage.CacheKeyFor(provider.Codex, c.CacheKey()) == ka {
 		t.Error("two workspaces of one account collapsed to a single cache key")
+	}
+}
+
+// There is no command that makes Codex take a turn.
+//
+// The narrow surface is the deliverable, not an accident of what has
+// been built yet: `cux codex run <prompt>` is the shape that would send
+// an authenticated model turn from a home whose refresh custody nobody
+// has established. This fails if one appears.
+func TestThereIsNoCodexRunCommand(t *testing.T) {
+	for _, banned := range []string{"run", "turn", "prompt", "exec", "chat"} {
+		if strings.Contains(codexUsage, "\n  "+banned+" ") {
+			t.Errorf("cux codex usage offers %q; no command may send a model turn", banned)
+		}
+	}
+	if !strings.Contains(codexUsage, "sessions") {
+		t.Error("the sessions surface is gone")
+	}
+	if !strings.Contains(codexUsage, "starts nothing and sends\nnothing") {
+		t.Error("the usage no longer says that sessions starts and sends nothing")
+	}
+}
+
+// sessions has no default slot, and never reads the native home.
+func TestSessionsRequiresASlot(t *testing.T) {
+	// The flag's own default is what a forgotten --slot lands on, and it
+	// must not be a usable slot number.
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	slot := fs.Int("slot", 0, "")
+	if err := fs.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if *slot > 0 {
+		t.Errorf("the default slot is %d; a forgotten flag would read a real home", *slot)
 	}
 }

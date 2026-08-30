@@ -376,22 +376,57 @@ func codexCapabilities() CapabilitySet {
 		// open question.
 		RestartSwap: RuntimeProbed,
 
-		UsagePolling:             RuntimeProbed,
-		ResumeLiveSession:        RuntimeProbed,
-		SessionFork:              RuntimeProbed,
-		InterruptTurn:            RuntimeProbed,
-		SteerTurn:                RuntimeProbed,
-		TypedEvents:              RuntimeProbed,
-		TypedFailures:            RuntimeProbed,
-		TurnBoundaries:           RuntimeProbed,
-		HumanPresence:            RuntimeProbed,
-		SubagentVisibility:       RuntimeProbed,
-		TokenUsageReporting:      RuntimeProbed,
-		EnumerateRuntimeSessions: RuntimeProbed,
-		InjectContext:            RuntimeProbed,
-		BlockPrompt:              RuntimeProbed,
-		LocalAttach:              RuntimeProbed,
-		ResetCredit:              RuntimeProbed,
+		// Answered in Phase 8, by implementation plus proof against the
+		// real 0.146.0 binary.
+		//
+		// codexthreads.Loaded asks a running app-server what threads it
+		// holds and is reachable from the runtime; 8G showed a second
+		// client gets the same answer for threads it did not create. So
+		// cux has an implementation and it works.
+		EnumerateRuntimeSessions: Supported,
+		// codexruntime.Connect attaches a second client to a running
+		// local app-server. 8G proved connections are not exclusive and
+		// that the second client sees the first one's threads.
+		LocalAttach: Supported,
+
+		// Unresolved, which is a different sentence from RuntimeProbed
+		// and is being said here for the first time: a probe RAN and
+		// did not settle it.
+		//
+		// Each of these is implemented in codexthreads and each was put
+		// to a real server. Against an empty home resume and fork fail
+		// with "no rollout found for thread id" and interrupt with
+		// "thread not found" -- local lookups failing, which says the
+		// call reaches Codex and says nothing about what it does to a
+		// session that exists. Settling that needs a real thread, which
+		// needs a turn, which is the one thing Phase 8 may not do.
+		ResumeLiveSession: Unresolved,
+		SessionFork:       Unresolved,
+		InterruptTurn:     Unresolved,
+		// SteerTurn is the worked example from #103, and the three
+		// sources disagree: the `steer` feature is staged `removed`
+		// while reporting enabled TRUE, and `turn/steer` is one of the
+		// ninety client requests the app-server accepts. Identifying
+		// the flag with the RPC is what CODEXCAP-004 refused to do.
+		SteerTurn: Unresolved,
+
+		// Refuted by probe: codex.Resolve turns this Unsupported
+		// because 0.146.0 stages `remote_control` as removed. Declared
+		// RuntimeProbed rather than left absent so the answer is
+		// STATED -- an absent key is Unsupported by the zero value,
+		// which reads the same and means nothing.
+		RemoteAttach: RuntimeProbed,
+
+		UsagePolling:        RuntimeProbed,
+		TypedEvents:         RuntimeProbed,
+		TypedFailures:       RuntimeProbed,
+		TurnBoundaries:      RuntimeProbed,
+		HumanPresence:       RuntimeProbed,
+		SubagentVisibility:  RuntimeProbed,
+		TokenUsageReporting: RuntimeProbed,
+		InjectContext:       RuntimeProbed,
+		BlockPrompt:         RuntimeProbed,
+		ResetCredit:         RuntimeProbed,
 	}
 }
 

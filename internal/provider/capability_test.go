@@ -180,9 +180,17 @@ func TestCodexCapabilitiesAreProbedNotAsserted(t *testing.T) {
 		t.Errorf("Codex RestartSwap = %v; cux implements none, and whether a captured credential even survives is unproven", got)
 	}
 
-	// Everything else that is present must be probed, never asserted.
+	// Everything else that is present must be probed, never asserted --
+	// except the two Phase 8 answered by BUILDING the thing and putting
+	// it to a real server. Listed by name so adding a third is a
+	// deliberate edit to this test with a reason attached, which is the
+	// property the blanket rule was really protecting.
+	answeredInPhase8 := map[Capability]bool{
+		EnumerateRuntimeSessions: true, // codexthreads.Loaded
+		LocalAttach:              true, // codexruntime.Connect
+	}
 	for c, s := range codex {
-		if c == InPlaceCredentialSwap || c == RestartSwap {
+		if c == InPlaceCredentialSwap || c == RestartSwap || answeredInPhase8[c] {
 			continue
 		}
 		if s == Supported {
@@ -190,13 +198,20 @@ func TestCodexCapabilitiesAreProbedNotAsserted(t *testing.T) {
 		}
 	}
 
-	// No Codex capability may report Has() true at all, because cux
-	// implements no Codex behavior. There is no carve-out now: the
-	// previous version skipped RestartSwap, which documented the
-	// violation instead of catching it.
-	for _, c := range AllCapabilities() {
+	// No Codex capability that ROUTES may report Has() true.
+	//
+	// The rule used to be "none at all", on the premise that cux
+	// implements no Codex behavior. Phase 8 made that premise false --
+	// enumerating a running app-server's threads and attaching a second
+	// client are both implemented and both proven. So the rule is now
+	// the thing it was actually protecting: status.go picks a swap path
+	// and a resume path off Has, and no Codex entry may make it choose
+	// Claude's.
+	for _, c := range []Capability{
+		InPlaceCredentialSwap, RestartSwap, ResumeByRelaunch, ResumeLiveSession,
+	} {
 		if codex.Has(c) {
-			t.Errorf("Codex reports Has(%s) true while cux implements no Codex behavior", c)
+			t.Errorf("Codex reports Has(%s) true; it routes a swap or a resume and cux implements neither for Codex", c)
 		}
 	}
 }
@@ -357,37 +372,46 @@ func TestEverySupportStateNamesItself(t *testing.T) {
 	}
 }
 
-// CAPBRIDGE-001: no RuntimeProbed entry has been turned into an answer.
+// CAPBRIDGE-001: the bridge exists, and it can only refute.
 //
 // #56 made "what resolves provider.RuntimeProbed" a Phase 6 acceptance
-// criterion and it is not met — codex.Features asks the binary about its
-// OWN feature names, and nothing maps those onto a Capability. This test
-// pins the gap so it is visible in the ledger rather than only in a
-// comment, and it FAILS the day the bridge lands, which is when the
-// inventory row and #103 need updating rather than the code.
-func TestNoCapabilityIsResolvedByAProbeYet(t *testing.T) {
+// criterion; #103 said the oracle was built and the bridge was not.
+// Phase 8H built it. What this test pins is the SHAPE, because the
+// shape is the safety property: Support means "cux has an
+// implementation and it is reachable", so no fact about Codex can
+// establish it, and a resolver that could upgrade would be laundering
+// a category error into an answer.
+func TestTheCapabilityBridgeCanOnlyRefute(t *testing.T) {
 	for _, id := range []ID{Claude, Codex} {
 		caps := Capabilities(id)
 		if len(caps) == 0 {
 			t.Fatalf("%s declares no capabilities at all", id)
 		}
-		for cap, support := range caps {
-			if support == Unresolved {
-				t.Errorf("%s declares %s as Unresolved — a resolver now exists, so CAPBRIDGE-001 and #103 are stale",
-					id, cap)
-			}
+	}
+
+	// Unresolved is now said out loud, which it never was: these are
+	// capabilities cux implements and PROBED, where the probe did not
+	// settle the question.
+	codex := Capabilities(Codex)
+	for _, c := range []Capability{ResumeLiveSession, SessionFork, InterruptTurn, SteerTurn} {
+		if got := codex.Support(c); got != Unresolved {
+			t.Errorf("Codex %s = %v, want Unresolved: implemented, probed, and the probe did not answer", c, got)
+		}
+		if codex.Has(c) {
+			t.Errorf("Codex Has(%s) is true and its support is Unresolved", c)
 		}
 	}
 
-	// The premise: Codex still has entries waiting on a probe. If this
-	// stops being true the gap is closed and this test should go.
+	// And entries still waiting on a probe remain, so the distinction
+	// between "nobody asked" and "asked and got nothing" is live rather
+	// than historical.
 	var probed int
-	for _, support := range Capabilities(Codex) {
+	for _, support := range codex {
 		if support == RuntimeProbed {
 			probed++
 		}
 	}
 	if probed == 0 {
-		t.Error("Codex has no RuntimeProbed entries left; the bridge appears to exist, so this test and CAPBRIDGE-001 are stale")
+		t.Error("no Codex capability is RuntimeProbed any more; RuntimeProbed and Unresolved have collapsed into one state")
 	}
 }
