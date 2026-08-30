@@ -99,10 +99,25 @@ const (
 	// FixtureHome holds no real credential. Everything is permitted.
 	FixtureHome
 	// ManagedHome is a cux-managed slot holding a COPY of a rotating
-	// refresh token. app-server may start and non-authenticating
-	// operations may run; an authenticated turn may not, until refresh
-	// custody transfer is defined.
+	// refresh token -- a HELD slot. app-server may start and
+	// non-authenticating operations may run; an authenticated turn may
+	// not, and not because custody is undefined but because it is
+	// defined and belongs to somebody else: the native ~/.codex owns
+	// that token, and Codex writes a rotation into whichever home
+	// refreshes first.
 	ManagedHome
+	// ActiveSlotHome is a slot Codex itself logged into, in this home.
+	//
+	// Phase 9 established from the 0.146.0 source that a login writes
+	// an independently issued grant into the CODEX_HOME it was given,
+	// and that the process refreshes and rewrites only that home. So
+	// Codex owns this credential's lifecycle and cux owns the
+	// directory; authenticated work is permitted.
+	//
+	// A caller cannot simply assert this kind: Start requires the slot
+	// number too and checks the store's own record says Active. See
+	// bindActiveSlot.
+	ActiveSlotHome
 	// NativeHome is the user's own ~/.codex. A discovery oracle for
 	// operations proven not to authenticate, and never cux's production
 	// runtime.
@@ -115,6 +130,8 @@ func (k HomeKind) String() string {
 		return "fixture"
 	case ManagedHome:
 		return "managed"
+	case ActiveSlotHome:
+		return "active slot"
 	case NativeHome:
 		return "native"
 	}
@@ -133,11 +150,20 @@ func (k HomeKind) String() string {
 //
 // A fixture home may: it holds no real credential, so nothing can be
 // spent, and 8E's resume mechanics have to be exercisable against a
-// fake server. A managed home may NOT — it holds a copy of a rotating
-// token whose ownership Phase 7.5 explicitly did not establish. Nor may
-// the native home, which is a discovery oracle and not cux's runtime.
-// Nor may an UNSTATED one, which is the zero value.
-func (k HomeKind) MayAuthenticate() bool { return k == FixtureHome }
+// fake server. An ACTIVE slot home may, and that is Phase 9's change:
+// Codex issued the grant into that home and rewrites only that home, so
+// there is no second holder to lose a race with.
+//
+// A managed (held) home may NOT — it holds a COPY, and the native
+// ~/.codex owns what it copied. Nor may the native home, which is a
+// discovery oracle and not cux's runtime. Nor may an UNSTATED one,
+// which is the zero value.
+//
+// Still a whitelist, still stated positively: a kind added later does
+// not authenticate until somebody adds it here on purpose.
+func (k HomeKind) MayAuthenticate() bool {
+	return k == FixtureHome || k == ActiveSlotHome
+}
 
 // ErrNotOurs means cux was asked to stop a server it does not own.
 var ErrNotOurs = errors.New("codexruntime: cux did not start this app-server and will not stop it")

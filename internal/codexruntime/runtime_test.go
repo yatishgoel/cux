@@ -2,6 +2,7 @@ package codexruntime
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -545,5 +546,73 @@ func TestAdoptRefusesAClientThatDisagreesWithTheHomeKind(t *testing.T) {
 	}
 	if _, err := Adopt(restricted, "/tmp/h", FixtureHome); err == nil {
 		t.Error("a restricted client was adopted as a fixture, which may authenticate")
+	}
+}
+
+// An active-slot runtime must name a slot, and the store must agree.
+//
+// The kind is the CALLER's assertion. The store is cux's own record of
+// a login it performed. Without this check a held slot becomes an
+// authenticating runtime by relabelling one struct field, which is the
+// whole Phase 9 hazard in one line.
+func TestAnActiveSlotRuntimeIsBoundToAVerifiedSlot(t *testing.T) {
+	orig := slotLookup
+	t.Cleanup(func() { slotLookup = orig })
+
+	slotHome := t.TempDir()
+	otherHome := t.TempDir()
+	slotLookup = func(n int) (string, bool, error) {
+		switch n {
+		case 1:
+			return slotHome, true, nil // active
+		case 2:
+			return otherHome, false, nil // held
+		}
+		return "", false, errors.New("no such slot")
+	}
+
+	for _, tc := range []struct {
+		name string
+		cfg  Config
+		ok   bool
+	}{
+		{"an active slot in its own home", Config{HomeKind: ActiveSlotHome, Slot: 1, Home: slotHome}, true},
+		{"an active-slot runtime naming no slot", Config{HomeKind: ActiveSlotHome, Home: slotHome}, false},
+		{"a HELD slot relabelled active", Config{HomeKind: ActiveSlotHome, Slot: 2, Home: otherHome}, false},
+		{"an active slot pointed at another home", Config{HomeKind: ActiveSlotHome, Slot: 1, Home: otherHome}, false},
+		{"a slot that does not exist", Config{HomeKind: ActiveSlotHome, Slot: 9, Home: slotHome}, false},
+		// And the other direction: a non-authenticating kind must not
+		// carry a slot, so the field cannot be left behind by an edit
+		// that changed the kind.
+		{"a managed runtime naming a slot", Config{HomeKind: ManagedHome, Slot: 1, Home: slotHome}, false},
+		{"a fixture runtime naming a slot", Config{HomeKind: FixtureHome, Slot: 1, Home: slotHome}, false},
+		{"a managed runtime naming none", Config{HomeKind: ManagedHome, Home: otherHome}, true},
+	} {
+		err := bindActiveSlot(tc.cfg)
+		if tc.ok && err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if !tc.ok && err == nil {
+			t.Errorf("%s: accepted", tc.name)
+		}
+	}
+}
+
+// Only a fixture home and an active slot may authenticate.
+//
+// Stated over every kind rather than over the two that may, so a kind
+// added later fails this test until somebody decides on purpose.
+func TestOnlyAFixtureOrActiveSlotHomeMayAuthenticate(t *testing.T) {
+	may := map[HomeKind]bool{FixtureHome: true, ActiveSlotHome: true}
+	for _, k := range []HomeKind{UnknownHome, FixtureHome, ManagedHome, NativeHome, ActiveSlotHome} {
+		if got := k.MayAuthenticate(); got != may[k] {
+			t.Errorf("%v.MayAuthenticate() = %v, want %v", k, got, may[k])
+		}
+	}
+	// The held slot is the one that matters, and it is named
+	// separately: a managed home holds a COPY, and the native ~/.codex
+	// owns what it copied.
+	if ManagedHome.MayAuthenticate() {
+		t.Error("a held slot may authenticate on a credential the native home owns")
 	}
 }

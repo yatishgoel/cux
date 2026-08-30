@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/yatishgoel/cux/internal/codexactivate"
 	"github.com/yatishgoel/cux/internal/codexcapture"
 	"github.com/yatishgoel/cux/internal/codexslots"
 	"github.com/yatishgoel/cux/internal/codexstore"
@@ -49,6 +50,8 @@ func cmdCodex(args []string) {
 		cmdCodexAlias(rest)
 	case "remove", "rm":
 		cmdCodexRemove(rest)
+	case "login":
+		cmdCodexLogin(args[1:])
 	case "sessions":
 		cmdCodexSessions(args[1:])
 	case "ownership":
@@ -67,10 +70,16 @@ const codexUsage = `usage: cux codex <command>
   list [--json]        show every managed Codex slot, including broken ones
   alias <slot> [name]  name a slot, or clear its name when name is omitted
   remove <slot>        delete cux's copy of a slot's login
+  login --slot <n>     run the official Codex login into a slot's own home
   sessions --slot <n>  list the Codex sessions written under a slot's home
   ownership [--json]   show which cux installation owns each account
   ownership --release <account-id>
                        forcibly clear a claim whose owner is unreachable
+
+add HOLDS a copy of your native login: useful for inspection, never used to
+authenticate, because the native ~/.codex still owns that rotating token.
+login makes a slot ACTIVE by having Codex issue a new grant into the slot's
+own home; Codex owns it from then on and cux never holds a refresh token.
 
 sessions reads the rollout files Codex wrote; it starts nothing and sends
 nothing. There is no command that makes Codex take a turn.
@@ -640,5 +649,95 @@ func cmdCodexSessions(args []string) {
 		"a running Codex may hold threads that have not been written yet.\n", len(rollouts), *slot)
 	if readErr != nil {
 		os.Exit(1)
+	}
+}
+
+// cmdCodexLogin runs the official Codex login against a slot's own home.
+//
+// # Why this is a login and not a promotion
+//
+// `cux codex add` copies the machine's native auth.json. That copy is a
+// SECOND holder of a rotating, single-use refresh token whose owner is
+// the native home; Codex rotates whichever home refreshes first and
+// writes the new token only there. Promoting the copy to "active" would
+// authorise authenticated work on a credential that can sign the user
+// out of their own Codex.
+//
+// So activation issues a NEW grant. cux sets CODEX_HOME and runs the
+// official `codex login`; Codex performs the authorization_code
+// exchange, writes the result into that home, and owns its rotation
+// from then on. cux implements no OAuth and never holds a refresh
+// token. See docs/adr/codex-refresh-custody.md.
+func cmdCodexLogin(args []string) {
+	fs := flag.NewFlagSet("cux codex login", flag.ExitOnError)
+	slot := fs.Int("slot", 0, "which managed slot to log in")
+	device := fs.Bool("device-auth", false, "use the device-code flow instead of a browser")
+	_ = fs.Parse(args)
+
+	if *slot <= 0 {
+		fmt.Fprint(os.Stderr, "usage: cux codex login --slot <n> [--device-auth]\n\n"+
+			"There is no default. cux logs in to the home of the slot you name and\n"+
+			"never the native ~/.codex, which is not cux's to log in or out.\n")
+		os.Exit(2)
+	}
+
+	entries, err := codexslots.List()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex login: %v\n", err)
+		os.Exit(1)
+	}
+	var found bool
+	for _, e := range entries {
+		if e.Slot.Slot == *slot {
+			found = true
+			// Said BEFORE the browser opens, because afterwards the
+			// user has already decided. The account name is the thing
+			// they need to check: logging in as somebody else is
+			// refused, and a refusal after an interactive login is a
+			// wasted trip.
+			fmt.Printf("Logging Codex in to slot %d (%s).\n", *slot, safe(describeSlot(e.Slot)))
+			fmt.Printf("Codex writes the login into %s and owns it from then on.\n", safe(e.Home))
+			fmt.Print("Your ~/.codex is not read, written or logged out.\n\n")
+		}
+	}
+	if !found {
+		fmt.Fprintf(os.Stderr, "cux codex login: there is no slot %d\n", *slot)
+		os.Exit(1)
+	}
+
+	res, err := codexactivate.Activate(context.Background(), codexactivate.Options{
+		Slot: *slot, DeviceCode: *device,
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
+	})
+	switch {
+	case errors.Is(err, codexactivate.ErrAlreadyActive):
+		fmt.Fprintf(os.Stderr, "cux codex login: slot %d is already active.\n"+
+			"Logging in again would issue a second grant and orphan the first.\n", *slot)
+		os.Exit(1)
+	case errors.Is(err, codexactivate.ErrIdentityChanged):
+		fmt.Fprintf(os.Stderr, "cux codex login: %v\n\n"+
+			"Nothing was changed. cux will not quietly repoint a slot at a different\n"+
+			"account: every session, usage reading and ownership claim recorded for\n"+
+			"this slot names the old one.\n", err)
+		os.Exit(1)
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "cux codex login: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("\nSlot %d is active. Codex owns this login and its refresh; cux owns the directory.\n",
+		res.Slot.Slot)
+}
+
+// describeSlot names a slot for a human without printing anything
+// secret. Alias, email and account id are identifiers, not credentials.
+func describeSlot(s codexstore.Slot) string {
+	switch {
+	case s.Alias != "":
+		return s.Alias
+	case s.Email != "":
+		return s.Email
+	default:
+		return s.AccountID
 	}
 }
