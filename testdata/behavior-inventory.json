@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 599,
+    "INTENDED": 600,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -4982,6 +4982,14 @@
       "classification": "INTENDED",
       "test": "internal/appserver.TestAMissingRefreshOwnerIsTreatedAsNotOwned",
       "source": "appserver.New",
+      "future_phase": 8
+    },
+    {
+      "id": "SAFETY-009",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestNoSabotageIsInTheTreeRightNow",
+      "source": "scripts/sabotage.cleanup",
       "future_phase": 8
     }
   ]
