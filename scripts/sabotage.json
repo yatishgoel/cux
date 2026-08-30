@@ -774,8 +774,8 @@
       "id": "S77",
       "property": "The account reads that need a credential are not classified read-only",
       "file": "internal/appserver/policy.go",
-      "old": "\tnormaliseMethod(codexproto.AccountRateRead): ClassAuthenticating,\n\tnormaliseMethod(\"account/usage/read\"):       ClassAuthenticating,",
-      "new": "\tnormaliseMethod(codexproto.AccountRateRead): ClassReadOnly,\n\tnormaliseMethod(\"account/usage/read\"):       ClassReadOnly,",
+      "old": "\tcodexproto.AccountRateRead: ClassAuthenticating,\n\t\"account/usage/read\":       ClassAuthenticating,",
+      "new": "\tcodexproto.AccountRateRead: ClassReadOnly,\n\t\"account/usage/read\":       ClassReadOnly,",
       "packages": [
         "./internal/appserver/"
       ]
@@ -814,8 +814,8 @@
       "id": "S81",
       "property": "Resume and fork are not filed with the proven-local operations",
       "file": "internal/appserver/policy.go",
-      "old": "\tnormaliseMethod(codexproto.ThreadResume): ClassUnproven,\n\tnormaliseMethod(codexproto.ThreadFork):   ClassUnproven,",
-      "new": "\tnormaliseMethod(codexproto.ThreadResume): ClassLocalMutation,\n\tnormaliseMethod(codexproto.ThreadFork):   ClassLocalMutation,",
+      "old": "\tcodexproto.ThreadResume: ClassUnproven,\n\tcodexproto.ThreadFork:   ClassUnproven,",
+      "new": "\tcodexproto.ThreadResume: ClassLocalMutation,\n\tcodexproto.ThreadFork:   ClassLocalMutation,",
       "packages": [
         "./internal/appserver/"
       ]
