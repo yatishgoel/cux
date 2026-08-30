@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 9,
   "counts": {
-    "INTENDED": 619,
+    "INTENDED": 620,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -5142,6 +5142,14 @@
       "classification": "INTENDED",
       "test": "internal/inventory.TestEveryNamedTestExists",
       "source": "docs/adr/codex-refresh-custody.md",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-010",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestASlotWithADeadCredentialCanStillBeActivated",
+      "source": "codexactivate.Activate",
       "future_phase": 9
     }
   ]

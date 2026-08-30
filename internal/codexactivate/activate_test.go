@@ -522,3 +522,43 @@ func assertStillHeld(t *testing.T) {
 		t.Error("a failed activation claimed Codex owns this home's refresh lifecycle")
 	}
 }
+
+// A slot whose copied credential is already dead can still be
+// activated.
+//
+// This is #124's route, and it is why Phase 9 needs no `cux codex
+// refresh` verb. A held slot holds a COPY of a rotating token; the
+// moment the native home refreshes, that copy is dead, and #124 asked
+// how the user gets back. The answer is not to re-copy a credential
+// that will die again -- it is to give the slot its own grant.
+//
+// Activation reads the slot's identity from the STORE, not from the
+// credential, so it works on a slot whose auth.json is stale, corrupt
+// or missing entirely.
+func TestASlotWithADeadCredentialCanStillBeActivated(t *testing.T) {
+	isolate(t)
+	sl := heldSlot(t, "acct-1", "ws-1")
+	home, err := sl.HomePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The shape a rotated-away copy leaves behind: present, parseable,
+	// and holding a token nothing will accept again.
+	if err := os.WriteFile(filepath.Join(home, "auth.json"),
+		[]byte(`{"OPENAI_API_KEY":null,"tokens":{"refresh_token":"dead"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sawHome string
+	loginProducing(t, ref("acct-1", "ws-1"), &sawHome)
+
+	got, err := Activate(context.Background(), Options{Slot: 1, Exe: "fake"})
+	if err != nil {
+		t.Fatalf("a slot with a dead copied credential could not be activated: %v", err)
+	}
+	if !got.Slot.Custody.Active() {
+		t.Error("the slot did not become active")
+	}
+}
