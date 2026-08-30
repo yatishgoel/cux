@@ -413,7 +413,7 @@
       "property": "An unknown notification is delivered, not dropped",
       "file": "internal/appserver/client.go",
       "old": "\tcase f.Method != \"\":\n\t\tc.notification(f)",
-      "new": "\tcase f.Method == codexproto.NotifyThreadStarted:\n\t\tc.notification(f)",
+      "new": "\tcase f.Method == \"thread/started\":\n\t\tc.notification(f)",
       "packages": [
         "./internal/appserver/"
       ]
