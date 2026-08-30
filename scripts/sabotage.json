@@ -849,6 +849,16 @@
       "packages": [
         "./internal/appserver/"
       ]
+    },
+    {
+      "id": "S85",
+      "property": "A Peer connection may not authenticate",
+      "file": "internal/codexruntime/connect.go",
+      "old": "\t\tOwner:           appserver.NotOwned{},\n\t\tMayAuthenticate: false,",
+      "new": "\t\tOwner:           appserver.NotOwned{},\n\t\tMayAuthenticate: true,",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
     }
   ]
 }

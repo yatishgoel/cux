@@ -193,13 +193,3 @@ func (w *wsTransport) Recv() ([]byte, error) {
 }
 
 func (w *wsTransport) Close() error { return w.ws.Close() }
-
-// Dial connects to an app-server socket cux did not necessarily start.
-//
-// Exported for 8G, where a second client has to reach a server the
-// runtime owns. It does NOT check the peer pid, because the caller is
-// explicitly connecting to somebody else's server -- and the runtime it
-// produces must be adopted as External, never CuxOwned.
-func Dial(ctx context.Context, path string) (appserver.Transport, error) {
-	return dialUnixWebsocket(ctx, path, 0)
-}
