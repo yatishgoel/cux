@@ -132,7 +132,7 @@
       "property": "Custody cannot claim what it did not establish",
       "file": "internal/codexcapture/capture.go",
       "old": "\t\t\t\tCaptured:         true,\n\t\t\t\tIdentityVerified: true,",
-      "new": "\t\t\t\tCaptured:         true,\n\t\t\t\tIdentityVerified: true,\n\t\t\t\tAccessTokenUsable: true,\n\t\t\t\tRefreshOwned:      true,",
+      "new": "\t\t\t\tCaptured:          true,\n\t\t\t\tIdentityVerified:  true,\n\t\t\t\tAccessTokenUsable: true,",
       "packages": [
         "./internal/codexcapture/",
         "./internal/codexstore/"
@@ -552,8 +552,8 @@
       "id": "S55",
       "property": "A managed home may not act on the account's behalf",
       "file": "internal/codexruntime/runtime.go",
-      "old": "func (k HomeKind) MayAuthenticate() bool { return k == FixtureHome }",
-      "new": "func (k HomeKind) MayAuthenticate() bool { return true }",
+      "old": "func (k HomeKind) MayAuthenticate() bool {\n\treturn k == FixtureHome || k == ActiveSlotHome\n}",
+      "new": "func (k HomeKind) MayAuthenticate() bool {\n\treturn true\n}",
       "packages": [
         "./internal/codexruntime/"
       ]
@@ -794,8 +794,8 @@
       "id": "S79",
       "property": "Start refuses a Config with no stated home kind",
       "file": "internal/codexruntime/start.go",
-      "old": "\tif cfg.HomeKind == UnknownHome {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say whether this is a fixture, managed or native home\")\n\t}",
-      "new": "\tif false {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say whether this is a fixture, managed or native home\")\n\t}",
+      "old": "\tif cfg.HomeKind == UnknownHome {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say what kind of home this is\")\n\t}",
+      "new": "\tif false {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say what kind of home this is\")\n\t}",
       "packages": [
         "./internal/codexruntime/"
       ]
