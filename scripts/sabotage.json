@@ -949,6 +949,157 @@
       "packages": [
         "./cmd/cux/"
       ]
+    },
+    {
+      "id": "S95",
+      "property": "A copied credential is never an active slot",
+      "file": "internal/codexstore/codexstore.go",
+      "old": "\treturn c.Origin == OriginLoggedInSlot &&\n\t\tc.Authority == AuthorityCodexInSlot &&\n\t\tc.IdentityVerified",
+      "new": "\treturn c.Captured && c.IdentityVerified",
+      "packages": [
+        "./internal/codexstore/",
+        "./cmd/cux/"
+      ]
+    },
+    {
+      "id": "S96",
+      "property": "The store refuses a copy that claims Codex owns its refresh",
+      "file": "internal/codexstore/codexstore.go",
+      "old": "\tcase OriginCopiedNative, OriginExternalTokens:\n\t\tif c.Authority == AuthorityCodexInSlot {\n\t\t\treturn errors.New(\"custody claims Codex owns a refresh lifecycle for credentials it did not issue into this home\")\n\t\t}",
+      "new": "\tcase OriginCopiedNative, OriginExternalTokens:\n\t\tif false {\n\t\t\treturn errors.New(\"custody claims Codex owns a refresh lifecycle for credentials it did not issue into this home\")\n\t\t}",
+      "packages": [
+        "./internal/codexstore/"
+      ]
+    },
+    {
+      "id": "S97",
+      "property": "Capture records that the native home still owns the token",
+      "file": "internal/codexcapture/capture.go",
+      "old": "\t\t\t\tOrigin:           codexstore.OriginCopiedNative,\n\t\t\t\tAuthority:        codexstore.AuthorityNativeHome,",
+      "new": "\t\t\t\tOrigin:           codexstore.OriginLoggedInSlot,\n\t\t\t\tAuthority:        codexstore.AuthorityCodexInSlot,",
+      "packages": [
+        "./internal/codexcapture/"
+      ]
+    },
+    {
+      "id": "S98",
+      "property": "Activation verifies the identity the login produced",
+      "file": "internal/codexactivate/activate.go",
+      "old": "\tif err := sameAccount(before, after.Account); err != nil {\n\t\treturn Result{}, err\n\t}",
+      "new": "\tif false {\n\t\treturn Result{}, errors.New(\"unreachable\")\n\t}",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
+    },
+    {
+      "id": "S99",
+      "property": "The login child gets exactly one CODEX_HOME",
+      "file": "internal/codexactivate/activate.go",
+      "old": "\t\tif len(kv) >= len(\"CODEX_HOME=\") && kv[:len(\"CODEX_HOME=\")] == \"CODEX_HOME=\" {\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tcontinue\n\t\t}",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
+    },
+    {
+      "id": "S100",
+      "property": "Activation commits nothing when the login fails",
+      "file": "internal/codexactivate/activate.go",
+      "old": "\tif loginErr != nil {",
+      "new": "\tif false && loginErr != nil {",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
+    },
+    {
+      "id": "S101",
+      "property": "An already-active slot is not logged into again",
+      "file": "internal/codexactivate/activate.go",
+      "old": "\tif sl.Custody.Active() {\n\t\treturn Result{}, fmt.Errorf(\"%w: %d\", ErrAlreadyActive, opts.Slot)\n\t}",
+      "new": "\tif false {\n\t\treturn Result{}, fmt.Errorf(\"%w: %d\", ErrAlreadyActive, opts.Slot)\n\t}",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
+    },
+    {
+      "id": "S102",
+      "property": "A slot home that is a symlink is refused before a login runs",
+      "file": "internal/codexactivate/activate.go",
+      "old": "\tif fi.Mode()&os.ModeSymlink != 0 {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
+    },
+    {
+      "id": "S103",
+      "property": "A held slot may not authenticate",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "\treturn k == FixtureHome || k == ActiveSlotHome",
+      "new": "\treturn k == FixtureHome || k == ActiveSlotHome || k == ManagedHome",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S104",
+      "property": "An authenticating runtime is bound to a slot the store says is active",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif !active {\n\t\treturn fmt.Errorf(\"%w: slot %d holds a credential cux did not have Codex issue into it\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "new": "\tif false {\n\t\treturn fmt.Errorf(\"%w: slot %d holds a credential cux did not have Codex issue into it\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S105",
+      "property": "An authenticating runtime runs in that slot's own home",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif !sameDir(home, cfg.Home) {\n\t\treturn fmt.Errorf(\"%w: slot %d lives in a different home than this runtime was given\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "new": "\tif false {\n\t\treturn fmt.Errorf(\"%w: slot %d lives in a different home than this runtime was given\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S106",
+      "property": "A non-authenticating runtime may not name a slot",
+      "file": "internal/codexruntime/start.go",
+      "old": "\t\tif cfg.Slot != 0 {\n\t\t\treturn fmt.Errorf(\"codexruntime: a %s runtime named slot %d; only an active-slot runtime is bound to a slot\",\n\t\t\t\tcfg.HomeKind, cfg.Slot)\n\t\t}",
+      "new": "\t\tif false {\n\t\t\treturn fmt.Errorf(\"codexruntime: a %s runtime named slot %d\", cfg.HomeKind, cfg.Slot)\n\t\t}",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S107",
+      "property": "A half-written credential is unreadable, not logged out",
+      "file": "internal/providers/codex/account.go",
+      "old": "\t\treturn authFile{}, tornReadError{errors.New(\"auth.json is empty\")}",
+      "new": "\t\treturn authFile{}, ErrNotLoggedIn",
+      "packages": [
+        "./internal/providers/codex/"
+      ]
+    },
+    {
+      "id": "S108",
+      "property": "An abandoned usage refresh stops between accounts",
+      "file": "internal/monitor/monitor.go",
+      "old": "\t\tif ctx.Err() != nil {\n\t\t\tabandoned = true\n\t\t\tbreak\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tabandoned = true\n\t\t\tbreak\n\t\t}",
+      "packages": [
+        "./internal/monitor/"
+      ]
+    },
+    {
+      "id": "S109",
+      "property": "cux codex offers a login that is a login, not a promotion",
+      "file": "cmd/cux/codex.go",
+      "old": "  login --slot <n>     run the official Codex login into a slot's own home",
+      "new": "  login --slot <n>     mark a slot as active",
+      "packages": [
+        "./cmd/cux/"
+      ]
     }
   ]
 }
