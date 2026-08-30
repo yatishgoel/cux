@@ -107,7 +107,10 @@ initially survived or proved nothing, each for a reason worth recording:
 | S108 | The abandoned-refresh test cancelled *before* the call, which the pre-lock check catches; the guard inside the account loop was untested. |
 | S109 | The usage test banned words but never asserted what `login` **does** — "mark a slot as active" would describe a promotion, the one thing the architecture forbids. |
 
-The full sweep result is recorded on the PR.
+Full sweep: **108 sabotages, 106 caught, 2 survived, 0 inconclusive.** Both
+survivors are Phase 7's, documented there as defence in depth. Three older
+sabotages went inconclusive on anchors Phase 9 moved and were repointed --
+an inconclusive is not a pass.
 
 ## What Phase 10 must not inherit
 
