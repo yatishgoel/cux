@@ -138,3 +138,34 @@ The three facts to re-read when Codex changes version:
 2. `set_external_auth` still has exactly one non-test caller, still behind
    `account/login/start`.
 3. `persist_tokens` still writes through a `codex_home`-scoped storage.
+
+## Addendum: removing an active slot (Phase 9, §25)
+
+**cux deletes the slot's home and does not run `codex logout`.**
+
+From the same revision:
+
+- `codex_login::logout(codex_home, …)` is `storage.delete()` — for the default
+  `File` mode that is `delete_file_if_exists(codex_home)`, exactly what removing
+  the directory already does. It adds nothing.
+- `logout_with_revoke` additionally POSTs the slot's `refresh_token` to
+  `/oauth/revoke` with `token_type_hint=refresh_token`
+  (`login/src/auth/revoke.rs`).
+
+Revocation is the reason not to. RFC 7009 §2.1 permits an authorization server
+to revoke *"all tokens based on the same authorization grant"*, and whether the
+issuer treats a separately issued grant for the same ChatGPT account as the same
+grant is a **server-side policy no client source can settle**. If it does, a
+`cux codex remove` would sign the user out of their own Codex — the exact
+failure this whole phase is built to avoid, arriving through the cleanup path.
+
+Deleting the directory cannot have that effect. It leaves a token valid until it
+expires, which is untidy and not dangerous; the alternative is tidy and might be.
+
+**Known limitation, recorded rather than handled:** under
+`AuthCredentialsStoreMode::Keyring` the credential lives in the OS keyring under
+`SHA-256(canonical codex_home)`, so deleting the directory orphans that entry.
+It is a dead credential in a keyring, not a risk to the native login, and cux
+does not currently detect the mode. If cux ever supports keyring-mode slots, the
+removal path needs a `codex logout` **without** revoke — `logout`, not
+`logout_with_revoke` — and that distinction is the whole of it.
