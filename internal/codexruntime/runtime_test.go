@@ -48,7 +48,10 @@ func TestOnlyACuxOwnedRuntimeMayBeStopped(t *testing.T) {
 // An adopted server stays external. There is no route to CuxOwned,
 // because being able to connect says nothing about who started it.
 func TestAnAdoptedRuntimeIsNeverCuxOwned(t *testing.T) {
-	r := Adopt(nil, "/tmp/h", NativeHome)
+	r, err := Adopt(nil, "/tmp/h", NativeHome)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if r.Ownership() != External {
 		t.Fatalf("ownership = %v, want external", r.Ownership())
 	}
@@ -176,11 +179,25 @@ func TestTheSocketDirectoryIsPrivateAndNotASymlink(t *testing.T) {
 
 // A home kind is never inferred, and nothing authenticates in Phase 8.
 func TestOnlyAFixtureHomeMayAuthenticate(t *testing.T) {
+	// THE ZERO VALUE IS THE RESTRICTIVE ONE. The first version made
+	// FixtureHome zero — the one kind that may authenticate — so a
+	// Config with the field omitted produced a client permitted to send
+	// turn/start against a real rotating refresh token. Struct-literal
+	// omission is silent in Go and invisible in review, and this was
+	// exactly backwards from Ownership in the same package.
+	var unstated HomeKind
+	if unstated != UnknownHome {
+		t.Fatal("the zero HomeKind is not the unstated one")
+	}
+	if unstated.MayAuthenticate() {
+		t.Fatal("a Config that forgot to say what home this is may authenticate")
+	}
+
 	// A managed home holds a COPY of a rotating token whose ownership
 	// Phase 7.5 explicitly did not establish; the native home is a
 	// discovery oracle, not cux's runtime. Neither may act on the
 	// account's behalf.
-	for _, k := range []HomeKind{ManagedHome, NativeHome} {
+	for _, k := range []HomeKind{UnknownHome, ManagedHome, NativeHome} {
 		if k.MayAuthenticate() {
 			t.Errorf("%v permits requests that act on the account's behalf", k)
 		}
@@ -462,7 +479,10 @@ func TestProcessOutputIsRedactedForANonFixtureHome(t *testing.T) {
 // Done closes even when Stop refuses, so a caller waiting on it after a
 // refused Stop does not block for ever on every adopted runtime.
 func TestDoneClosesEvenWhenStopIsRefused(t *testing.T) {
-	r := Adopt(nil, "/tmp/h", NativeHome)
+	r, err := Adopt(nil, "/tmp/h", NativeHome)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Stop(); err == nil {
 		t.Fatal("Stop succeeded on an adopted runtime")
 	}
@@ -470,5 +490,60 @@ func TestDoneClosesEvenWhenStopIsRefused(t *testing.T) {
 	case <-r.Done():
 	case <-time.After(2 * time.Second):
 		t.Fatal("Done never closed after a refused Stop")
+	}
+}
+
+// Start refuses a Config that did not say what kind of home this is.
+//
+// The zero value is already restrictive, so this is belt and braces —
+// but a caller who forgot should be told rather than silently given the
+// safe default and left believing they configured something.
+func TestStartRefusesAConfigWithNoStatedHomeKind(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := Start(ctx, Config{Exe: "/bin/true", Home: t.TempDir()})
+	if err == nil {
+		t.Fatal("a Config with no stated home kind was accepted")
+	}
+	if !strings.Contains(err.Error(), "does not say") {
+		t.Errorf("err = %v, want it to name the missing kind", err)
+	}
+}
+
+// Adopt refuses a client whose permissions disagree with the home kind.
+//
+// The first version stored a kind it could not enforce: a client built
+// MayAuthenticate:true adopted as NativeHome produced a runtime
+// reporting the most restrictive kind on a connection that would
+// happily send turn/start against ~/.codex. HomeKind() reads as a
+// safety property, so it has to be one.
+func TestAdoptRefusesAClientThatDisagreesWithTheHomeKind(t *testing.T) {
+	f, tr := appserver.NewFake()
+	defer f.Close()
+	permissive := appserver.New(tr, appserver.Options{Owner: appserver.NotOwned{}, MayAuthenticate: true})
+	defer permissive.Close() //nolint:errcheck
+
+	if _, err := Adopt(permissive, "/tmp/h", NativeHome); err == nil {
+		t.Error("an authenticating client was adopted as a native home")
+	}
+	if _, err := Adopt(permissive, "/tmp/h", ManagedHome); err == nil {
+		t.Error("an authenticating client was adopted as a managed home")
+	}
+	if _, err := Adopt(permissive, "/tmp/h", FixtureHome); err != nil {
+		t.Errorf("an authenticating client could not be adopted as a fixture: %v", err)
+	}
+	if _, err := Adopt(permissive, "/tmp/h", UnknownHome); err == nil {
+		t.Error("a runtime was adopted with no stated home kind")
+	}
+
+	f2, tr2 := appserver.NewFake()
+	defer f2.Close()
+	restricted := appserver.New(tr2, appserver.Options{Owner: appserver.NotOwned{}})
+	defer restricted.Close() //nolint:errcheck
+	if _, err := Adopt(restricted, "/tmp/h", NativeHome); err != nil {
+		t.Errorf("a restricted client could not be adopted as a native home: %v", err)
+	}
+	if _, err := Adopt(restricted, "/tmp/h", FixtureHome); err == nil {
+		t.Error("a restricted client was adopted as a fixture, which may authenticate")
 	}
 }

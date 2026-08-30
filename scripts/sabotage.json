@@ -687,6 +687,168 @@
       "packages": [
         "./internal/codexthreads/"
       ]
+    },
+    {
+      "id": "S69",
+      "property": "An unclassified future method is refused where a credential is at stake",
+      "file": "internal/appserver/policy.go",
+      "old": "\tif !c.mayAuthenticate {\n\t\treturn fmt.Errorf(\"%w: %s is %s and this connection holds a credential cux does not own\",\n\t\t\tErrMethodNotPermitted, method, class)\n\t}\n\treturn nil",
+      "new": "\tif !c.mayAuthenticate && class != ClassUnknown {\n\t\treturn fmt.Errorf(\"%w: %s is %s and this connection holds a credential cux does not own\",\n\t\t\tErrMethodNotPermitted, method, class)\n\t}\n\treturn nil",
+      "packages": [
+        "./internal/appserver/",
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S70",
+      "property": "Credential mutation is refused on every connection",
+      "file": "internal/appserver/policy.go",
+      "old": "\tcase ClassCredentialMutation:\n\t\treturn fmt.Errorf(\"%w: %s logs an account in or out, which cux does not do\", ErrMethodNotPermitted, method)",
+      "new": "\tcase ClassCredentialMutation:\n\t\tif c.mayAuthenticate {\n\t\t\treturn nil\n\t\t}\n\t\treturn fmt.Errorf(\"%w: %s logs an account in or out, which cux does not do\", ErrMethodNotPermitted, method)",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S71",
+      "property": "The outbound policy is checked before anything is written",
+      "file": "internal/appserver/client.go",
+      "old": "\tif err := c.permitted(method); err != nil {\n\t\treturn err\n\t}\n\traw, err := marshalParams(params)",
+      "new": "\traw, err := marshalParams(params)\n\tif err2 := c.permitted(method); err2 != nil {\n\t\t_ = c.send(Frame{JSONRPC: \"2.0\", Method: method})\n\t\treturn err2\n\t}",
+      "packages": [
+        "./internal/appserver/",
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S72",
+      "property": "Resume never starts a turn",
+      "file": "internal/codexthreads/control.go",
+      "old": "\tif err := c.Call(ctx, codexproto.ThreadResume, map[string]any{\n\t\t\"threadId\": ref.ID,\n\t}, &res); err != nil {",
+      "new": "\t_ = c.Call(ctx, \"turn/start\", map[string]any{\"threadId\": ref.ID}, nil)\n\tif err := c.Call(ctx, codexproto.ThreadResume, map[string]any{\n\t\t\"threadId\": ref.ID,\n\t}, &res); err != nil {",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S73",
+      "property": "A fork returns a provider-qualified child",
+      "file": "internal/codexthreads/codexthreads.go",
+      "old": "\t\tRef: provider.SessionRef{\n\t\t\tProvider: provider.Codex,\n\t\t\tID:       w.ID,\n\t\t},",
+      "new": "\t\tRef: provider.SessionRef{ID: w.ID},",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S74",
+      "property": "Interrupt will not guess which turn is running",
+      "file": "internal/codexthreads/control.go",
+      "old": "\tif turnID == \"\" {\n\t\treturn fmt.Errorf(\"codexthreads: interrupt needs the turn id; cux does not guess which turn is running\")\n\t}",
+      "new": "\tif turnID == \"\" {\n\t\tturnID = \"latest\"\n\t}",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S75",
+      "property": "Steer carries the expected-turn precondition",
+      "file": "internal/codexthreads/control.go",
+      "old": "\tif expectedTurnID == \"\" {\n\t\treturn \"\", fmt.Errorf(\"codexthreads: steer needs the expected turn id; it is the precondition that stops input reaching the wrong turn\")\n\t}",
+      "new": "\t_ = expectedTurnID",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S76",
+      "property": "A fork that returns the parent's id is refused",
+      "file": "internal/codexthreads/control.go",
+      "old": "\tif child.Thread.Ref.ID == parent.ID {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/codexthreads/"
+      ]
+    },
+    {
+      "id": "S77",
+      "property": "The account reads that need a credential are not classified read-only",
+      "file": "internal/appserver/policy.go",
+      "old": "\tcodexproto.AccountRateRead: ClassAuthenticating,\n\t\"account/usage/read\":       ClassAuthenticating,",
+      "new": "\tcodexproto.AccountRateRead: ClassReadOnly,\n\t\"account/usage/read\":       ClassReadOnly,",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S78",
+      "property": "The zero HomeKind is the restrictive one",
+      "file": "internal/codexruntime/runtime.go",
+      "old": "\tUnknownHome HomeKind = iota\n\t// FixtureHome holds no real credential. Everything is permitted.\n\tFixtureHome",
+      "new": "\tFixtureHome HomeKind = iota\n\tUnknownHome",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S79",
+      "property": "Start refuses a Config with no stated home kind",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif cfg.HomeKind == UnknownHome {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say whether this is a fixture, managed or native home\")\n\t}",
+      "new": "\tif false {\n\t\treturn nil, errors.New(\"codexruntime: the Config does not say whether this is a fixture, managed or native home\")\n\t}",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S80",
+      "property": "Adopt refuses a client that disagrees with the home kind",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif client != nil && client.MayAuthenticate() != kind.MayAuthenticate() {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S81",
+      "property": "Resume and fork are not filed with the proven-local operations",
+      "file": "internal/appserver/policy.go",
+      "old": "\tcodexproto.ThreadResume: ClassUnproven,\n\tcodexproto.ThreadFork:   ClassUnproven,",
+      "new": "\tcodexproto.ThreadResume: ClassLocalMutation,\n\tcodexproto.ThreadFork:   ClassLocalMutation,",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S82",
+      "property": "A reserved method is never sent either",
+      "file": "internal/appserver/policy.go",
+      "old": "\tif Reserved(method) {\n\t\treturn fmt.Errorf(\"%w: %s is reserved\", ErrMethodNotPermitted, method)\n\t}\n\tclass := Classify(method)",
+      "new": "\tclass := Classify(method)",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S83",
+      "property": "Concurrent server-request handlers are bounded",
+      "file": "internal/appserver/client.go",
+      "old": "\tselect {\n\tcase c.handlerSlots <- struct{}{}:\n\tdefault:\n\t\tc.refuse(f, \"appserver: too many server requests in flight\")\n\t\treturn\n\t}",
+      "new": "\tc.handlerSlots <- struct{}{}",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S84",
+      "property": "The classification table keys on the canonical spelling",
+      "file": "internal/appserver/policy.go",
+      "old": "\t\tif prev, dup := m[n]; dup && prev != class {\n\t\t\tpanic(\"appserver: \" + name + \" normalises to an entry with a different class\")\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tpanic(\"appserver: \" + name + \" normalises to an entry with a different class\")\n\t\t}",
+      "packages": [
+        "./internal/appserver/"
+      ]
     }
   ]
 }

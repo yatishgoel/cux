@@ -3,6 +3,7 @@ package appserver
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -24,11 +25,6 @@ var ErrMethodNotPermitted = fmt.Errorf("appserver: this connection may not send 
 // "account/chatgptAuthTokens/Refresh" -- one capital letter -- and the
 // registration was ACCEPTED, so a server that ever sent that spelling
 // would have been answered with a real access token.
-//
-// Today's server sends the canonical name, so it was not live. But the
-// whole claim of the reservation is that it survives a careless future
-// patch, and a one-character case slip in a Handle call is exactly the
-// patch that would sail through review.
 func normaliseMethod(m string) string {
 	return strings.ToLower(strings.TrimFunc(m, unicode.IsSpace))
 }
@@ -37,17 +33,8 @@ func normaliseMethod(m string) string {
 //
 // account/chatgptAuthTokens/refresh is how the app-server asks a client
 // to spend a rotating, single-use refresh token. Whoever answers owns
-// the lifecycle. A generic RegisterHandler with no reservation would
-// let a later phase -- or a well-meaning patch -- take that ownership
-// by adding one line, with no review of the credential consequence and
-// no user decision anywhere.
-//
-// attestation/generate is here too. It is the only other server-to-
-// client request in the pinned schema that touches an upstream
-// credential header (x-oai-attestation), and review pointed out the map
-// had one entry where the credential-adjacent surface has two. It is
-// refused today by the default decline; reserving it makes that
-// deliberate rather than incidental.
+// the lifecycle. attestation/generate is here too: it is the only other
+// server-to-client request that touches an upstream credential header.
 var reserved = map[string]struct{}{
 	normaliseMethod(codexproto.AuthTokensRefresh): {},
 	normaliseMethod("attestation/generate"):       {},
@@ -59,73 +46,242 @@ func Reserved(method string) bool {
 	return ok
 }
 
-// outboundDenied names client requests this connection will not send.
+// Class is what a client request does, and therefore where it may be
+// sent.
 //
-// The reservation above hardens the SERVER-to-client direction. Review
-// pointed out that turn-sending and logout live in the other direction,
-// and that direction had nothing at all: Client.Call takes a free-form
-// method string, so `Call(ctx, "turn/start", ...)` from a managed home
-// was a one-liner, and so was `account/logout`.
+// AN ALLOW-LIST, and the direction matters. The first version was a
+// deny-list: two sets of dangerous methods, everything else permitted.
+// That is backwards for a protocol with ninety client requests today
+// and more in every release -- a method Codex adds next version would
+// have been allowed from a managed home automatically, with nobody
+// having looked at it.
 //
-// Two classes, because they are forbidden for different reasons.
-//
-// credentialMutating is refused for EVERY home, fixture included. cux
-// has no reason to log a Codex account in or out, ever; a phase that
-// needs to will add it deliberately.
-var credentialMutating = map[string]struct{}{
-	normaliseMethod("account/logout"):        {},
-	normaliseMethod("account/login/start"):   {},
-	normaliseMethod("account/login/cancel"):  {},
-	normaliseMethod("mcpServer/oauth/login"): {},
+// So an unlisted method is ClassUnknown, and ClassUnknown is refused
+// wherever a real credential is at stake. Adding a capability is then a
+// deliberate act with a classification attached, which is the only way
+// a policy over a growing surface stays honest.
+type Class int
+
+const (
+	// ClassUnknown is the default for anything unlisted, including
+	// every method a future Codex adds. Refused where a credential is
+	// at stake.
+	ClassUnknown Class = iota
+	// ClassReadOnly asks the server about state without changing it,
+	// and answers WITHOUT a credential.
+	//
+	// Every entry below was probed against the real 0.146.0 binary with
+	// an empty home, because the first version listed twenty and had
+	// verified four -- and review found that exactly the two unverified
+	// ones fail. account/rateLimits/read and account/usage/read answer
+	// "codex account authentication required", which makes them
+	// authenticating by this file's own definition.
+	ClassReadOnly
+	// ClassLocalMutation changes runtime or on-disk state without
+	// talking to OpenAI: archiving a thread, renaming one, interrupting
+	// a turn.
+	ClassLocalMutation
+	// ClassUnproven reaches a local lookup without a credential, and
+	// what it does with a REAL session is unestablished.
+	//
+	// Its own class rather than a note on ClassLocalMutation, because
+	// review pointed out the trap: archive and rename genuinely are
+	// local and look harmless, so a later phase relaxing that class on
+	// managed homes is plausible -- and resume and fork would ride
+	// along on a name that says they are equally proven. They are not.
+	// Against a real server with an empty home they answer "no rollout
+	// found for thread id", which is a local lookup failing; that says
+	// nothing about instantiating a session that exists.
+	ClassUnproven
+	// ClassAuthenticating makes Codex act on the account's behalf. This
+	// is what spends a token and what provokes the 401 that triggers a
+	// refresh request.
+	ClassAuthenticating
+	// ClassCredentialMutation logs an account in or out. Refused
+	// EVERYWHERE, fixture included: cux has no reason to do it, ever.
+	ClassCredentialMutation
+)
+
+func (c Class) String() string {
+	switch c {
+	case ClassReadOnly:
+		return "read-only"
+	case ClassLocalMutation:
+		return "local-mutation"
+	case ClassUnproven:
+		return "not established to be credential-free"
+	case ClassAuthenticating:
+		return "authenticating"
+	case ClassCredentialMutation:
+		return "credential-mutation"
+	}
+	return "unknown"
 }
 
-// authenticating is refused unless the connection's home may
-// authenticate. These are the requests that make Codex talk to OpenAI
-// on the account's behalf, which is what spends a token and what can
-// provoke the 401 that triggers a refresh request.
-var authenticating = map[string]struct{}{
-	normaliseMethod("turn/start"):           {},
-	normaliseMethod("turn/steer"):           {},
-	normaliseMethod("thread/start"):         {},
-	normaliseMethod("thread/resume"):        {},
-	normaliseMethod("thread/fork"):          {},
-	normaliseMethod("thread/compact/start"): {},
-	normaliseMethod("thread/inject_items"):  {},
-	normaliseMethod("thread/shellCommand"):  {},
-	normaliseMethod("review/start"):         {},
+// classified is every method cux has looked at, with what it does.
+//
+// Keys are the CANONICAL spelling, the one that goes on the wire.
+// Lookup normalises through byNormalised below; keeping the canonical
+// name is what lets a test send these to a real server. Keyed by the
+// normalised form instead, MethodsInClass handed a probe
+// "configrequirements/read" and the server answered "unknown variant"
+// -- a whole class silently unprobed, which is the failure this table
+// already made once.
+//
+// A method missing from here is ClassUnknown by construction. That is
+// the safety property: nothing is permitted because nobody got round to
+// classifying it.
+var classified = map[string]Class{
+	// Read-only. Each verified against the real 0.146.0 binary or
+	// declared read-only by the protocol's own description.
+	codexproto.Initialize:      ClassReadOnly,
+	codexproto.Initialized:     ClassReadOnly,
+	codexproto.ThreadList:      ClassReadOnly,
+	codexproto.ThreadLoaded:    ClassReadOnly,
+	codexproto.ThreadRead:      ClassReadOnly,
+	codexproto.ModelList:       ClassReadOnly,
+	codexproto.AccountRead:     ClassReadOnly,
+	"config/read":              ClassReadOnly,
+	"configRequirements/read":  ClassReadOnly,
+	"experimentalFeature/list": ClassReadOnly,
+	"mcpServerStatus/list":     ClassReadOnly,
+	"permissionProfile/list":   ClassReadOnly,
+	"skills/list":              ClassReadOnly,
+	"hooks/list":               ClassReadOnly,
+	"app/list":                 ClassReadOnly,
+	"plugin/list":              ClassReadOnly,
+	"thread/goal/get":          ClassReadOnly,
+
+	// Local runtime mutation, with runtime evidence rather than a
+	// reading of the schema.
+	//
+	// Against a real 0.146.0 server with an EMPTY home, thread/resume
+	// and thread/fork both fail with "no rollout found for thread id",
+	// and turn/interrupt with "thread not found" -- local lookup
+	// failures, with no mention of authentication, a login, or a 401.
+	// So these reach a local lookup without a credential.
+	//
+	// They are STILL refused on a managed home. That evidence covers a
+	// thread that does not exist; it says nothing about what
+	// instantiating a REAL session does, which cannot be tested without
+	// a real thread, which needs a turn. "Local up to thread lookup" is
+	// what was established, and it is not "does not touch the
+	// credential".
+	codexproto.ThreadResume: ClassUnproven,
+	codexproto.ThreadFork:   ClassUnproven,
+
+	// thread/start SUCCEEDS against a real server with an empty home.
+	// It was filed authenticating until the probe over the whole class
+	// contradicted it, which is the second entry that class-wide
+	// probing has corrected. Creating a thread evidently needs no
+	// credential; what it does when there IS one is unestablished, and
+	// establishing it means sending a turn. Unproven, and refused on a
+	// managed home exactly as before.
+	"thread/start": ClassUnproven,
+
+	codexproto.ThreadUnsub:   ClassLocalMutation,
+	codexproto.TurnInterrupt: ClassLocalMutation,
+	"thread/archive":         ClassLocalMutation,
+	"thread/unarchive":       ClassLocalMutation,
+	"thread/name/set":        ClassLocalMutation,
+	"thread/metadata/update": ClassLocalMutation,
+	"thread/goal/set":        ClassLocalMutation,
+	"thread/goal/clear":      ClassLocalMutation,
+
+	// Authenticating: Codex acts on the account's behalf.
+	//
+	// Two of these are PROVEN so, and the distinction matters. A real
+	// server with an empty home refuses account/rateLimits/read and
+	// account/usage/read outright -- "codex account authentication
+	// required" -- so sending either from a managed home presents that
+	// home's access token upstream and can provoke the 401 that
+	// triggers a refresh request, which is the definition of this
+	// class.
+	//
+	// The rest are classified by DESIGN INTENT, not by probe: every one
+	// of them fails an empty home on a missing threadId, before the
+	// server gets far enough to say anything about a credential.
+	// Proving them would need a real thread and a real turn, which is
+	// the one thing this phase may not do. They are here because
+	// sending a model turn is what they are for, and the conservative
+	// error for a turn-sending method is to call it authenticating.
+	codexproto.AccountRateRead: ClassAuthenticating,
+	"account/usage/read":       ClassAuthenticating,
+	"turn/start":               ClassAuthenticating,
+	codexproto.TurnSteer:       ClassAuthenticating,
+	"thread/compact/start":     ClassAuthenticating,
+	"thread/inject_items":      ClassAuthenticating,
+	"thread/shellCommand":      ClassAuthenticating,
+	"thread/rollback":          ClassAuthenticating,
+	"review/start":             ClassAuthenticating,
+
+	// Credential mutation: never, anywhere.
+	"account/logout":        ClassCredentialMutation,
+	"account/login/start":   ClassCredentialMutation,
+	"account/login/cancel":  ClassCredentialMutation,
+	"mcpServer/oauth/login": ClassCredentialMutation,
 }
 
-// CredentialMutating reports whether a request logs an account in or
-// out.
-func CredentialMutating(method string) bool {
-	_, ok := credentialMutating[normaliseMethod(method)]
-	return ok
+// byNormalised is the lookup index over classified.
+//
+// Built once, and it PANICS on a collision: two canonical names that
+// normalise to the same string are two entries that could disagree
+// about what one wire method does, decided by map iteration order.
+var byNormalised = normalisedIndex(classified)
+
+// normalisedIndex is a named function rather than an inline literal so
+// a test can hand it a colliding table and watch it refuse.
+func normalisedIndex(src map[string]Class) map[string]Class {
+	m := make(map[string]Class, len(src))
+	for name, class := range src {
+		n := normaliseMethod(name)
+		if prev, dup := m[n]; dup && prev != class {
+			panic("appserver: " + name + " normalises to an entry with a different class")
+		}
+		m[n] = class
+	}
+	return m
 }
 
-// Authenticating reports whether a request makes Codex act on the
-// account's behalf.
-func Authenticating(method string) bool {
-	_, ok := authenticating[normaliseMethod(method)]
-	return ok
+// Classify reports what a method does. Anything unlisted is unknown.
+func Classify(method string) Class {
+	if c, ok := byNormalised[normaliseMethod(method)]; ok {
+		return c
+	}
+	return ClassUnknown
 }
 
 // permitted decides whether this connection may send a request.
+//
+// One rule, stated once: a credential mutation is refused everywhere,
+// a read is allowed everywhere, and everything else -- including every
+// method nobody has classified -- needs a connection whose home has no
+// real credential to lose.
 func (c *Client) permitted(method string) error {
-	if CredentialMutating(method) {
-		return fmt.Errorf("%w: %s logs an account in or out, which cux does not do", ErrMethodNotPermitted, method)
+	// A reserved method is never SENT either.
+	//
+	// Neither is a client request in 0.146.0, so this is not reachable
+	// today — but the reservation should hold in both directions for
+	// the same reason Handle refuses it: so it survives a future server
+	// that accepts one.
+	if Reserved(method) {
+		return fmt.Errorf("%w: %s is reserved", ErrMethodNotPermitted, method)
 	}
-	if Authenticating(method) && !c.mayAuthenticate {
-		return fmt.Errorf("%w: %s would act on the account's behalf, and this connection is not permitted to authenticate", ErrMethodNotPermitted, method)
+	class := Classify(method)
+	switch class {
+	case ClassCredentialMutation:
+		return fmt.Errorf("%w: %s logs an account in or out, which cux does not do", ErrMethodNotPermitted, method)
+	case ClassReadOnly:
+		return nil
+	}
+	if !c.mayAuthenticate {
+		return fmt.Errorf("%w: %s is %s and this connection holds a credential cux does not own",
+			ErrMethodNotPermitted, method, class)
 	}
 	return nil
 }
 
 // ServerRequestHandler answers a request the server made of the client.
-//
-// Returning an error produces a JSON-RPC error response. Returning a
-// nil result with a nil error produces an empty success -- but never
-// silence: a server left waiting for a response it will never get is
-// not a safe implementation, and the app-server does wait.
 type ServerRequestHandler func(method string, params json.RawMessage) (any, error)
 
 // handlers holds the caller-registered answers to server requests.
@@ -136,14 +292,11 @@ type handlers struct {
 
 // Handle registers an answer for one server request.
 //
-// It REFUSES a reserved method rather than accepting and ignoring it.
-// Silently accepting would let a caller believe cux was answering
-// refresh requests when it was not, which is a worse failure than
-// refusing: it produces a false sense of a working integration around
-// the one credential operation that must not silently work.
-//
-// Comparison is normalised, so a near-miss spelling cannot be
-// registered either.
+// It REFUSES a reserved method rather than accepting and ignoring it:
+// silently accepting would give a caller a false sense of a working
+// integration around the one credential operation that must not
+// silently work. Comparison is normalised, so a near-miss spelling
+// cannot be registered either.
 func (c *Client) Handle(method string, fn ServerRequestHandler) error {
 	if Reserved(method) {
 		return fmt.Errorf("%w: %s", ErrReservedMethod, method)
@@ -165,4 +318,21 @@ func (c *Client) handlerFor(method string) (ServerRequestHandler, bool) {
 	defer c.handlers.mu.RUnlock()
 	fn, ok := c.handlers.m[normaliseMethod(method)]
 	return fn, ok
+}
+
+// MethodsInClass is every method classified as class, in canonical
+// spelling, sorted.
+//
+// It exists so a test can probe a whole class against a real server
+// rather than a hand-copied sample of it: the sample is what went wrong
+// the first time.
+func MethodsInClass(class Class) []string {
+	var out []string
+	for m, c := range classified {
+		if c == class {
+			out = append(out, m)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

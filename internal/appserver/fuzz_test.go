@@ -44,7 +44,7 @@ func TestNoMalformedFrameCanBreakTheConnection(t *testing.T) {
 		{"an oversized frame", append([]byte(`{"jsonrpc":"2.0","method":"x","params":"`), append(big, []byte(`"}`)...)...)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, c := newClient(t, Options{Owner: NotOwned{}})
+			f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true})
 			f.Handle("alive", func(req Frame) []Frame { return Reply(req, map[string]string{"v": "yes"}) })
 
 			if err := f.SendRaw(tc.raw); err != nil {
@@ -87,7 +87,7 @@ func TestConcurrentCallsAndNotificationsSurviveADisconnect(t *testing.T) {
 	before := runtime.NumGoroutine()
 
 	f, tr := NewFake()
-	c := New(tr, Options{Owner: NotOwned{}, NotifyBuffer: 8})
+	c := New(tr, Options{Owner: NotOwned{}, MayAuthenticate: true, NotifyBuffer: 8})
 
 	f.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"m": req.Method}) })
 
@@ -163,7 +163,7 @@ func TestConcurrentCallsAndNotificationsSurviveADisconnect(t *testing.T) {
 // Closing twice, and closing while a call is in flight, are both fine.
 func TestCloseIsIdempotentAndSafeUnderLoad(t *testing.T) {
 	f, tr := NewFake()
-	c := New(tr, Options{Owner: NotOwned{}})
+	c := New(tr, Options{Owner: NotOwned{}, MayAuthenticate: true})
 	f.Handle("hang", func(Frame) []Frame { return nil })
 
 	go func() {
@@ -191,7 +191,7 @@ func TestCloseIsIdempotentAndSafeUnderLoad(t *testing.T) {
 // The client sends exactly what the protocol expects, and nothing it
 // does not.
 func TestTheInitializeHandshakeIsWellFormed(t *testing.T) {
-	f, c := newClient(t, Options{Owner: NotOwned{}})
+	f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true})
 	f.Handle("initialize", func(req Frame) []Frame {
 		return Reply(req, map[string]string{"codexHome": "/tmp/x"})
 	})

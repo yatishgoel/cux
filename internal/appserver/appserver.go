@@ -53,6 +53,14 @@ import (
 // will read an unbounded frame can be made to exhaust memory by one
 // that misbehaves or is compromised. codex.maxAuthFile sets the
 // precedent for bounding reads of adjacent inputs in this repo.
+// maxHandlers bounds concurrent server-request handlers.
+//
+// One goroutine per server request with no limit means a server that
+// floods them spawns without end. Beyond the bound, a request is
+// refused rather than queued: an answer the server can act on beats a
+// goroutine it will wait behind.
+const maxHandlers = 32
+
 const maxFrame = 8 << 20
 
 // ErrRefreshRefused is what cux answers when the app-server asks it to

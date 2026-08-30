@@ -296,3 +296,114 @@ func TestAManagedHomeRuntimeRefusesToActOnTheAccountsBehalf(t *testing.T) {
 		t.Errorf("thread/loaded/list from a managed home: %v", err)
 	}
 }
+
+// Every method classified read-only answers a real server that has no
+// credential.
+//
+// The reason this test exists rather than a comment: the first version
+// of the table listed twenty read-only methods, four of them probed and
+// sixteen read off their names, and review found that exactly two of
+// the unprobed ones -- account/rateLimits/read and account/usage/read --
+// are refused with "codex account authentication required". A name
+// ending in "read" is not evidence. So the claim is now made by asking
+// the binary, over the whole class, and it fails if any entry is wrong.
+//
+// An empty home is the point: it is the condition under which an
+// authenticating method must fail. A method that answers here answered
+// without any credential at all.
+func TestEveryReadOnlyClassificationHoldsAgainstARealServer(t *testing.T) {
+	exe := realBinary(t)
+	home := t.TempDir()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	// A fixture home, because this connection must be allowed to send
+	// the methods under test rather than have cux's own gate answer for
+	// the server. The home is empty either way.
+	rt, err := Start(ctx, Config{
+		Exe: exe, Home: home, HomeKind: FixtureHome,
+		Transport: Stdio, ClientName: "cux-readonly-probe",
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer rt.Stop() //nolint:errcheck
+
+	for _, m := range appserver.MethodsInClass(appserver.ClassReadOnly) {
+		// Initialize and initialized are the handshake Start already
+		// performed; sending either again is not a read.
+		if m == codexproto.Initialize || m == codexproto.Initialized {
+			continue
+		}
+		err := rt.Client().Call(ctx, m, map[string]any{}, nil)
+		if err == nil {
+			continue
+		}
+		var rpc *appserver.RPCError
+		if !errors.As(err, &rpc) {
+			t.Errorf("%s: %v", m, err)
+			continue
+		}
+		msg := rpc.Message
+		switch {
+		// The exact refusal an authenticating method gives an empty
+		// home. Matched on this phrase and not on "auth" anywhere in
+		// the message: the server's unknown-variant error lists every
+		// method it has, one of which is getAuthStatus, so a substring
+		// match called four healthy entries credentialed.
+		case strings.Contains(strings.ToLower(msg), "authentication required"),
+			strings.Contains(strings.ToLower(msg), "not logged in"),
+			strings.Contains(strings.ToLower(msg), "login"):
+			t.Errorf("%s is classified read-only but the server requires a credential: %s", m, msg)
+		// Not an auth question, but the table names something this
+		// version of the server does not have -- worth knowing, and it
+		// means the entry was never actually probed.
+		case strings.Contains(msg, "unknown variant"):
+			t.Errorf("%s is classified but 0.146.0 has no such method", m)
+		default:
+			// A missing threadId or the like. The server got far enough
+			// to complain about the arguments, which it does after
+			// deciding it does not need a credential.
+			t.Logf("%s: %s (not an auth refusal; classification stands)", m, msg)
+		}
+	}
+}
+
+// No method classified authenticating answers a server that has no
+// credential.
+//
+// The mirror of the read-only probe, and it catches the drift in the
+// other direction: an entry sitting in the authenticating class that
+// the server will happily answer for free is a wrong entry too, just a
+// safe one. Sending these is safe HERE and only here -- the home is an
+// empty temp directory, so there is no credential to spend and no
+// account to bill. It is not a licence to send them from a managed one.
+func TestNoAuthenticatingClassificationAnswersAnEmptyHome(t *testing.T) {
+	exe := realBinary(t)
+	home := t.TempDir()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	rt, err := Start(ctx, Config{
+		Exe: exe, Home: home, HomeKind: FixtureHome,
+		Transport: Stdio, ClientName: "cux-auth-probe",
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer rt.Stop() //nolint:errcheck
+
+	for _, m := range appserver.MethodsInClass(appserver.ClassAuthenticating) {
+		err := rt.Client().Call(ctx, m, map[string]any{}, nil)
+		if err == nil {
+			t.Errorf("%s is classified authenticating but answered a home with no credential", m)
+			continue
+		}
+		var rpc *appserver.RPCError
+		if errors.As(err, &rpc) && strings.Contains(rpc.Message, "unknown variant") {
+			t.Errorf("%s is classified but 0.146.0 has no such method", m)
+			continue
+		}
+		t.Logf("%s: %v", m, err)
+	}
+}

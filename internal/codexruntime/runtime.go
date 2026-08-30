@@ -83,8 +83,21 @@ func (o Ownership) MayStop() bool { return o == CuxOwned }
 type HomeKind int
 
 const (
+	// UnknownHome is the zero value, and it is deliberately the most
+	// restrictive.
+	//
+	// The first version made FixtureHome the zero value — the one kind
+	// that MAY authenticate — so a Config with the field omitted
+	// compiled, ran, and produced a client permitted to send turn/start
+	// against a real rotating refresh token. Struct-literal omission is
+	// silent in Go and invisible in review.
+	//
+	// That was exactly backwards from Ownership thirty lines above,
+	// which gets it right: "the failure of forgetting has to be the
+	// safe one". Review caught the inconsistency in one package.
+	UnknownHome HomeKind = iota
 	// FixtureHome holds no real credential. Everything is permitted.
-	FixtureHome HomeKind = iota
+	FixtureHome
 	// ManagedHome is a cux-managed slot holding a COPY of a rotating
 	// refresh token. app-server may start and non-authenticating
 	// operations may run; an authenticated turn may not, until refresh
@@ -98,12 +111,14 @@ const (
 
 func (k HomeKind) String() string {
 	switch k {
+	case FixtureHome:
+		return "fixture"
 	case ManagedHome:
 		return "managed"
 	case NativeHome:
 		return "native"
 	}
-	return "fixture"
+	return "unstated"
 }
 
 // MayAuthenticate reports whether requests that act on the account's
@@ -121,6 +136,7 @@ func (k HomeKind) String() string {
 // fake server. A managed home may NOT — it holds a copy of a rotating
 // token whose ownership Phase 7.5 explicitly did not establish. Nor may
 // the native home, which is a discovery oracle and not cux's runtime.
+// Nor may an UNSTATED one, which is the zero value.
 func (k HomeKind) MayAuthenticate() bool { return k == FixtureHome }
 
 // ErrNotOurs means cux was asked to stop a server it does not own.
@@ -224,6 +240,10 @@ func containedIn(root, dir string) error {
 // describeHome is used in diagnostics. It names the KIND, never the
 // path: a managed home's path contains an email address.
 func describeHome(k HomeKind, home string) string {
+	// Only an EXPLICIT fixture gets its path named. An unstated kind is
+	// treated like a real one: review pointed out that a managed home
+	// defaulted to the zero value would otherwise leak its basename,
+	// which contains an email address, into every start error.
 	if k == FixtureHome {
 		return "fixture home " + filepath.Base(strings.TrimSuffix(home, string(filepath.Separator)))
 	}

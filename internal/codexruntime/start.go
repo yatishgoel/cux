@@ -130,6 +130,14 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 	if cfg.Home == "" {
 		return nil, errors.New("codexruntime: no CODEX_HOME was given")
 	}
+	// A Config that did not say what kind of home this is does not get
+	// one guessed for it. The zero value is already the restrictive
+	// one, so this is belt and braces — but a caller who forgot should
+	// be told, not silently given the safe default and left believing
+	// they configured something.
+	if cfg.HomeKind == UnknownHome {
+		return nil, errors.New("codexruntime: the Config does not say whether this is a fixture, managed or native home")
+	}
 	if cfg.StartTimeout <= 0 {
 		cfg.StartTimeout = 30 * time.Second
 	}
@@ -252,14 +260,27 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 // never terminate it or remove its socket. There is no route from here
 // to CuxOwned, because "cux can connect to it" is not evidence about
 // who started it.
-func Adopt(client *appserver.Client, home string, kind HomeKind) *Runtime {
+//
+// It REFUSES a client whose permissions disagree with the home kind.
+// Review found the first version storing a kind it could not enforce:
+// Adopt(c, home, NativeHome) with a client built MayAuthenticate:true
+// produced a runtime reporting the most restrictive kind on a
+// connection that would happily send turn/start against ~/.codex.
+// HomeKind() reads as a safety property, so it has to be one.
+func Adopt(client *appserver.Client, home string, kind HomeKind) (*Runtime, error) {
+	if kind == UnknownHome {
+		return nil, errors.New("codexruntime: adopting a server needs the kind of home it serves")
+	}
+	if client != nil && client.MayAuthenticate() != kind.MayAuthenticate() {
+		return nil, fmt.Errorf("codexruntime: the client's permissions disagree with a %s home", kind)
+	}
 	return &Runtime{
 		cfg:       Config{Home: home, HomeKind: kind},
 		ownership: External,
 		client:    client,
 		startedAt: time.Now(),
 		done:      make(chan struct{}),
-	}
+	}, nil
 }
 
 func (r *Runtime) initialize(ctx context.Context) error {
