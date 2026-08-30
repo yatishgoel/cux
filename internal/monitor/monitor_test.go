@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -516,6 +517,58 @@ func TestEveryCachedAccountIsClaudeWhileReadersDoNotNamespace(t *testing.T) {
 		}
 		if got := usage.CacheKeyFor(id, a.CacheKey()); got != a.CacheKey() {
 			t.Errorf("account %+v: key %q != un-namespaced %q", a, got, a.CacheKey())
+		}
+	}
+}
+
+// isolateMonitor gives a test its own cux root.
+func isolateMonitor(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, ".local", "share"))
+}
+
+// An abandoned refresh stops instead of finishing every account.
+//
+// #120: the startup warm-up was a bare goroutine that outlived the Run
+// that started it -- still holding the usage lock, still writing the
+// cache after its caller was gone. Phase 9 makes that worse than
+// untidy, because an active slot means a Codex process rewriting
+// auth.json in the same home this refresh reads.
+func TestAnAbandonedRefreshStopsBetweenAccounts(t *testing.T) {
+	isolateMonitor(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, errs := RefreshAllCoalescedContext(ctx, 0)
+	var found bool
+	for _, err := range errs {
+		if errors.Is(err, context.Canceled) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("an abandoned refresh reported no cancellation: %v", errs)
+	}
+}
+
+// A refresh with a live context is not affected.
+//
+// The pair matters: "it stopped" alone would also be true of a function
+// that never runs.
+func TestALiveContextRefreshesNormally(t *testing.T) {
+	isolateMonitor(t)
+
+	if _, errs := RefreshAllCoalescedContext(context.Background(), 0); len(errs) > 0 {
+		// No accounts configured, so no per-account errors are
+		// expected; a cancellation error certainly is not.
+		for _, err := range errs {
+			if errors.Is(err, context.Canceled) {
+				t.Fatalf("a live refresh reported cancellation: %v", err)
+			}
 		}
 	}
 }

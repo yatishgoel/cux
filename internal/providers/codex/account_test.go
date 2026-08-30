@@ -1236,3 +1236,45 @@ func TestAByteOrderMarkDoesNotHideTheFirstSetting(t *testing.T) {
 		t.Fatalf("err = %v, want ErrCredentialsNotInFile — a BOM hid the setting", err)
 	}
 }
+
+// A credential caught mid-rewrite is unreadable, never "logged out"
+// and never a different account.
+//
+// This is the Phase 9 invariant for an ACTIVE slot: Codex rotates the
+// refresh token by truncating auth.json and writing into it, so there
+// is a real window in which a reader sees zero bytes or half a
+// document. "Not logged in" and "a different account" are both ANSWERS,
+// and cux acts on answers -- one could demote a slot or orphan an
+// ownership claim. "I could not read this" is not an answer.
+//
+// See docs/codex-credential-concurrency.md.
+func TestACredentialCaughtMidRewriteIsUnreadableNotLoggedOut(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"the truncate half of truncate-then-write", ""},
+		{"half a document", `{"tokens":{"id_token":"eyJ`},
+		{"a document that stops mid-string", `{"OPENAI_API_KEY":null,"tokens":{"access_tok`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			_, err := AccountIn(ctx, home)
+			if err == nil {
+				t.Fatal("a half-written credential was read as a login")
+			}
+			if errors.Is(err, ErrNotLoggedIn) {
+				t.Error("a half-written credential was reported as logged out; a caller would demote the slot")
+			}
+			if errors.Is(err, ErrNoAccountIdentity) {
+				t.Error("a half-written credential was reported as carrying no identity")
+			}
+		})
+	}
+}

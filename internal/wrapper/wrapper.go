@@ -215,7 +215,37 @@ func Run(pctx provider.Context, rt Runtime, ss Sessions, es EventSource, argv []
 		// terminals start together this is the burst that 429s the usage
 		// endpoint (#39), and a reading a sibling took seconds ago is
 		// exactly as good for a first-turn warm-up.
-		go func() { _, _ = monitor.RefreshAllCoalesced(refreshCoalesceWindow) }()
+		//
+		// Bounded to Run's lifetime (#120). The first version was a bare
+		// goroutine, so a Run that returned early -- the child failing to
+		// exec is the ordinary case -- left it loading the cache, polling
+		// the network and writing usage-cache.json after its caller was
+		// gone. Phase 9 made that worse than untidy: an active slot means
+		// a Codex process rewriting auth.json in the same home this
+		// refresh reads, and the writer cux most wants to reason about is
+		// the one still running after nobody is watching.
+		//
+		// Cancelled, then WAITED for with a bound. Cancelling without
+		// waiting leaves the same goroutine; waiting without a bound
+		// makes exit hostage to a slow network poll.
+		warmUpDone := make(chan struct{})
+		warmUpCtx, cancelWarmUp := context.WithCancel(context.Background())
+		go func() {
+			defer close(warmUpDone)
+			_, _ = monitor.RefreshAllCoalescedContext(warmUpCtx, refreshCoalesceWindow)
+		}()
+		defer func() {
+			cancelWarmUp()
+			select {
+			case <-warmUpDone:
+			case <-time.After(warmUpDrainLimit):
+				// It did not stop in time. Reported nowhere and
+				// deliberately: this is a best-effort warm-up whose
+				// result nothing waits on, and a message on the way out
+				// of a wrapper that has already printed the child's exit
+				// is noise. What matters is that Run does not block.
+			}
+		}()
 	}
 
 	var resumeRetryPending bool
@@ -1274,6 +1304,16 @@ const (
 	// well under waitPollInterval so no freshness-sensitive caller could
 	// ever be starved of a current reading by coalescing.
 	refreshCoalesceWindow = 20 * time.Second
+
+	// warmUpDrainLimit bounds how long Run waits for the startup usage
+	// warm-up after cancelling it (#120).
+	//
+	// Short, because nothing waits on the result: the value is a cache
+	// entry the next turn would have refreshed anyway. Non-zero,
+	// because the goroutine holds the usage lock and writes the cache,
+	// and a wrapper that exits while that is in flight is the shape
+	// that produced the cross-test cache corruption the issue records.
+	warmUpDrainLimit = 2 * time.Second
 
 	// idleCheckInterval is how often an otherwise-quiet wrapper evaluates
 	// itself for idle migration. The signal poll runs every 100 ms; this
