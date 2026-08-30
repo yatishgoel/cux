@@ -3,8 +3,8 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 580,
-    "UNRESOLVED": 8,
+    "INTENDED": 600,
+    "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
   "behaviors": [
@@ -2859,10 +2859,10 @@
     {
       "id": "CAPBRIDGE-001",
       "area": "provider",
-      "classification": "UNRESOLVED",
-      "test": "internal/provider.TestNoCapabilityIsResolvedByAProbeYet",
-      "source": "provider.RuntimeProbed",
-      "future_phase": 7
+      "classification": "INTENDED",
+      "test": "internal/provider.TestTheCapabilityBridgeCanOnlyRefute",
+      "source": "codex.Resolve",
+      "future_phase": 8
     },
     {
       "id": "STATUS-010",
@@ -4838,6 +4838,158 @@
       "classification": "INTENDED",
       "test": "internal/codexruntime.TestASecondClientCanConnectToOneAppServer",
       "source": "codexruntime.Peer.ClaimedHome",
+      "future_phase": 8
+    },
+    {
+      "id": "CAPBRIDGE-002",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestResolveNeverUpgradesACapability",
+      "source": "codex.Resolve",
+      "future_phase": 8
+    },
+    {
+      "id": "CAPBRIDGE-003",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestResolveRefutesACapabilityWhoseFeatureIsGone",
+      "source": "codex.refutedBy",
+      "future_phase": 8
+    },
+    {
+      "id": "CAPBRIDGE-004",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestResolveWithNoBinaryAnswersUnresolved",
+      "source": "codex.Resolve",
+      "future_phase": 8
+    },
+    {
+      "id": "CAPBRIDGE-005",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestResolveDoesNotAddCapabilities",
+      "source": "codex.Resolve",
+      "future_phase": 8
+    },
+    {
+      "id": "CAP-020",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/provider.TestTheCapabilityBridgeCanOnlyRefute",
+      "source": "provider.codexCapabilities",
+      "future_phase": 8
+    },
+    {
+      "id": "CAP-021",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/provider.TestCodexCapabilitiesAreProbedNotAsserted",
+      "source": "provider.codexCapabilities",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-014",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestRolloutsReadsSessionsFromDisk",
+      "source": "codexthreads.Rollouts",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-015",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestTheIdComesFromTheMetadataNotTheName",
+      "source": "codexthreads.readRollout",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-016",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestAnUnreadableRolloutIsCountedNotFatal",
+      "source": "codexthreads.Rollouts",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXTHREAD-017",
+      "area": "codexthreads",
+      "classification": "INTENDED",
+      "test": "internal/codexthreads.TestAHomeWithNoSessionsIsEmptyNotAnError",
+      "source": "codexthreads.Rollouts",
+      "future_phase": 8
+    },
+    {
+      "id": "STATUS-016",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "internal/status.TestTheReportResolvesCapabilitiesAgainstTheInstallation",
+      "source": "status.CodexReporter.Report",
+      "future_phase": 8
+    },
+    {
+      "id": "STATUS-017",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "internal/status.TestAFailedResolutionIsReported",
+      "source": "status.CodexReporter.Report",
+      "future_phase": 8
+    },
+    {
+      "id": "STATUS-018",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "internal/status.TestCodexAlwaysStatesThatCuxCannotDriveIt",
+      "source": "status.controlNote",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXSLOT-034",
+      "area": "cmd/cux",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestThereIsNoCodexRunCommand",
+      "source": "cmd/cux.codexUsage",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXSLOT-035",
+      "area": "cmd/cux",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestSessionsRequiresASlot",
+      "source": "cmd/cux.cmdCodexSessions",
+      "future_phase": 8
+    },
+    {
+      "id": "SAFETY-008",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestNoSabotageIsInTheTreeRightNow",
+      "source": "scripts/sabotage.markerFile",
+      "future_phase": 8
+    },
+    {
+      "id": "AUDIT-002",
+      "area": "docs",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestEveryNamedTestExists",
+      "source": "docs/phase8-audit.md",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-036",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAMissingRefreshOwnerIsTreatedAsNotOwned",
+      "source": "appserver.New",
+      "future_phase": 8
+    },
+    {
+      "id": "SAFETY-009",
+      "area": "inventory",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestNoSabotageIsInTheTreeRightNow",
+      "source": "scripts/sabotage.cleanup",
       "future_phase": 8
     }
   ]

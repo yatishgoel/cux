@@ -75,6 +75,13 @@ func (o outcome) String() string {
 	return "INCONCLUSIVE"
 }
 
+// markerFile says a sabotage run is in progress.
+//
+// Not under .git and not a dotfile the tooling ignores: it must be
+// visible to `git status` too, so a human who commits mid-run sees it
+// in the staged list.
+const markerFile = "SABOTAGE-IN-PROGRESS"
+
 func main() {
 	root, err := repoRoot()
 	if err != nil {
@@ -102,13 +109,34 @@ func main() {
 		fail(fmt.Errorf("working tree is dirty; refusing to edit files it would then restore:\n%s", out))
 	}
 
+	// A marker, for the whole length of the run.
+	//
+	// The tree is deliberately mutated between the apply and the
+	// restore, and anything that reads the tree in that window sees a
+	// sabotage as though it were the code. That is not hypothetical: a
+	// commit made while this was running in the background swept
+	// `_ = sess.Reserve` into the repository, disabling the ownership
+	// reservation that stops two cux roots capturing one credential.
+	// The suite caught it, but only because CI ran later.
+	//
+	// TestNoSabotageIsInTheTreeRightNow fails while this file exists,
+	// so any test run -- and so any commit whose suite is run -- in that
+	// window fails loudly instead of passing on sabotaged code.
+	markerText := "A sabotage run is in progress. The working tree is not the code.\n" +
+		"Delete this file only if no sabotage run is going.\n"
+	if err := os.WriteFile(filepath.Join(root, markerFile), []byte(markerText), 0o600); err != nil {
+		fail(err)
+	}
+
 	// Restore on any exit path, including Ctrl-C. A sabotage left in
 	// the tree is a booby trap for whoever runs the next command.
 	restore := func() { _, _ = run(root, "git", "checkout", "--", ".") }
+	clearMarker := func() { _ = os.Remove(filepath.Join(root, markerFile)) }
+	cleanup = func() { restore(); clearMarker() }
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() { <-sig; restore(); os.Exit(130) }()
-	defer restore()
+	go func() { <-sig; cleanup(); os.Exit(130) }()
+	defer cleanup()
 
 	var results []string
 	counts := map[outcome]int{}
@@ -132,7 +160,7 @@ func main() {
 	if counts[survived] > 0 || counts[inconclusive] > 0 {
 		fmt.Println("\nA survivor means the property is not covered by a test.")
 		fmt.Println("An inconclusive means the sabotage did not compile and proved nothing.")
-		os.Exit(1)
+		exit(1)
 	}
 }
 
@@ -200,7 +228,23 @@ func lastLine(out string) string {
 	return lines[len(lines)-1]
 }
 
+// cleanup undoes what a run leaves behind.
+//
+// A package-level hook rather than a defer, because every exit here is
+// os.Exit, which does not run defers -- and the first version proved
+// that the hard way: the survivors path exited straight past the
+// deferred clearMarker and left SABOTAGE-IN-PROGRESS in the tree, so
+// the very guard added to catch a mid-run commit then failed every
+// later test run. A cleanup that only runs on the happy path is not a
+// cleanup.
+var cleanup = func() {}
+
+func exit(code int) {
+	cleanup()
+	os.Exit(code)
+}
+
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "sabotage:", err)
-	os.Exit(1)
+	exit(1)
 }

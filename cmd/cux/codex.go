@@ -12,11 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 	"unicode"
 
 	"github.com/yatishgoel/cux/internal/codexcapture"
 	"github.com/yatishgoel/cux/internal/codexslots"
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/codexthreads"
 	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/provider"
 )
@@ -47,6 +49,8 @@ func cmdCodex(args []string) {
 		cmdCodexAlias(rest)
 	case "remove", "rm":
 		cmdCodexRemove(rest)
+	case "sessions":
+		cmdCodexSessions(args[1:])
 	case "ownership":
 		cmdCodexOwnership(rest)
 	case "help", "--help", "-h":
@@ -63,9 +67,13 @@ const codexUsage = `usage: cux codex <command>
   list [--json]        show every managed Codex slot, including broken ones
   alias <slot> [name]  name a slot, or clear its name when name is omitted
   remove <slot>        delete cux's copy of a slot's login
+  sessions --slot <n>  list the Codex sessions written under a slot's home
   ownership [--json]   show which cux installation owns each account
   ownership --release <account-id>
                        forcibly clear a claim whose owner is unreachable
+
+sessions reads the rollout files Codex wrote; it starts nothing and sends
+nothing. There is no command that makes Codex take a turn.
 
 Adding copies ~/.codex/auth.json; it never moves it, and you stay logged
 in to Codex. Removing deletes only the directory cux created for it.
@@ -505,4 +513,111 @@ func forceRelease(dir, accountID string) {
 	fmt.Printf("\nIf that installation still holds a copy of this login, TWO copies of one\n")
 	fmt.Printf("rotating token now exist. Whichever refreshes first signs the other out,\n")
 	fmt.Printf("and your native ~/.codex login with it. Remove the slot there if it is\nstill reachable.\n")
+}
+
+// cmdCodexSessions lists a managed slot's Codex sessions.
+//
+// # Why this reads files instead of asking a server
+//
+// 8G established that thread/list and thread/loaded/list answer
+// different questions: one is what a running app-server holds in
+// memory, the other is what is on disk. This reads the disk, and the
+// choice is a safety one, not a convenience one.
+//
+// Starting an app-server against a home that holds a REAL credential
+// has not been shown to leave that credential alone. Codex's refresh
+// tokens rotate and are single-use, so a server that refreshed on
+// startup would invalidate the token the native ~/.codex still holds --
+// logging the user out of their own Codex, with cux's copy the only
+// survivor. Proving it does not happen means doing it once against a
+// real credential, which is the experiment that causes the harm it is
+// testing for.
+//
+// So there is no --live flag, and there is no `cux codex run`. What
+// cux can do safely with a managed home today is read what Codex
+// already wrote there.
+func cmdCodexSessions(args []string) {
+	fs := flag.NewFlagSet("cux codex sessions", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "machine-readable output")
+	slot := fs.Int("slot", 0, "which managed slot to read")
+	_ = fs.Parse(args)
+
+	if *slot <= 0 {
+		fmt.Fprint(os.Stderr, "usage: cux codex sessions --slot <n> [--json]\n\n"+
+			"There is no default. cux reads the home of the slot you name and never\n"+
+			"the native ~/.codex, which is not cux's to enumerate.\n")
+		os.Exit(2)
+	}
+
+	entries, err := codexslots.List()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cux codex sessions: %v\n", err)
+		os.Exit(1)
+	}
+	var home string
+	for _, e := range entries {
+		if e.Slot.Slot == *slot {
+			if !e.Present {
+				fmt.Fprintf(os.Stderr, "cux codex sessions: slot %d has no home on disk\n", *slot)
+				os.Exit(1)
+			}
+			home = e.Home
+		}
+	}
+	if home == "" {
+		fmt.Fprintf(os.Stderr, "cux codex sessions: there is no slot %d\n", *slot)
+		os.Exit(1)
+	}
+
+	rollouts, readErr := codexthreads.Rollouts(home)
+	// A partial answer is printed AND reported. Printing nothing because
+	// one file is corrupt loses the other four hundred; printing them
+	// silently tells the reader a number that is not the truth.
+	if readErr != nil {
+		fmt.Fprintf(os.Stderr, "cux codex sessions: %v\n", readErr)
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		out := make([]map[string]any, 0, len(rollouts))
+		for _, r := range rollouts {
+			out = append(out, map[string]any{
+				"id": r.ID, "path": r.Path, "cwd": r.CWD,
+				"originator": r.Originator, "cliVersion": r.CLIVersion,
+				"startedAt": r.Started.Format(time.RFC3339),
+			})
+		}
+		if err := enc.Encode(map[string]any{"slot": *slot, "source": "rollouts-on-disk", "sessions": out}); err != nil {
+			fmt.Fprintf(os.Stderr, "cux codex sessions: %v\n", err)
+			os.Exit(1)
+		}
+		if readErr != nil {
+			os.Exit(1)
+		}
+		return
+	}
+
+	if len(rollouts) == 0 {
+		fmt.Printf("slot %d has no Codex sessions on disk\n", *slot)
+		if readErr != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	for _, r := range rollouts {
+		when := "unknown time"
+		if !r.Started.IsZero() {
+			when = r.Started.Local().Format("2006-01-02 15:04")
+		}
+		fmt.Printf("%s  %s  %s  %s\n", r.ID, when, r.Originator, r.CWD)
+	}
+	// Said every time, because the number above is the on-disk count and
+	// a reader has no way to know that a live app-server would answer a
+	// different question.
+	fmt.Printf("\n%d session(s) Codex wrote under slot %d. These are rollouts on disk;\n"+
+		"a running Codex may hold threads that have not been written yet.\n", len(rollouts), *slot)
+	if readErr != nil {
+		os.Exit(1)
+	}
 }

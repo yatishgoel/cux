@@ -842,3 +842,34 @@ func TestServerRequestHandlersAreBounded(t *testing.T) {
 		t.Fatal("the refresh refusal was starved by a handler flood")
 	}
 }
+
+// A caller who never said who owns the refresh lifecycle has not
+// thereby granted permission.
+//
+// New replaces a nil Owner with NotOwned. Without that the field stays
+// a nil interface and the refusal path — the safest path in the package
+// — becomes a nil dereference. Sabotage found this claim had no test:
+// every other test in this file passes an Owner, so forgetting one was
+// exactly the case nobody exercised.
+func TestAMissingRefreshOwnerIsTreatedAsNotOwned(t *testing.T) {
+	f, c := newClient(t, Options{}) // no Owner at all
+
+	if c.owner == nil {
+		t.Fatal("a client built without an Owner kept a nil one; the refusal path is a nil dereference")
+	}
+	if c.owner.MayRefresh() {
+		t.Fatal("a client built without an Owner may refresh")
+	}
+
+	// And it behaves that way rather than merely reporting it.
+	if err := f.AskClient("r1", codexproto.AuthTokensRefresh, map[string]any{"reason": "unauthorized"}); err != nil {
+		t.Fatal(err)
+	}
+	fr := waitForReply(t, f, `"r1"`)
+	if fr.Error == nil {
+		t.Fatal("a client with no stated owner answered a refresh request")
+	}
+	if fr.Result != nil {
+		t.Errorf("the refusal carried a result: %s", fr.Result)
+	}
+}

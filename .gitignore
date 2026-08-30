@@ -24,3 +24,8 @@ PLAN.md
 PROGRESS.md
 /.ccache
 /.gocache
+
+# Written by scripts/sabotage for the length of a run. Ignored so it is
+# never committed; TestNoSabotageIsInTheTreeRightNow is what makes its
+# presence fail the suite.
+SABOTAGE-IN-PROGRESS
