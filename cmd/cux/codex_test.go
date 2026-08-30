@@ -94,10 +94,19 @@ func TestTheCustodyColumnClaimsOnlyWhatIsEstablished(t *testing.T) {
 			t.Errorf("custody %+v reads %q, want it to start with \"held\"", c, got)
 		}
 	}
-	// Only the fact itself may produce the strong word.
-	owned := codexstore.Custody{Captured: true, IdentityVerified: true, RefreshOwned: true}
-	if got := custodyCell(owned); got != "owned" {
-		t.Errorf("established ownership reads %q", got)
+	// Only a slot Codex logged into gets the strong word, and the word
+	// is "active" -- cux never owns a refresh lifecycle, so "owned"
+	// would name a thing that does not exist.
+	active := codexstore.Custody{Captured: true, IdentityVerified: true,
+		Origin: codexstore.OriginLoggedInSlot, Authority: codexstore.AuthorityCodexInSlot}
+	if got := custodyCell(active); got != "active" {
+		t.Errorf("a slot Codex logged into reads %q, want \"active\"", got)
+	}
+	// A copy of the native credential never does, however verified.
+	copied := codexstore.Custody{Captured: true, IdentityVerified: true, AccessTokenUsable: true,
+		Origin: codexstore.OriginCopiedNative, Authority: codexstore.AuthorityNativeHome}
+	if got := custodyCell(copied); got[:4] != "held" {
+		t.Errorf("a working copy of the native credential reads %q, want it held", got)
 	}
 }
 

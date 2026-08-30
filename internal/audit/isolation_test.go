@@ -232,7 +232,7 @@ func TestTheStoreHoldsNoTokenFieldAtAll(t *testing.T) {
 		"workspaceId": true, "email": true, "home": true, "alias": true,
 		"addedAt": true, "lastUsed": true, "custody": true, "captured": true,
 		"identityVerified": true, "accessTokenUsable": true,
-		"refreshOwned": true, "verifiedAt": true,
+		"loginOrigin": true, "refreshAuthority": true, "verifiedAt": true,
 	}
 	var walk func(any)
 	walk = func(v any) {

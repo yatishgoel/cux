@@ -154,10 +154,17 @@ type slotJSON struct {
 // custody is the four facts, printed as four facts. Collapsing them to
 // one "ok" is what makes a holder look like an owner.
 type custody struct {
-	Captured          bool `json:"captured"`
-	IdentityVerified  bool `json:"identityVerified"`
-	AccessTokenUsable bool `json:"accessTokenUsable"`
-	RefreshOwned      bool `json:"refreshOwned"`
+	Captured          bool   `json:"captured"`
+	IdentityVerified  bool   `json:"identityVerified"`
+	AccessTokenUsable bool   `json:"accessTokenUsable"`
+	LoginOrigin       string `json:"loginOrigin,omitempty"`
+	RefreshAuthority  string `json:"refreshAuthority,omitempty"`
+	// Active is the derived answer, emitted alongside the facts it is
+	// derived from. A consumer that recomputed it from loginOrigin and
+	// refreshAuthority would be reimplementing the rule that decides
+	// whether a credential may be used, in a language cux does not
+	// control.
+	Active bool `json:"active"`
 }
 
 func cmdCodexList(args []string) {
@@ -181,7 +188,9 @@ func cmdCodexList(args []string) {
 					Captured:          e.Slot.Custody.Captured,
 					IdentityVerified:  e.Slot.Custody.IdentityVerified,
 					AccessTokenUsable: e.Slot.Custody.AccessTokenUsable,
-					RefreshOwned:      e.Slot.Custody.RefreshOwned,
+					LoginOrigin:       string(e.Slot.Custody.Origin),
+					RefreshAuthority:  string(e.Slot.Custody.Authority),
+					Active:            e.Slot.Custody.Active(),
 				},
 			}
 			for _, p := range e.Problems {
@@ -235,14 +244,26 @@ func homeCell(e codexslots.Entry) string {
 //
 // "held" rather than "ok" or "owned" on purpose. After a capture there
 // are two copies of one rotating refresh token on the machine, cux has
-// not tried the token and has not established that it is the owner —
-// and a column that said "ok" would be claiming both.
+// not tried the token, and the OWNER of that token is still the native
+// home — a column that said "ok" would be claiming otherwise.
+//
+// "active" is the one word that means authenticated work is allowed,
+// and only a slot Codex logged into gets it. Phase 9 separated the two
+// because before it they were both just "managed".
 func custodyCell(c codexstore.Custody) string {
 	switch {
 	case !c.Captured:
 		return "not captured"
-	case c.RefreshOwned:
-		return "owned"
+	case c.Active():
+		return "active"
+	case c.Authority == codexstore.AuthorityConflicted:
+		return "held, refresh authority unclear"
+	case c.Origin == codexstore.OriginLoggedInSlot:
+		// Logged in but not active: identity unverified, or an
+		// activation that did not finish. Not "active", and not a bare
+		// "held" either, because the difference matters to whoever has
+		// to fix it.
+		return "held, login incomplete"
 	case c.AccessTokenUsable:
 		return "held, token works"
 	case c.IdentityVerified:

@@ -107,9 +107,74 @@ var ErrAccountAlreadyManaged = errors.New("codexstore: that Codex account is alr
 // the first account's rotating refresh token is destroyed.
 var ErrHomeAlreadyUsed = errors.New("codexstore: another slot already uses that managed home")
 
+// LoginOrigin says where a slot's credential material came from.
+//
+// It is the field that decides whether a slot may ever authenticate,
+// so it is a stated origin rather than something inferred from what is
+// on disk. Two auth.json files look identical; what separates them is
+// whether Codex issued this one for this home.
+type LoginOrigin string
+
+const (
+	// OriginUnknown is the zero value. A slot whose origin nobody
+	// recorded is not treated as anything better.
+	OriginUnknown LoginOrigin = ""
+
+	// OriginCopiedNative is a copy of the machine's native ~/.codex
+	// credential, taken by `cux codex add`.
+	//
+	// The native home is still the owner of that rotating token. The
+	// copy is a SECOND holder, and Codex's refresh writes whichever
+	// home refreshed first -- so a copy that authenticates can sign the
+	// user out of their own Codex. A slot with this origin is never
+	// active.
+	OriginCopiedNative LoginOrigin = "copied-native"
+
+	// OriginLoggedInSlot means the official `codex login` ran with
+	// CODEX_HOME set to this slot's home, and Codex wrote the result.
+	//
+	// The token was issued by an authorization_code exchange for this
+	// home. Codex owns its rotation and writes it back to this home;
+	// see docs/adr/codex-refresh-custody.md.
+	OriginLoggedInSlot LoginOrigin = "logged-in-slot"
+
+	// OriginExternalTokens is credential material that arrived some
+	// other way -- placed by hand, restored from a backup, written by a
+	// future import path. Recorded rather than guessed at, and not
+	// active.
+	OriginExternalTokens LoginOrigin = "external-tokens"
+)
+
+// RefreshAuthority says who rotates this slot's refresh token.
+//
+// Never cux. The type still has to name the possibilities, because
+// "cux is not the owner" is only meaningful next to "somebody is".
+type RefreshAuthority string
+
+const (
+	// AuthorityUnestablished is the zero value: nobody has determined
+	// who owns this lifecycle, so nothing may authenticate.
+	AuthorityUnestablished RefreshAuthority = ""
+
+	// AuthorityCodexInSlot means the Codex process running against this
+	// home owns the rotation, because Codex issued the grant into this
+	// home and its AuthManager writes back to it.
+	//
+	// This is the only value that permits authenticated runtime.
+	AuthorityCodexInSlot RefreshAuthority = "codex-in-slot"
+
+	// AuthorityNativeHome means the token here is a copy and the
+	// machine's ~/.codex is the real owner.
+	AuthorityNativeHome RefreshAuthority = "native-home"
+
+	// AuthorityConflicted means two writers are possible and cux cannot
+	// say which wins. Fail closed, and say so.
+	AuthorityConflicted RefreshAuthority = "conflicted"
+)
+
 // Custody is how far cux has got with one slot's credentials.
 //
-// Four facts, not one boolean, because they fail differently:
+// Facts, not one boolean, because they fail differently:
 //
 //   - Captured says bytes were copied. It says nothing about whether
 //     they name the right account or still work.
@@ -119,18 +184,21 @@ var ErrHomeAlreadyUsed = errors.New("codexstore: another slot already uses that 
 //   - AccessTokenUsable says the stored token authenticated at
 //     VerifiedAt. It goes stale on its own; it is a timestamped
 //     observation, not a property.
-//   - RefreshOwned says cux believes it is the sole writer of this
-//     refresh lifecycle.
+//   - Origin says where the material came from, and Authority says who
+//     rotates it. Together they are what decides whether this slot may
+//     authenticate -- see Active.
 //
-// That last one cannot be PROVEN without spending a single-use refresh
-// token, which is precisely what must not happen implicitly. It is an
-// operational assertion — one managed home, one owner — and it is
-// recorded as such rather than inferred from a successful copy.
+// RefreshOwned is deliberately absent. Phase 9 established that cux
+// never owns a Codex refresh lifecycle: the only mode in which a client
+// rotates Codex's tokens is entered through account/login/start, which
+// cux refuses on every connection. A field that could only ever be
+// false is a field somebody eventually sets to true.
 type Custody struct {
-	Captured          bool `json:"captured"`
-	IdentityVerified  bool `json:"identityVerified"`
-	AccessTokenUsable bool `json:"accessTokenUsable"`
-	RefreshOwned      bool `json:"refreshOwned"`
+	Captured          bool             `json:"captured"`
+	IdentityVerified  bool             `json:"identityVerified"`
+	AccessTokenUsable bool             `json:"accessTokenUsable"`
+	Origin            LoginOrigin      `json:"loginOrigin,omitempty"`
+	Authority         RefreshAuthority `json:"refreshAuthority,omitempty"`
 	// VerifiedAt dates the most recent of IdentityVerified and
 	// AccessTokenUsable. It does NOT date one of them specifically:
 	// a capture sets it alongside IdentityVerified while leaving
@@ -138,6 +206,26 @@ type Custody struct {
 	// booleans as saying which fact it belongs to.
 	VerifiedAt time.Time `json:"verifiedAt,omitempty"`
 }
+
+// Active reports whether this slot may be used for authenticated work.
+//
+// Every condition, every time, and stated positively rather than as a
+// list of disqualifications: a new origin added later is inactive until
+// somebody adds it here on purpose, which is the direction a mistake
+// should fall.
+//
+// A HELD slot -- captured, identity verified, useful for inspection and
+// status -- fails this. That is the point of the distinction: the two
+// were both called "managed" before Phase 9, and the word hid the only
+// difference that matters.
+func (c Custody) Active() bool {
+	return c.Origin == OriginLoggedInSlot &&
+		c.Authority == AuthorityCodexInSlot &&
+		c.IdentityVerified
+}
+
+// Held reports whether cux holds credential material it may not use.
+func (c Custody) Held() bool { return c.Captured && !c.Active() }
 
 // Slot is one managed Codex account.
 type Slot struct {
@@ -694,7 +782,7 @@ func samePath(a, b string) bool {
 
 // check refuses a custody record that claims something it cannot have.
 //
-// The four facts are only worth keeping apart if they are trusted, and
+// The facts are only worth keeping apart if they are trusted, and
 // they are read from a file a user can edit and a sync tool can merge.
 // Review of #114 loaded a store claiming refreshOwned with captured
 // false — cux holding a credential it never took — and nothing objected.
@@ -710,7 +798,7 @@ func samePath(a, b string) bool {
 // damage that produce impossible combinations, which is the same job
 // the duplicate-slot check does.
 func (c Custody) check() error {
-	if !c.Captured && (c.IdentityVerified || c.AccessTokenUsable || c.RefreshOwned) {
+	if !c.Captured && (c.IdentityVerified || c.AccessTokenUsable || c.Origin != OriginUnknown) {
 		return errors.New("custody claims a credential that was never captured")
 	}
 	if c.AccessTokenUsable && !c.IdentityVerified {
@@ -721,6 +809,29 @@ func (c Custody) check() error {
 	}
 	if c.VerifiedAt.IsZero() && (c.IdentityVerified || c.AccessTokenUsable) {
 		return errors.New("custody claims a verification with no time")
+	}
+	// Origin and Authority must agree.
+	//
+	// Not decoration: a store that says "this came from a copy of the
+	// native home" and "Codex in this slot owns the rotation" is
+	// claiming the one combination that authorises authenticated work
+	// on a credential whose owner is somebody else's home. That is the
+	// duplicate-writer catastrophe with a tidy record in front of it.
+	switch c.Origin {
+	case OriginLoggedInSlot:
+		if c.Authority != AuthorityCodexInSlot && c.Authority != AuthorityConflicted {
+			return errors.New("custody says the slot was logged into but does not say Codex owns its refresh")
+		}
+	case OriginCopiedNative, OriginExternalTokens:
+		if c.Authority == AuthorityCodexInSlot {
+			return errors.New("custody claims Codex owns a refresh lifecycle for credentials it did not issue into this home")
+		}
+	case OriginUnknown:
+		if c.Authority != AuthorityUnestablished {
+			return errors.New("custody names a refresh authority for material of unknown origin")
+		}
+	default:
+		return errors.New("custody names an origin cux does not recognise")
 	}
 	return nil
 }

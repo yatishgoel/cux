@@ -87,7 +87,7 @@ func TestCustodyIsFourFactsNotOne(t *testing.T) {
 		"Captured":          zero.Captured,
 		"IdentityVerified":  zero.IdentityVerified,
 		"AccessTokenUsable": zero.AccessTokenUsable,
-		"RefreshOwned":      zero.RefreshOwned,
+		"Active":            zero.Active(),
 	} {
 		if got {
 			t.Errorf("%s defaults to true; the safe default is that nothing is established", name)
@@ -96,14 +96,20 @@ func TestCustodyIsFourFactsNotOne(t *testing.T) {
 
 	// A captured slot has not thereby verified anything.
 	captured := Custody{Captured: true}
-	if captured.IdentityVerified || captured.AccessTokenUsable || captured.RefreshOwned {
+	if captured.IdentityVerified || captured.AccessTokenUsable || captured.Active() {
 		t.Error("capturing bytes implied more than it establishes")
 	}
-	// And refresh ownership is never implied by a working token: it
-	// cannot be proven without spending a single-use refresh token.
-	usable := Custody{Captured: true, IdentityVerified: true, AccessTokenUsable: true}
-	if usable.RefreshOwned {
-		t.Error("a usable access token implied refresh ownership, which no observation can establish")
+	// And a working token is not activation. A copy of the native
+	// credential works right up until the native home refreshes; what
+	// makes a slot active is who OWNS the rotation, which no
+	// observation of the token can establish.
+	usable := Custody{Captured: true, IdentityVerified: true, AccessTokenUsable: true,
+		Origin: OriginCopiedNative, Authority: AuthorityNativeHome}
+	if usable.Active() {
+		t.Error("a usable access token on a copied credential was treated as active")
+	}
+	if !usable.Held() {
+		t.Error("a captured, verified, working copy is not reported as held")
 	}
 }
 
@@ -283,14 +289,16 @@ func TestSlotSerialisesOnlyTheseFields(t *testing.T) {
 	}
 	allowedCustody := map[string]bool{
 		"captured": true, "identityVerified": true,
-		"accessTokenUsable": true, "refreshOwned": true, "verifiedAt": true,
+		"accessTokenUsable": true, "loginOrigin": true,
+		"refreshAuthority": true, "verifiedAt": true,
 	}
 
 	full := Slot{
 		Slot: 1, AccountID: "a", WorkspaceID: "w", Email: "e@x.test",
 		Home: "01-a", Alias: "al", AddedAt: time.Now(), LastUsed: time.Now(),
 		Custody: Custody{Captured: true, IdentityVerified: true,
-			AccessTokenUsable: true, RefreshOwned: true, VerifiedAt: time.Now()},
+			AccessTokenUsable: true, Origin: OriginLoggedInSlot,
+			Authority: AuthorityCodexInSlot, VerifiedAt: time.Now()},
 	}
 	b, err := json.Marshal(full)
 	if err != nil {
@@ -948,8 +956,8 @@ func TestAddNeverClaimsRefreshOwnershipOrAUsableToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Custody.RefreshOwned {
-		t.Error("Add claimed refresh ownership, which no observation can establish")
+	if got.Custody.Active() {
+		t.Error("Add made the slot active; only an official login into the slot's own home does that")
 	}
 	if got.Custody.AccessTokenUsable {
 		t.Error("Add claimed a usable access token without anything having tried one")
@@ -1120,7 +1128,17 @@ func TestCustodyCannotClaimWhatItCannotHave(t *testing.T) {
 		c    Custody
 		want bool // want an error
 	}{
-		{"owned without captured", Custody{RefreshOwned: true}, true},
+		{"an origin without captured", Custody{Origin: OriginCopiedNative, Authority: AuthorityNativeHome}, true},
+		{"Codex-owned refresh on a copied credential", Custody{Captured: true, IdentityVerified: true,
+			VerifiedAt: time.Now(), Origin: OriginCopiedNative, Authority: AuthorityCodexInSlot}, true},
+		{"a login with no stated authority", Custody{Captured: true, IdentityVerified: true,
+			VerifiedAt: time.Now(), Origin: OriginLoggedInSlot}, true},
+		{"an authority with no origin", Custody{Captured: true, IdentityVerified: true,
+			VerifiedAt: time.Now(), Authority: AuthorityCodexInSlot}, true},
+		{"an origin cux does not recognise", Custody{Captured: true, IdentityVerified: true,
+			VerifiedAt: time.Now(), Origin: LoginOrigin("invented")}, true},
+		{"a slot Codex logged into", Custody{Captured: true, IdentityVerified: true,
+			VerifiedAt: time.Now(), Origin: OriginLoggedInSlot, Authority: AuthorityCodexInSlot}, false},
 		{"verified without captured", Custody{IdentityVerified: true, VerifiedAt: time.Now()}, true},
 		{"usable without captured", Custody{AccessTokenUsable: true, VerifiedAt: time.Now()}, true},
 		{"usable on an unverified identity", Custody{Captured: true, AccessTokenUsable: true, VerifiedAt: time.Now()}, true},

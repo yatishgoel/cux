@@ -281,8 +281,11 @@ func TestCaptureClaimsOnlyWhatItEstablished(t *testing.T) {
 	// the managed slot hold equivalent credential material. cux is a
 	// holder, not an established owner, and saying otherwise is how two
 	// writers get created.
-	if c.RefreshOwned {
-		t.Error("RefreshOwned was claimed; establishing it would mean spending a single-use refresh token")
+	if c.Active() {
+		t.Error("a capture produced an ACTIVE slot; only an official login into the slot's own home does that")
+	}
+	if c.Authority == codexstore.AuthorityCodexInSlot {
+		t.Error("a capture claimed Codex owns this home's refresh lifecycle; the native home still owns it")
 	}
 	if c.VerifiedAt.IsZero() {
 		t.Error("VerifiedAt was not stamped")
