@@ -797,6 +797,12 @@ func TestServerRequestHandlersAreBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// An unbounded client blocks its reader on the send, stops draining
+	// the socket, and then blocks the fixture's writer below too. The
+	// timer is what turns that deadlock into a verdict.
+	timer := time.AfterFunc(2*time.Second, unblock)
+	defer timer.Stop()
+
 	// Far more than the bound, all of which block in the handler.
 	for i := 0; i < maxHandlers*3; i++ {
 		if err := f.AskClient(fmt.Sprintf("h%d", i), "item/tool/call", map[string]any{}); err != nil {
