@@ -1046,7 +1046,7 @@
       "property": "An authenticating runtime is bound to a slot the store says is active",
       "file": "internal/codexruntime/start.go",
       "old": "\tif !active {\n\t\treturn fmt.Errorf(\"%w: slot %d holds a credential cux did not have Codex issue into it\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
-      "new": "\tif false {\n\t\treturn fmt.Errorf(\"%w: slot %d holds a credential cux did not have Codex issue into it\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "new": "\tif !active && false {\n\t\treturn fmt.Errorf(\"%w: slot %d holds a credential cux did not have Codex issue into it\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
       "packages": [
         "./internal/codexruntime/"
       ]
@@ -1056,7 +1056,7 @@
       "property": "An authenticating runtime runs in that slot's own home",
       "file": "internal/codexruntime/start.go",
       "old": "\tif !sameDir(home, cfg.Home) {\n\t\treturn fmt.Errorf(\"%w: slot %d lives in a different home than this runtime was given\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
-      "new": "\tif false {\n\t\treturn fmt.Errorf(\"%w: slot %d lives in a different home than this runtime was given\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "new": "\tif !sameDir(home, cfg.Home) && false {\n\t\treturn fmt.Errorf(\"%w: slot %d lives in a different home than this runtime was given\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
       "packages": [
         "./internal/codexruntime/"
       ]

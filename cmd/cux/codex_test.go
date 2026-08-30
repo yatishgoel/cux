@@ -194,6 +194,21 @@ func TestThereIsNoCodexRunCommand(t *testing.T) {
 	if !strings.Contains(codexUsage, "starts nothing and sends\nnothing") {
 		t.Error("the usage no longer says that sessions starts and sends nothing")
 	}
+	// login must be described as running the official Codex login, not
+	// as marking a slot active. The difference is the whole Phase 9
+	// architecture: a promotion of the copied credential would
+	// authorise authenticated work on a token the native ~/.codex owns.
+	if !strings.Contains(codexUsage, "official Codex login") {
+		t.Error("the usage does not say that login runs the official Codex login")
+	}
+	for _, forbidden := range []string{"mark a slot as active", "marks a slot active"} {
+		if strings.Contains(codexUsage, forbidden) {
+			t.Errorf("the usage describes login as %q; it issues a new grant, it does not relabel a copy", forbidden)
+		}
+	}
+	if !strings.Contains(codexUsage, "never holds a refresh token") {
+		t.Error("the usage no longer says cux never holds a refresh token")
+	}
 }
 
 // sessions has no default slot, and never reads the native home.

@@ -248,10 +248,17 @@ func TestADifferentEmailOnTheSameAccountStillActivates(t *testing.T) {
 func TestACancelledLoginLeavesTheSlotHeld(t *testing.T) {
 	isolate(t)
 	heldSlot(t, "acct-1", "ws-1")
-	orig := runLogin
-	t.Cleanup(func() { runLogin = orig })
+	origLogin, origRead := runLogin, readIdentity
+	t.Cleanup(func() { runLogin, readIdentity = origLogin, origRead })
 	runLogin = func(context.Context, string, string, Options) error {
 		return errors.New("signal: interrupt")
+	}
+	// The reader is stubbed to SUCCEED. Otherwise a cancelled login is
+	// stopped by the identity read failing on an empty home rather than
+	// by the failure check -- the test passes and the guard it names is
+	// unprotected. Sabotage found exactly that.
+	readIdentity = func(context.Context, string) (codex.Login, error) {
+		return codex.Login{Account: ref("acct-1", "ws-1")}, nil
 	}
 
 	_, err := Activate(context.Background(), Options{Slot: 1, Exe: "fake"})
