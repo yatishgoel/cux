@@ -132,11 +132,11 @@ func main() {
 	// the tree is a booby trap for whoever runs the next command.
 	restore := func() { _, _ = run(root, "git", "checkout", "--", ".") }
 	clearMarker := func() { _ = os.Remove(filepath.Join(root, markerFile)) }
+	cleanup = func() { restore(); clearMarker() }
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() { <-sig; restore(); clearMarker(); os.Exit(130) }()
-	defer clearMarker()
-	defer restore()
+	go func() { <-sig; cleanup(); os.Exit(130) }()
+	defer cleanup()
 
 	var results []string
 	counts := map[outcome]int{}
@@ -160,7 +160,7 @@ func main() {
 	if counts[survived] > 0 || counts[inconclusive] > 0 {
 		fmt.Println("\nA survivor means the property is not covered by a test.")
 		fmt.Println("An inconclusive means the sabotage did not compile and proved nothing.")
-		os.Exit(1)
+		exit(1)
 	}
 }
 
@@ -228,7 +228,23 @@ func lastLine(out string) string {
 	return lines[len(lines)-1]
 }
 
+// cleanup undoes what a run leaves behind.
+//
+// A package-level hook rather than a defer, because every exit here is
+// os.Exit, which does not run defers -- and the first version proved
+// that the hard way: the survivors path exited straight past the
+// deferred clearMarker and left SABOTAGE-IN-PROGRESS in the tree, so
+// the very guard added to catch a mid-run commit then failed every
+// later test run. A cleanup that only runs on the happy path is not a
+// cleanup.
+var cleanup = func() {}
+
+func exit(code int) {
+	cleanup()
+	os.Exit(code)
+}
+
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "sabotage:", err)
-	os.Exit(1)
+	exit(1)
 }
