@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 570,
+    "INTENDED": 580,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -4758,6 +4758,86 @@
       "classification": "INTENDED",
       "test": "internal/appserver.TestACollidingClassificationIsRefusedWhenTheIndexIsBuilt",
       "source": "appserver.normalisedIndex",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-026",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestASecondClientCanConnectToOneAppServer",
+      "source": "codexruntime.Connect",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-027",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestASecondClientSeesAThreadTheFirstOneCreated",
+      "source": "codexruntime.Peer",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-028",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestThreadListAndLoadedListAnswerDifferentQuestions",
+      "source": "codexproto.ThreadList",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-029",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAThreadOutlivesTheClientThatCreatedIt",
+      "source": "codexruntime.Peer",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-030",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestSubscriptionFollowsTheCreatorAndNotificationsDoNot",
+      "source": "codexproto.ThreadUnsub",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-031",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestNotificationOptOutIsPerConnection",
+      "source": "codexruntime.Connect",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-032",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAPeerConnectionMayNotAuthenticate",
+      "source": "codexruntime.peerOptions",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-033",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAPeerClientRefusesToActOnAnAccountsBehalf",
+      "source": "codexruntime.peerOptions",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-034",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAPeerMayNotChangeSubscriptionState",
+      "source": "codexruntime.peerOptions",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-035",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestASecondClientCanConnectToOneAppServer",
+      "source": "codexruntime.Peer.ClaimedHome",
       "future_phase": 8
     }
   ]

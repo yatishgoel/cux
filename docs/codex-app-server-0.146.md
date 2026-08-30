@@ -139,11 +139,68 @@ it *works* is a runtime question, not a flag question.
 `remote-control`, `cloud`, `exec-server`, `generate-ts` and
 `generate-json-schema`. Phase 0 called the methods stable.
 
+## Many clients, one app-server (8G, #18)
+
+All of this is runtime evidence from 0.146.0 against an **empty** home, asserted
+by `internal/codexruntime.Test*` in `multiclient_test.go`. No turn was sent.
+
+**Connections are not exclusive.** One app-server on one unix socket answers
+several clients. Each performs its own `initialize` and each is told the same
+`codexHome`. `stdio` cannot do this — one process, one pair of pipes — so the
+multi-client question only exists on the socket transport.
+
+**A thread belongs to the server, not to a connection.** A thread client A
+creates appears in B's `thread/loaded/list` immediately, and `thread/read`
+expands it for B with no subscription of any kind. When A disconnects, the
+thread is still there.
+
+**`thread/list` and `thread/loaded/list` answer different questions.** A thread
+that has had no turn appears in `loaded/list` and NOT in `list`, and
+`thread/resume` on it fails with *"no rollout found for thread id"*. So `list`
+enumerates rollouts on DISK and `loaded/list` enumerates what the server holds
+in memory. Anything cux calls "the sessions" has to say which it means.
+
+**Subscription follows the creator.** The connection that started a thread is
+subscribed to it (`thread/unsubscribe` → `unsubscribed`); a connection that
+merely observes the same thread is `notSubscribed`.
+
+**Delivery is not subscription.** That same `notSubscribed` connection receives
+`thread/started` for the thread anyway. So neither direction of the inference
+holds: not being subscribed is no reason to expect silence, and receiving events
+is not evidence of a subscription.
+
+**`optOutNotificationMethods` is real, and it is per-connection.** Same server,
+same action by A: a plain second client receives `thread/started`; one that
+passed `capabilities.optOutNotificationMethods: ["thread/started"]` at
+`initialize` does not. Filtering is negotiated per connection, not configured on
+the server.
+
+**A daemon topology exists and is opt-in.** `codex app-server` has `daemon`
+(`bootstrap`, `start`, `restart`, `stop`, `version`, and remote-control
+enable/disable) and `proxy` — *"proxy stdio bytes to the running app-server
+control socket"*. The binary carries the matching errors: *"app-server control
+socket is already in use at"*, *"failed to upgrade control socket websocket
+connection"*. Nothing observed suggests a stock TUI starts one: this machine has
+run the TUI for months and has no control socket under `~/.codex` and no codex
+process running.
+
+**Which is why `Connect` may never authenticate.** cux dials a socket it did not
+create only through `codexruntime.Connect`, and the `Peer` it returns carries
+`MayAuthenticate: false` and `NotOwned` — because the server on the other end
+may be that shared daemon, serving the NATIVE home with the real refresh token.
+The home a peer reports is recorded as `ClaimedHome`, never as identity.
+
 ## What is still unknown
 
-- Whether a stock TUI auto-attaches to a cux-started app-server, and what a
-  second client can then observe. That is the re-scoped #18, and it is **not**
-  answered here.
+- **Who the server asks to refresh when several clients are connected.** A
+  second connection is a second candidate answerer for
+  `account/chatgptAuthTokens/refresh`, and the routing rule cannot be observed
+  without a credential and a 401 — which needs a turn. cux does not depend on
+  the answer: the reservation refuses that request on *every* client, so no
+  routing rule makes cux the refresh owner. That is the safety property, not
+  knowledge of the routing.
+- Whether per-thread ITEM events (as opposed to lifecycle events like
+  `thread/started`) are subscription-scoped. Producing one requires a turn.
 - Whether `thread/resume` on a managed home authenticates. It cannot be answered
   without an authenticated turn, which the auth gate forbids.
 - What `turn/steer` does at runtime, as opposed to in the schema.
