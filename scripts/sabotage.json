@@ -839,6 +839,16 @@
       "packages": [
         "./internal/appserver/"
       ]
+    },
+    {
+      "id": "S84",
+      "property": "The classification table keys on the canonical spelling",
+      "file": "internal/appserver/policy.go",
+      "old": "\t\tif prev, dup := m[n]; dup && prev != class {\n\t\t\tpanic(\"appserver: \" + name + \" normalises to an entry with a different class\")\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tpanic(\"appserver: \" + name + \" normalises to an entry with a different class\")\n\t\t}",
+      "packages": [
+        "./internal/appserver/"
+      ]
     }
   ]
 }

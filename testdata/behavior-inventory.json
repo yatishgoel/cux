@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 7,
   "counts": {
-    "INTENDED": 559,
+    "INTENDED": 570,
     "UNRESOLVED": 8,
     "LEGACY-CONTRACT": 8
   },
@@ -4670,6 +4670,94 @@
       "classification": "INTENDED",
       "test": "internal/codexthreads.TestInterruptWithNoActiveTurnAgainstARealServer",
       "source": "codexthreads.Interrupt",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-030",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheClassificationIsExplicitAboutWhatEachMethodDoes",
+      "source": "appserver.classified",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-031",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheClassificationIsExplicitAboutWhatEachMethodDoes",
+      "source": "appserver.ClassUnproven",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-032",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestAReservedMethodIsNeverSentEither",
+      "source": "appserver.Client.permitted",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-033",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestServerRequestHandlersAreBounded",
+      "source": "appserver.Client.serverRequest",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-021",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestOnlyAFixtureHomeMayAuthenticate",
+      "source": "codexruntime.HomeKind",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-022",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestStartRefusesAConfigWithNoStatedHomeKind",
+      "source": "codexruntime.Start",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-023",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAdoptRefusesAClientThatDisagreesWithTheHomeKind",
+      "source": "codexruntime.Adopt",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-024",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestEveryReadOnlyClassificationHoldsAgainstARealServer",
+      "source": "appserver.MethodsInClass",
+      "future_phase": 8
+    },
+    {
+      "id": "CODEXRUNTIME-025",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestNoAuthenticatingClassificationAnswersAnEmptyHome",
+      "source": "appserver.MethodsInClass",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-034",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheClassificationIsExplicitAboutWhatEachMethodDoes",
+      "source": "appserver.byNormalised",
+      "future_phase": 8
+    },
+    {
+      "id": "APPSERVER-035",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestACollidingClassificationIsRefusedWhenTheIndexIsBuilt",
+      "source": "appserver.normalisedIndex",
       "future_phase": 8
     }
   ]

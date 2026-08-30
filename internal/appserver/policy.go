@@ -3,6 +3,7 @@ package appserver
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -119,29 +120,37 @@ func (c Class) String() string {
 
 // classified is every method cux has looked at, with what it does.
 //
+// Keys are the CANONICAL spelling, the one that goes on the wire.
+// Lookup normalises through byNormalised below; keeping the canonical
+// name is what lets a test send these to a real server. Keyed by the
+// normalised form instead, MethodsInClass handed a probe
+// "configrequirements/read" and the server answered "unknown variant"
+// -- a whole class silently unprobed, which is the failure this table
+// already made once.
+//
 // A method missing from here is ClassUnknown by construction. That is
 // the safety property: nothing is permitted because nobody got round to
 // classifying it.
 var classified = map[string]Class{
 	// Read-only. Each verified against the real 0.146.0 binary or
 	// declared read-only by the protocol's own description.
-	normaliseMethod(codexproto.Initialize):      ClassReadOnly,
-	normaliseMethod(codexproto.Initialized):     ClassReadOnly,
-	normaliseMethod(codexproto.ThreadList):      ClassReadOnly,
-	normaliseMethod(codexproto.ThreadLoaded):    ClassReadOnly,
-	normaliseMethod(codexproto.ThreadRead):      ClassReadOnly,
-	normaliseMethod(codexproto.ModelList):       ClassReadOnly,
-	normaliseMethod(codexproto.AccountRead):     ClassReadOnly,
-	normaliseMethod("config/read"):              ClassReadOnly,
-	normaliseMethod("configRequirements/read"):  ClassReadOnly,
-	normaliseMethod("experimentalFeature/list"): ClassReadOnly,
-	normaliseMethod("mcpServerStatus/list"):     ClassReadOnly,
-	normaliseMethod("permissionProfile/list"):   ClassReadOnly,
-	normaliseMethod("skills/list"):              ClassReadOnly,
-	normaliseMethod("hooks/list"):               ClassReadOnly,
-	normaliseMethod("app/list"):                 ClassReadOnly,
-	normaliseMethod("plugin/list"):              ClassReadOnly,
-	normaliseMethod("thread/goal/get"):          ClassReadOnly,
+	codexproto.Initialize:      ClassReadOnly,
+	codexproto.Initialized:     ClassReadOnly,
+	codexproto.ThreadList:      ClassReadOnly,
+	codexproto.ThreadLoaded:    ClassReadOnly,
+	codexproto.ThreadRead:      ClassReadOnly,
+	codexproto.ModelList:       ClassReadOnly,
+	codexproto.AccountRead:     ClassReadOnly,
+	"config/read":              ClassReadOnly,
+	"configRequirements/read":  ClassReadOnly,
+	"experimentalFeature/list": ClassReadOnly,
+	"mcpServerStatus/list":     ClassReadOnly,
+	"permissionProfile/list":   ClassReadOnly,
+	"skills/list":              ClassReadOnly,
+	"hooks/list":               ClassReadOnly,
+	"app/list":                 ClassReadOnly,
+	"plugin/list":              ClassReadOnly,
+	"thread/goal/get":          ClassReadOnly,
 
 	// Local runtime mutation, with runtime evidence rather than a
 	// reading of the schema.
@@ -158,46 +167,85 @@ var classified = map[string]Class{
 	// a real thread, which needs a turn. "Local up to thread lookup" is
 	// what was established, and it is not "does not touch the
 	// credential".
-	normaliseMethod(codexproto.ThreadResume): ClassUnproven,
-	normaliseMethod(codexproto.ThreadFork):   ClassUnproven,
+	codexproto.ThreadResume: ClassUnproven,
+	codexproto.ThreadFork:   ClassUnproven,
 
-	normaliseMethod(codexproto.ThreadUnsub):   ClassLocalMutation,
-	normaliseMethod(codexproto.TurnInterrupt): ClassLocalMutation,
-	normaliseMethod("thread/archive"):         ClassLocalMutation,
-	normaliseMethod("thread/unarchive"):       ClassLocalMutation,
-	normaliseMethod("thread/name/set"):        ClassLocalMutation,
-	normaliseMethod("thread/metadata/update"): ClassLocalMutation,
-	normaliseMethod("thread/goal/set"):        ClassLocalMutation,
-	normaliseMethod("thread/goal/clear"):      ClassLocalMutation,
+	// thread/start SUCCEEDS against a real server with an empty home.
+	// It was filed authenticating until the probe over the whole class
+	// contradicted it, which is the second entry that class-wide
+	// probing has corrected. Creating a thread evidently needs no
+	// credential; what it does when there IS one is unestablished, and
+	// establishing it means sending a turn. Unproven, and refused on a
+	// managed home exactly as before.
+	"thread/start": ClassUnproven,
+
+	codexproto.ThreadUnsub:   ClassLocalMutation,
+	codexproto.TurnInterrupt: ClassLocalMutation,
+	"thread/archive":         ClassLocalMutation,
+	"thread/unarchive":       ClassLocalMutation,
+	"thread/name/set":        ClassLocalMutation,
+	"thread/metadata/update": ClassLocalMutation,
+	"thread/goal/set":        ClassLocalMutation,
+	"thread/goal/clear":      ClassLocalMutation,
 
 	// Authenticating: Codex acts on the account's behalf.
 	//
-	// The two account reads are here on RUNTIME EVIDENCE, not on a
-	// reading of their names. A real server refuses both without a
-	// credential, which means sending them from a managed home presents
-	// that home's access token upstream and can provoke the 401 that
-	// triggers a refresh request — the definition of this class.
-	normaliseMethod(codexproto.AccountRateRead): ClassAuthenticating,
-	normaliseMethod("account/usage/read"):       ClassAuthenticating,
-	normaliseMethod("turn/start"):               ClassAuthenticating,
-	normaliseMethod(codexproto.TurnSteer):       ClassAuthenticating,
-	normaliseMethod("thread/start"):             ClassAuthenticating,
-	normaliseMethod("thread/compact/start"):     ClassAuthenticating,
-	normaliseMethod("thread/inject_items"):      ClassAuthenticating,
-	normaliseMethod("thread/shellCommand"):      ClassAuthenticating,
-	normaliseMethod("thread/rollback"):          ClassAuthenticating,
-	normaliseMethod("review/start"):             ClassAuthenticating,
+	// Two of these are PROVEN so, and the distinction matters. A real
+	// server with an empty home refuses account/rateLimits/read and
+	// account/usage/read outright -- "codex account authentication
+	// required" -- so sending either from a managed home presents that
+	// home's access token upstream and can provoke the 401 that
+	// triggers a refresh request, which is the definition of this
+	// class.
+	//
+	// The rest are classified by DESIGN INTENT, not by probe: every one
+	// of them fails an empty home on a missing threadId, before the
+	// server gets far enough to say anything about a credential.
+	// Proving them would need a real thread and a real turn, which is
+	// the one thing this phase may not do. They are here because
+	// sending a model turn is what they are for, and the conservative
+	// error for a turn-sending method is to call it authenticating.
+	codexproto.AccountRateRead: ClassAuthenticating,
+	"account/usage/read":       ClassAuthenticating,
+	"turn/start":               ClassAuthenticating,
+	codexproto.TurnSteer:       ClassAuthenticating,
+	"thread/compact/start":     ClassAuthenticating,
+	"thread/inject_items":      ClassAuthenticating,
+	"thread/shellCommand":      ClassAuthenticating,
+	"thread/rollback":          ClassAuthenticating,
+	"review/start":             ClassAuthenticating,
 
 	// Credential mutation: never, anywhere.
-	normaliseMethod("account/logout"):        ClassCredentialMutation,
-	normaliseMethod("account/login/start"):   ClassCredentialMutation,
-	normaliseMethod("account/login/cancel"):  ClassCredentialMutation,
-	normaliseMethod("mcpServer/oauth/login"): ClassCredentialMutation,
+	"account/logout":        ClassCredentialMutation,
+	"account/login/start":   ClassCredentialMutation,
+	"account/login/cancel":  ClassCredentialMutation,
+	"mcpServer/oauth/login": ClassCredentialMutation,
+}
+
+// byNormalised is the lookup index over classified.
+//
+// Built once, and it PANICS on a collision: two canonical names that
+// normalise to the same string are two entries that could disagree
+// about what one wire method does, decided by map iteration order.
+var byNormalised = normalisedIndex(classified)
+
+// normalisedIndex is a named function rather than an inline literal so
+// a test can hand it a colliding table and watch it refuse.
+func normalisedIndex(src map[string]Class) map[string]Class {
+	m := make(map[string]Class, len(src))
+	for name, class := range src {
+		n := normaliseMethod(name)
+		if prev, dup := m[n]; dup && prev != class {
+			panic("appserver: " + name + " normalises to an entry with a different class")
+		}
+		m[n] = class
+	}
+	return m
 }
 
 // Classify reports what a method does. Anything unlisted is unknown.
 func Classify(method string) Class {
-	if c, ok := classified[normaliseMethod(method)]; ok {
+	if c, ok := byNormalised[normaliseMethod(method)]; ok {
 		return c
 	}
 	return ClassUnknown
@@ -270,4 +318,21 @@ func (c *Client) handlerFor(method string) (ServerRequestHandler, bool) {
 	defer c.handlers.mu.RUnlock()
 	fn, ok := c.handlers.m[normaliseMethod(method)]
 	return fn, ok
+}
+
+// MethodsInClass is every method classified as class, in canonical
+// spelling, sorted.
+//
+// It exists so a test can probe a whole class against a real server
+// rather than a hand-copied sample of it: the sample is what went wrong
+// the first time.
+func MethodsInClass(class Class) []string {
+	var out []string
+	for m, c := range classified {
+		if c == class {
+			out = append(out, m)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
