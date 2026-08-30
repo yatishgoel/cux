@@ -129,12 +129,49 @@ proved is worse than one that ends short.
 
 ## Sabotage results
 
-93 sabotages. See the run recorded in #137.
+**93 sabotages: 91 caught, 2 survived, 0 inconclusive.**
+
+Both survivors are Phase 7's, recorded there and unchanged:
+
+| ID | Property | Why it survives |
+|----|----------|-----------------|
+| S03 | A capture destination cannot be a pre-existing path | Defence in depth. `os.Rename` fails with `ENOTEMPTY` and `Slot.HomePath` refuses a dangling symlink; the check stays because it is the only one that refuses BEFORE a credential is copied. |
+| S10 | A managed credential is not world-readable | Same shape: the copy inherits 0600 from the source and the destination directory is 0700. |
 
 A survivor is recorded rather than explained away; where a sabotage shows a
 branch to be a *message* rather than a second guard — `CODEXRUNTIME-017` is the
 worked example — the row says so and the branch stays, because a clear error
 is worth keeping even when a guard behind it already refuses.
+
+### What the first sweep found
+
+The first run reported 3 survivors and 4 inconclusive, and all five differences
+were real problems with the audit rather than with the code.
+
+**S39 survived, and it was a genuine gap.** `appserver.New` replaces a nil
+`Owner` with `NotOwned` and nothing tested it. Every other test in the file
+passes an `Owner`, so forgetting one was exactly the case nobody exercised —
+and without the substitution the field stays a nil interface, making the
+refusal path the one that panics. `APPSERVER-036` now covers it.
+
+**Four went inconclusive on anchors Phase 8 had moved** — the refresh refusal,
+unknown-notification delivery, handlers running off the reader goroutine. An
+inconclusive is not a pass: each was repointed at the current code and each
+then caught.
+
+**And the sweep found a hole in the harness.** The runner mutates the tree
+between its apply and its restore, so anything reading the tree in that window
+sees a sabotage as though it were the code. Running the sweep in the background
+and committing during it swept `_ = sess.Reserve` into the repository,
+disabling the ownership reservation that stops two cux roots capturing one
+rotating credential — the exact catastrophe Phase 7.5 exists to prevent. CI
+caught it one commit later, with eight roots holding one token. The same window
+silently reverted two inventory edits, because the restore is
+`git checkout -- .`.
+
+The runner now writes `SABOTAGE-IN-PROGRESS` for the length of a run and
+`TestNoSabotageIsInTheTreeRightNow` fails while it exists, so a commit made in
+that window cannot pass its own suite (`SAFETY-008`).
 
 ---
 
