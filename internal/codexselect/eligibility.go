@@ -51,7 +51,20 @@ const (
 	// ReasonExhausted: the pool has no headroom.
 	ReasonExhausted Ineligible = "exhausted"
 
-	// ReasonAuthBroken: the provider rejected the credential.
+	// ReasonAuthBroken: the provider rejected the credential, and cux
+	// has reason to believe the credential itself is the problem.
+	//
+	// NOT the same as a usage poll returning 401. Phase 11 established
+	// why: cux polls usage with the slot's short-lived ACCESS token,
+	// Codex refreshes that token only when Codex runs, and an active
+	// slot nobody has used lately therefore has an expired one. Its
+	// refresh token -- the thing that matters -- is perfectly good.
+	//
+	// Treating that 401 as a broken credential would permanently
+	// exclude a healthy account for the crime of being idle, and the
+	// exclusion would be self-sustaining: excluded means never
+	// selected, never selected means never run, never run means never
+	// refreshed.
 	ReasonAuthBroken Ineligible = "auth-broken"
 
 	// ReasonDisabled: a human turned it off.
@@ -104,9 +117,21 @@ type Usage struct {
 	// deadline went by.
 	ResetsAt time.Time
 
-	// AuthRejected records that the provider refused the credential.
-	// Distinct from "no reading": one is an answer.
+	// AuthRejected records that the provider refused the credential
+	// during a usage poll. Distinct from "no reading": one is an answer.
+	//
+	// On its own it does NOT mean the slot's credential is broken --
+	// see ReasonAuthBroken. It means this reading did not happen.
 	AuthRejected bool
+
+	// StaleAccessToken says the refusal is explained by cux having
+	// polled with an access token Codex has not refreshed lately,
+	// because nothing has run this slot.
+	//
+	// When true the slot is quota-UNAVAILABLE, not auth-broken: it may
+	// still be selected if nothing better is known, and it is not
+	// excluded for ever. Running it is what would refresh the token.
+	StaleAccessToken bool
 }
 
 // Exhausted reports a pool with no room, on evidence cux may act on.
@@ -150,14 +175,42 @@ func (c Candidate) Eligible() Ineligible {
 		return ReasonNoHome
 	case !c.Owned:
 		return ReasonNotOwned
-	case c.Usage.AuthRejected:
+	case c.Usage.AuthRejected && !c.Usage.StaleAccessToken:
 		return ReasonAuthBroken
+	case c.Usage.AuthRejected:
+		// Refused, but explicably: cux polled with an access token
+		// nothing had refreshed. The credential is not known bad, only
+		// unmeasurable, and it stays a candidate for a selector that
+		// has nothing better.
+		return ReasonQuotaUnknown
 	case !c.Usage.Freshness.Actionable():
 		return ReasonQuotaUnknown
 	case c.Usage.Exhausted():
 		return ReasonExhausted
 	}
 	return EligibleYes
+}
+
+// BlocksExplicitChoice reports whether this reason should stop a user
+// who NAMED the slot.
+//
+// A narrower bar than eligibility for automatic selection, and the
+// difference is who is deciding.
+//
+// Automatic selection refuses a slot it cannot measure, because
+// choosing blind is choosing badly and there may be a measurable slot
+// beside it. A user who typed `--slot 3` has already chosen; refusing
+// because cux could not read a quota number tells them nothing they can
+// act on, and for an idle slot it is self-sustaining -- unmeasurable
+// means unusable means never run means never refreshed means still
+// unmeasurable.
+//
+// What still blocks is everything about SAFETY or usability: a held
+// slot, a missing home, a foreign owner, a credential known bad, and an
+// account with no quota left, where running would fail immediately and
+// the user should be told rather than shown a failure.
+func (r Ineligible) BlocksExplicitChoice() bool {
+	return r != EligibleYes && r != ReasonQuotaUnknown
 }
 
 // Explain renders a reason for a human.
