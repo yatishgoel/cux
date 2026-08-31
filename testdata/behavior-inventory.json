@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 10,
   "counts": {
-    "INTENDED": 644,
+    "INTENDED": 646,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -5342,6 +5342,22 @@
       "classification": "INTENDED",
       "test": "internal/codexruntime.TestTheFirstAuthenticatedManagedTurn",
       "source": "codexruntime.TestTheFirstAuthenticatedManagedTurn",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-010",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestTurnTokensAreNotAccountQuota",
+      "source": "codexevents.TokenUsage",
+      "future_phase": 10
+    },
+    {
+      "id": "RUNTIME-013",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestTheFirstAuthenticatedManagedTurn",
+      "source": "docs/codex-events-0.146.md",
       "future_phase": 10
     }
   ]

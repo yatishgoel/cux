@@ -1302,6 +1302,17 @@
       "packages": [
         "./internal/codexruntime/"
       ]
+    },
+    {
+      "id": "S131",
+      "property": "Token usage is read from the nested breakdown the server actually sends",
+      "file": "internal/codexevents/codexevents.go",
+      "old": "\tTotal TokenBreakdown `json:\"total\"`",
+      "new": "\tTotal TokenBreakdown `json:\"totalTokens\"`",
+      "packages": [
+        "./internal/codexevents/",
+        "./internal/codexlive/"
+      ]
     }
   ]
 }
