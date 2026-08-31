@@ -26,6 +26,12 @@ type Client struct {
 	// direction had nothing at all.
 	mayAuthenticate bool
 
+	// authority, when set, is proof this connection may spend one
+	// specific account's quota. Set at construction and never after:
+	// there is no moment at which an unauthorised client becomes
+	// authorised.
+	authority RuntimeAuthority
+
 	mu      sync.Mutex
 	nextID  int64
 	pending map[string]chan *Frame
@@ -65,6 +71,15 @@ type Options struct {
 	// account's behalf. False by default, which is what makes
 	// forgetting it safe.
 	MayAuthenticate bool
+
+	// Authority, when set, additionally permits authenticated RUNTIME
+	// operations -- the ones that spend quota -- for exactly the
+	// account it names. Zero by default, and a zero authority permits
+	// nothing.
+	//
+	// Only codexruntime sets it, and only after verifying the runtime
+	// is bound to an active slot whose home matches.
+	Authority RuntimeAuthority
 }
 
 // New starts a client over a transport and runs its reader.
@@ -83,6 +98,7 @@ func New(t Transport, opts Options) *Client {
 		t:               t,
 		owner:           owner,
 		mayAuthenticate: opts.MayAuthenticate,
+		authority:       opts.Authority,
 		notify:          make(chan Notification, buf),
 		pending:         map[string]chan *Frame{},
 		closeCh:         make(chan struct{}),
@@ -128,6 +144,17 @@ func (c *Client) Call(ctx context.Context, method string, params any, result any
 	if err := c.permitted(method); err != nil {
 		return err
 	}
+	return c.call(ctx, method, params, result)
+}
+
+// call sends a request whose permission has ALREADY been decided.
+//
+// Unexported and deliberately so: it is the shared transport half of
+// Call and CallRuntime, and the two differ only in how they earn the
+// right to reach it. Nothing outside this package can reach it at all,
+// which is what makes "there is no free-form path to a turn" a
+// property of the package rather than a convention.
+func (c *Client) call(ctx context.Context, method string, params any, result any) error {
 	raw, err := marshalParams(params)
 	if err != nil {
 		return err

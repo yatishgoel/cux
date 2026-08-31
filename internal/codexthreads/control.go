@@ -131,7 +131,19 @@ func Interrupt(ctx context.Context, c *appserver.Client, ref provider.SessionRef
 // input to a live turn is Codex acting on the account's behalf. It is
 // therefore refused on a connection holding a credential cux does not
 // own, and this function is reachable in Phase 8 only against a fixture.
-func Steer(ctx context.Context, c *appserver.Client, ref provider.SessionRef, expectedTurnID string, input []UserInput) (string, error) {
+// Actor is the account a caller believes it is acting for.
+//
+// Required by every operation that spends quota, and checked against
+// the connection's own authority. It exists so the CALLER states its
+// belief: without it, a caller holding a legitimate client for one
+// account could send a turn it thought was for another, and the only
+// thing that would notice is the bill.
+type Actor struct {
+	AccountID string
+	Slot      int
+}
+
+func Steer(ctx context.Context, c *appserver.Client, actor Actor, ref provider.SessionRef, expectedTurnID string, input []UserInput) (string, error) {
 	if err := checkRef(ref); err != nil {
 		return "", err
 	}
@@ -144,10 +156,18 @@ func Steer(ctx context.Context, c *appserver.Client, ref provider.SessionRef, ex
 	var res struct {
 		TurnID string `json:"turnId"`
 	}
-	if err := c.Call(ctx, codexproto.TurnSteer, map[string]any{
-		"threadId":       ref.ID,
-		"expectedTurnId": expectedTurnID,
-		"input":          input,
+	// Through the typed capability, never by method name. Steering an
+	// active turn continues it, so it spends the account's quota
+	// exactly as starting one does.
+	if err := c.CallRuntime(ctx, appserver.RuntimeRequest{
+		Op:         appserver.OpTurnSteer,
+		ForAccount: actor.AccountID,
+		ForSlot:    actor.Slot,
+		Params: map[string]any{
+			"threadId":       ref.ID,
+			"expectedTurnId": expectedTurnID,
+			"input":          input,
+		},
 	}, &res); err != nil {
 		return "", fmt.Errorf("codexthreads: steer %s: %w", ref.ID, err)
 	}

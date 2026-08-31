@@ -18,7 +18,12 @@ import (
 func controlClient(t *testing.T) (*appserver.Fake, *appserver.Client) {
 	t.Helper()
 	f, tr := appserver.NewFake()
-	c := appserver.New(tr, appserver.Options{Owner: appserver.NotOwned{}, MayAuthenticate: true})
+	c := appserver.New(tr, appserver.Options{
+		Owner: appserver.NotOwned{}, MayAuthenticate: true,
+		// A steer spends quota, so the fixture client carries the same
+		// authority a real active-slot runtime would.
+		Authority: appserver.RuntimeAuthority{Slot: 1, AccountID: "acct-1", Home: "/slot-1"},
+	})
 	t.Cleanup(func() { c.Close(); f.Close() })
 	return f, c
 }
@@ -271,14 +276,14 @@ func TestSteerRequiresTheExpectedTurnPrecondition(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	if _, err := Steer(ctx, c, ref("t1"), "", []UserInput{Text("hello")}); err == nil {
+	if _, err := Steer(ctx, c, testActor, ref("t1"), "", []UserInput{Text("hello")}); err == nil {
 		t.Error("steer without the expected turn id was accepted")
 	}
-	if _, err := Steer(ctx, c, ref("t1"), "turn-1", nil); err == nil {
+	if _, err := Steer(ctx, c, testActor, ref("t1"), "turn-1", nil); err == nil {
 		t.Error("steer with no input was accepted")
 	}
 
-	turn, err := Steer(ctx, c, ref("t1"), "turn-1", []UserInput{Text("hello")})
+	turn, err := Steer(ctx, c, testActor, ref("t1"), "turn-1", []UserInput{Text("hello")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +312,7 @@ func TestASteerAgainstAMovedOnTurnIsRefused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	if _, err := Steer(ctx, c, ref("t1"), "stale", []UserInput{Text("x")}); err == nil {
+	if _, err := Steer(ctx, c, testActor, ref("t1"), "stale", []UserInput{Text("x")}); err == nil {
 		t.Fatal("a stale steer was reported as success")
 	}
 }
@@ -321,7 +326,7 @@ func TestASteerWithNoTurnIdInTheAnswerIsRefused(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if _, err := Steer(ctx, c, ref("t1"), "turn-1", []UserInput{Text("x")}); err == nil {
+	if _, err := Steer(ctx, c, testActor, ref("t1"), "turn-1", []UserInput{Text("x")}); err == nil {
 		t.Fatal("a steer answer with no turn id was accepted")
 	}
 }
@@ -349,8 +354,12 @@ func TestControlIsRefusedOnACredentialHoldingConnection(t *testing.T) {
 	if err := Interrupt(ctx, c, ref("t1"), "turn-1"); !errors.Is(err, appserver.ErrMethodNotPermitted) {
 		t.Errorf("Interrupt = %v, want ErrMethodNotPermitted", err)
 	}
-	if _, err := Steer(ctx, c, ref("t1"), "turn-1", []UserInput{Text("x")}); !errors.Is(err, appserver.ErrMethodNotPermitted) {
-		t.Errorf("Steer = %v, want ErrMethodNotPermitted", err)
+	// Steer is refused for a different reason, and the difference is
+	// the Phase 10 boundary: it is not merely a method this connection
+	// may not send, it is an operation reachable ONLY through the typed
+	// runtime capability, and this connection holds no authority for it.
+	if _, err := Steer(ctx, c, testActor, ref("t1"), "turn-1", []UserInput{Text("x")}); !errors.Is(err, appserver.ErrNoRuntimeAuthority) {
+		t.Errorf("Steer = %v, want ErrNoRuntimeAuthority", err)
 	}
 	// Nothing reached the wire.
 	//
@@ -366,6 +375,8 @@ func TestControlIsRefusedOnACredentialHoldingConnection(t *testing.T) {
 		}
 	}
 }
+
+var testActor = Actor{AccountID: "acct-1", Slot: 1}
 
 func ref(id string) provider.SessionRef {
 	return provider.SessionRef{Provider: provider.Codex, ID: id}

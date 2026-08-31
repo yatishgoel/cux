@@ -97,6 +97,17 @@ const (
 	// is what spends a token and what provokes the 401 that triggers a
 	// refresh request.
 	ClassAuthenticating
+	// ClassAuthenticatedRuntime spends the account's quota by making
+	// the model work. It is the only class that costs the user money.
+	//
+	// Its own class above ClassAuthenticating because the gate is
+	// different in kind, not degree. An authenticating READ needs a
+	// credential cux may use; a turn needs a credential cux may use AND
+	// a runtime bound to the exact slot that owns it AND a caller going
+	// through the typed capability. Call refuses this class outright --
+	// there is no free-form method string that reaches a model turn.
+	ClassAuthenticatedRuntime
+
 	// ClassCredentialMutation logs an account in or out. Refused
 	// EVERYWHERE, fixture included: cux has no reason to do it, ever.
 	ClassCredentialMutation
@@ -112,6 +123,8 @@ func (c Class) String() string {
 		return "not established to be credential-free"
 	case ClassAuthenticating:
 		return "authenticating"
+	case ClassAuthenticatedRuntime:
+		return "an authenticated model turn"
 	case ClassCredentialMutation:
 		return "credential-mutation"
 	}
@@ -207,13 +220,17 @@ var classified = map[string]Class{
 	// error for a turn-sending method is to call it authenticating.
 	codexproto.AccountRateRead: ClassAuthenticating,
 	"account/usage/read":       ClassAuthenticating,
-	"turn/start":               ClassAuthenticating,
-	codexproto.TurnSteer:       ClassAuthenticating,
-	"thread/compact/start":     ClassAuthenticating,
-	"thread/inject_items":      ClassAuthenticating,
-	"thread/shellCommand":      ClassAuthenticating,
-	"thread/rollback":          ClassAuthenticating,
-	"review/start":             ClassAuthenticating,
+	// The two that make the model work, and the only two that spend
+	// quota. turn/steer is here with turn/start because steering an
+	// active turn continues it: the difference between them is where
+	// the text goes, not whether the account pays.
+	"turn/start":           ClassAuthenticatedRuntime,
+	codexproto.TurnSteer:   ClassAuthenticatedRuntime,
+	"thread/compact/start": ClassAuthenticating,
+	"thread/inject_items":  ClassAuthenticating,
+	"thread/shellCommand":  ClassAuthenticating,
+	"thread/rollback":      ClassAuthenticating,
+	"review/start":         ClassAuthenticating,
 
 	// Credential mutation: never, anywhere.
 	"account/logout":        ClassCredentialMutation,
@@ -271,6 +288,18 @@ func (c *Client) permitted(method string) error {
 	switch class {
 	case ClassCredentialMutation:
 		return fmt.Errorf("%w: %s logs an account in or out, which cux does not do", ErrMethodNotPermitted, method)
+	case ClassAuthenticatedRuntime:
+		// Refused on EVERY connection, including one that may
+		// otherwise authenticate, and refused HERE -- at the free-form
+		// method string.
+		//
+		// This is the §18 boundary. A caller that bypasses the typed
+		// capability and writes Call(ctx, "turn/start", ...) does not
+		// get a turn; it gets this. The typed path does not route
+		// through Call at all, so there is no argument a caller can
+		// pass to reach a model turn by name.
+		return fmt.Errorf("%w: %s spends the account's quota and is reachable only through the typed runtime capability, never by method name",
+			ErrMethodNotPermitted, method)
 	case ClassReadOnly:
 		return nil
 	}

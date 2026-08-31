@@ -628,7 +628,13 @@ func TestTheOutboundGateRefusesAuthenticatingAndCredentialRequests(t *testing.T)
 		{"a turn from a non-authenticating connection", false, "turn/start", true},
 		{"a resume from a non-authenticating connection", false, "thread/resume", true},
 		{"a steer from a non-authenticating connection", false, "turn/steer", true},
-		{"a turn from an authenticating connection", true, "turn/start", false},
+		// Phase 10: a turn is refused even on a connection that may
+		// authenticate. Authenticating READS are allowed there; a turn
+		// spends quota and is reachable only through the typed runtime
+		// capability, never by method name.
+		{"a turn is refused even when authenticating", true, "turn/start", true},
+		{"a steer is refused even when authenticating", true, "turn/steer", true},
+		{"an authenticating read is still allowed", true, codexproto.AccountRateRead, false},
 		{"logout, even when authenticating", true, "account/logout", true},
 		{"login, even when authenticating", true, "account/login/start", true},
 		{"a read is always allowed", false, "thread/loaded/list", false},
@@ -715,13 +721,13 @@ func TestTheClassificationIsExplicitAboutWhatEachMethodDoes(t *testing.T) {
 		// refuses both without a credential.
 		{codexproto.AccountRateRead, ClassAuthenticating},
 		{"account/usage/read", ClassAuthenticating},
-		{"turn/start", ClassAuthenticating},
-		{codexproto.TurnSteer, ClassAuthenticating},
+		{"turn/start", ClassAuthenticatedRuntime},
+		{codexproto.TurnSteer, ClassAuthenticatedRuntime},
 		{"account/logout", ClassCredentialMutation},
 		{"account/login/start", ClassCredentialMutation},
 		{"nothing/at/all", ClassUnknown},
 		// Case does not change what a thing is.
-		{"TURN/START", ClassAuthenticating},
+		{"TURN/START", ClassAuthenticatedRuntime},
 		{"  account/logout  ", ClassCredentialMutation},
 	} {
 		if got := Classify(tc.method); got != tc.want {
@@ -871,5 +877,115 @@ func TestAMissingRefreshOwnerIsTreatedAsNotOwned(t *testing.T) {
 	}
 	if fr.Result != nil {
 		t.Errorf("the refusal carried a result: %s", fr.Result)
+	}
+}
+
+// A turn is unreachable by method name, from any connection.
+//
+// The §18 boundary, asserted on the FRAMES rather than the error: a
+// refusal that arrives after the write is not a refusal. Every
+// connection shape is tried, including the one that may authenticate
+// and the one holding a valid authority -- because a caller that
+// bypasses the typed capability must not get a turn merely because the
+// connection was entitled to one.
+func TestATurnIsUnreachableByMethodName(t *testing.T) {
+	auth := RuntimeAuthority{Slot: 1, AccountID: "acct", Home: "/slot"}
+	for _, tc := range []struct {
+		name string
+		opts Options
+	}{
+		{"a plain connection", Options{Owner: NotOwned{}}},
+		{"one that may authenticate", Options{Owner: NotOwned{}, MayAuthenticate: true}},
+		{"one holding a valid runtime authority", Options{Owner: NotOwned{}, MayAuthenticate: true, Authority: auth}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, c := newClient(t, tc.opts)
+			f.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"ok": "1"}) })
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+
+			for _, m := range []string{"turn/start", "turn/steer", "TURN/START", " turn/start "} {
+				if err := c.Call(ctx, m, map[string]any{}, nil); !errors.Is(err, ErrMethodNotPermitted) {
+					t.Errorf("Call(%q) = %v, want ErrMethodNotPermitted", m, err)
+				}
+			}
+			time.Sleep(150 * time.Millisecond)
+			for _, fr := range f.Received() {
+				if strings.Contains(strings.ToLower(fr.Method), "turn/start") ||
+					strings.Contains(strings.ToLower(fr.Method), "turn/steer") {
+					t.Errorf("a turn reached the wire as %q", fr.Method)
+				}
+			}
+		})
+	}
+}
+
+// The typed capability refuses a connection with no authority, and
+// refuses one whose authority is for a different account.
+func TestTheTypedCapabilityChecksTheAuthority(t *testing.T) {
+	auth := RuntimeAuthority{Slot: 1, AccountID: "acct-1", Home: "/slot-1"}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// No authority at all.
+	f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true})
+	f.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"ok": "1"}) })
+	err := c.CallRuntime(ctx, RuntimeRequest{Op: OpTurnStart, ForAccount: "acct-1", ForSlot: 1}, nil)
+	if !errors.Is(err, ErrNoRuntimeAuthority) {
+		t.Errorf("a connection with no authority = %v", err)
+	}
+	// The REASON matters, not just the refusal. Without asserting it,
+	// removing the has-an-authority check passes on the mismatch check
+	// below it -- the guard survives sabotage while looking covered.
+	if !strings.Contains(err.Error(), "holds no runtime authority") {
+		t.Errorf("the refusal does not say the connection has no authority: %v", err)
+	}
+
+	// An authority, but the request is for somebody else.
+	f2, c2 := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true, Authority: auth})
+	f2.HandleDefault(func(req Frame) []Frame { return Reply(req, map[string]string{"ok": "1"}) })
+	for _, req := range []RuntimeRequest{
+		{Op: OpTurnStart, ForAccount: "acct-2", ForSlot: 1},
+		{Op: OpTurnStart, ForAccount: "acct-1", ForSlot: 2},
+		{Op: OpTurnStart}, // says nothing
+		{Op: OpNone, ForAccount: "acct-1", ForSlot: 1},        // the zero op
+		{Op: RuntimeOp(99), ForAccount: "acct-1", ForSlot: 1}, // invented
+	} {
+		if err := c2.CallRuntime(ctx, req, nil); err == nil {
+			t.Errorf("CallRuntime(%+v) was accepted", req)
+		}
+	}
+	time.Sleep(150 * time.Millisecond)
+	for _, fr := range f2.Received() {
+		if strings.Contains(fr.Method, "turn/") {
+			t.Errorf("a refused runtime request reached the wire as %q", fr.Method)
+		}
+	}
+}
+
+// The typed capability works when everything agrees.
+//
+// The other half of the pair: "it refuses" alone would also be true of
+// a capability that never works.
+func TestTheTypedCapabilitySendsWhenEverythingAgrees(t *testing.T) {
+	auth := RuntimeAuthority{Slot: 1, AccountID: "acct-1", Home: "/slot-1"}
+	f, c := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true, Authority: auth})
+	f.Handle("turn/start", func(req Frame) []Frame {
+		return Reply(req, map[string]any{"turnId": "tu-1"})
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	var res struct {
+		TurnID string `json:"turnId"`
+	}
+	if err := c.CallRuntime(ctx, RuntimeRequest{
+		Op: OpTurnStart, ForAccount: "acct-1", ForSlot: 1,
+		Params: map[string]any{"threadId": "th-1"},
+	}, &res); err != nil {
+		t.Fatalf("CallRuntime: %v", err)
+	}
+	if res.TurnID != "tu-1" {
+		t.Errorf("turn id = %q", res.TurnID)
 	}
 }
