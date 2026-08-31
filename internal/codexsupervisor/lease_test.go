@@ -1,6 +1,7 @@
 package codexsupervisor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // One authenticated runtime per slot home.
@@ -157,4 +159,46 @@ func TestLeaseChildProcess(t *testing.T) {
 		os.Exit(0)
 	}
 	l.Release()
+}
+
+// Start takes the lease, and refuses when it cannot.
+//
+// Tested without a Codex binary because the lease is acquired BEFORE
+// the binary is resolved -- a busy slot must be reported as busy, not
+// as a missing executable. Sabotage found nothing covering this: the
+// lease existed, was tested on its own, and the supervisor could have
+// stopped using it without any test noticing.
+func TestStartRefusesWhenTheSlotIsAlreadyLeased(t *testing.T) {
+	isolate(t)
+	sl := addSlot(t, 1, activeCustody())
+	home, err := sl.HomePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	held, err := AcquireLease(1, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err = Start(ctx, Options{Slot: 1, Exe: "/nonexistent-binary"})
+	if !errors.Is(err, ErrSlotBusy) {
+		t.Fatalf("Start on a leased slot = %v, want ErrSlotBusy", err)
+	}
+
+	// And once the lease is free, Start gets past it -- reaching the
+	// binary, which is the next thing. The paired half: "it refuses"
+	// alone would be true of a Start that never takes a lease at all
+	// and always fails.
+	held.Release()
+	_, err = Start(ctx, Options{Slot: 1, Exe: "/nonexistent-binary"})
+	if errors.Is(err, ErrSlotBusy) {
+		t.Fatalf("Start still reported the slot busy after the lease was released: %v", err)
+	}
+	if err == nil {
+		t.Fatal("Start succeeded with a nonexistent binary")
+	}
 }
