@@ -1658,9 +1658,9 @@
     {
       "id": "S166",
       "property": "The Codex access token stays inside one package",
-      "file": "internal/providers/codex/usage.go",
-      "old": "\ttoken, login, err := bearerIn(ctx, home)",
-      "new": "\ttoken, login, err := bearerIn(ctx, home)\n\t_ = token",
+      "file": "internal/codexselect/select.go",
+      "old": "const DefaultStickyMargin = 10.0",
+      "new": "const DefaultStickyMargin = 10.0\n\n// leaked is a credential field name in a package that must not have one.\nconst leaked = \"access_token\"",
       "packages": [
         "./internal/audit/"
       ]
