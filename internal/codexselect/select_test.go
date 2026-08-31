@@ -299,3 +299,87 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// An idle slot's expired access token is not a broken credential.
+//
+// Phase 11's finding, in selector form. cux polls usage with the
+// slot's short-lived ACCESS token; Codex refreshes it only when Codex
+// runs; so an active slot nobody has used lately has an expired one
+// while its refresh token is perfectly good.
+//
+// Calling that auth-broken excludes a healthy account for being idle,
+// and the exclusion sustains itself: excluded means never selected,
+// never selected means never run, never run means never refreshed.
+func TestAnIdleSlotsExpiredAccessTokenIsNotABrokenCredential(t *testing.T) {
+	idle := cand(1, "user-a", 0)
+	idle.Usage.Freshness = FreshnessUnknown
+	idle.Usage.AuthRejected = true
+	idle.Usage.StaleAccessToken = true
+
+	if got := idle.Eligible(); got != ReasonQuotaUnknown {
+		t.Errorf("an idle slot reads as %q, want quota-unknown", got)
+	}
+
+	// A refusal cux CANNOT explain that way is still auth-broken: the
+	// pair is what makes either meaningful.
+	broken := cand(2, "user-b", 0)
+	broken.Usage.Freshness = FreshnessUnknown
+	broken.Usage.AuthRejected = true
+	if got := broken.Eligible(); got != ReasonAuthBroken {
+		t.Errorf("an unexplained refusal reads as %q, want auth-broken", got)
+	}
+}
+
+// And an idle slot is chosen when nothing better is known.
+//
+// The consequence that matters: a slot excluded for ever can never
+// become measurable again, because running it is what refreshes the
+// token.
+func TestAnIdleSlotIsStillReachableWhenNothingBetterIsKnown(t *testing.T) {
+	idle := cand(1, "user-a", 0)
+	idle.Usage.Freshness = FreshnessUnknown
+	idle.Usage.AuthRejected = true
+	idle.Usage.StaleAccessToken = true
+
+	// Alone and unmeasurable, it is still not selected -- unknown never
+	// outranks nothing, and §9 says a policy is required.
+	d := Select([]Candidate{idle}, Options{})
+	if d.Selected != 0 {
+		t.Errorf("an unmeasurable slot was auto-selected: %d", d.Selected)
+	}
+	// But EXPLICITLY named, it runs: the user asked, the credential is
+	// not known bad, and running it is what makes it measurable again.
+	d2 := Select([]Candidate{idle}, Options{Explicit: 1})
+	if d2.Selected != 1 {
+		t.Fatalf("an explicitly named idle slot was refused: %v", d2.Err)
+	}
+}
+
+// An explicit slot is still refused for safety, not for ignorance.
+//
+// The pair to the test above: the narrower bar must not become no bar.
+func TestExplicitChoiceIsStillRefusedForSafety(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		spoil func(*Candidate)
+	}{
+		{"held", func(c *Candidate) { c.Slot.Custody = held() }},
+		{"home gone", func(c *Candidate) { c.HomePresent = false }},
+		{"owned elsewhere", func(c *Candidate) { c.Owned = false }},
+		{"credential known bad", func(c *Candidate) { c.Usage.AuthRejected = true }},
+		{"exhausted", func(c *Candidate) { c.Usage.Headroom = 0 }},
+		{"disabled", func(c *Candidate) { c.Disabled = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := cand(1, "user-a", 50)
+			tc.spoil(&c)
+			d := Select([]Candidate{c}, Options{Explicit: 1})
+			if d.Selected != 0 {
+				t.Errorf("an explicit %s slot was accepted", tc.name)
+			}
+			if d.Err == nil {
+				t.Error("no reason given")
+			}
+		})
+	}
+}

@@ -117,13 +117,17 @@ func Select(candidates []Candidate, opts Options) Decision {
 			d.Err = fmt.Errorf("codexselect: there is no slot %d", opts.Explicit)
 			return d
 		}
-		if why := c.Eligible(); why != EligibleYes {
+		// A narrower bar than automatic selection: see
+		// Ineligible.BlocksExplicitChoice. The user has already chosen,
+		// so cux refuses only for safety or usability -- never merely
+		// because it could not read a quota number.
+		if why := c.Eligible(); why.BlocksExplicitChoice() {
 			d.Reason = ReasonNoneEligible
 			d.Err = fmt.Errorf("codexselect: %s", why.Explain(c.Slot))
 			d.Considered = []Considered{consider(c, why, 0)}
 			return d
 		}
-		return chosen(c, ReasonExplicit, []Considered{consider(c, EligibleYes, 0)})
+		return chosen(c, ReasonExplicit, []Considered{consider(c, c.Eligible(), 0)})
 	}
 
 	// --- Collapse pools -------------------------------------------------

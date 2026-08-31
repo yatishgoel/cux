@@ -593,10 +593,20 @@ func cmdAlias(args []string) {
 	}
 }
 
-// cmdSessions lists every live cux wrapper on this machine from the
-// heartbeat registry: which directory, which seat, what state. This is
-// the first place N concurrent sessions become visible at all —
-// `cux list` shows seats, this shows the sessions using them.
+// cmdSessions lists every live cux session, whichever provider owns it.
+//
+// # Neutral where the evidence is neutral, and no further
+//
+// Phase 12's rule: unification is not false parity. A Claude session
+// and a Codex thread are different things with different runtimes, and
+// the common columns here are only the ones both providers genuinely
+// answer -- who owns it, where, which account, what it is doing.
+//
+// Everything a provider knows and the other does not stays in its own
+// line rather than being flattened into a shared field that means
+// something different for each. A Codex turn phase is not a Claude
+// state, and printing them in one column would invite exactly the
+// comparison that is wrong.
 func cmdSessions(args []string) {
 	_ = args
 	entries := registry.List()
@@ -606,9 +616,17 @@ func cmdSessions(args []string) {
 	}
 	now := time.Now()
 	for _, e := range entries {
-		state := e.State
-		if e.Detail != "" {
-			state += " (" + e.Detail + ")"
+		// The neutral half, answered by both.
+		who := string(e.Provider)
+		if who == "" {
+			// Entries written before the field existed. Said rather
+			// than guessed: attributing one provider's session to
+			// another is worse than admitting the record is old.
+			who = "unknown provider"
+		}
+		name := transcripts.FirstPrompt(e.CWD, e.SessionID, 60)
+		if name == "" {
+			name = filepath.Base(e.CWD)
 		}
 		sid := e.SessionID
 		if len(sid) > 8 {
@@ -617,13 +635,40 @@ func cmdSessions(args []string) {
 		if sid == "" {
 			sid = "-"
 		}
-		name := transcripts.FirstPrompt(e.CWD, e.SessionID, 60)
-		if name == "" {
-			name = filepath.Base(e.CWD)
+		state := e.State
+		if e.Detail != "" {
+			state += " (" + e.Detail + ")"
 		}
-		fmt.Printf("[%d] %s\n", e.PID, name)
+
+		fmt.Printf("[%d] %s  %s\n", e.PID, name, who)
 		fmt.Printf("    %s\n", e.CWD)
 		fmt.Printf("    seat %-28s session %-9s %s\n", e.Seat, sid, state)
+
+		// The provider-specific half, on its own line and only when
+		// there is one. A Codex supervisor publishes live runtime
+		// state; a Claude wrapper does not, and an empty column would
+		// read as "nothing happening" rather than "not reported".
+		if e.Live != nil {
+			line := ""
+			if e.Live.TurnPhase != "" {
+				line = "turn " + e.Live.TurnPhase
+			}
+			if e.Live.AwaitingHuman {
+				line += "  awaiting " + e.Live.HumanReason
+			}
+			if e.Live.Health != "" && e.Live.Health != "healthy" {
+				line += "  " + e.Live.Health
+			}
+			if e.Live.ErrorClass != "" {
+				line += "  " + e.Live.ErrorClass
+			}
+			if e.Live.Tokens > 0 {
+				line += fmt.Sprintf("  %d turn tokens", e.Live.Tokens)
+			}
+			if strings.TrimSpace(line) != "" {
+				fmt.Printf("    %s\n", strings.TrimSpace(line))
+			}
+		}
 		fmt.Printf("    up %s, last change %s ago\n",
 			formatDuration(now.Sub(e.StartedAt)), formatDuration(now.Sub(e.UpdatedAt)))
 	}

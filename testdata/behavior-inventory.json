@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 11,
+  "phase": 12,
   "counts": {
-    "INTENDED": 679,
+    "INTENDED": 698,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -5623,6 +5623,158 @@
       "test": "internal/audit.TestTheSelectorHasProductionCallers",
       "source": "cmd/cux.cmdCodexWatch",
       "future_phase": 11
+    },
+    {
+      "id": "ARCH-009",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheCodexAccessTokenStaysInOnePackage",
+      "source": "internal/audit",
+      "future_phase": 12
+    },
+    {
+      "id": "SELECT-008",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestAnIdleSlotsExpiredAccessTokenIsNotABrokenCredential",
+      "source": "codexselect.Candidate.Eligible",
+      "future_phase": 12
+    },
+    {
+      "id": "SELECT-009",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestExplicitChoiceIsStillRefusedForSafety",
+      "source": "codexselect.Ineligible.BlocksExplicitChoice",
+      "future_phase": 12
+    },
+    {
+      "id": "WORK-001",
+      "area": "work",
+      "classification": "INTENDED",
+      "test": "internal/work.TestARepositoryKeepsItsIdentityWhenItMoves",
+      "source": "work.Workspace",
+      "future_phase": 12
+    },
+    {
+      "id": "WORK-002",
+      "area": "work",
+      "classification": "INTENDED",
+      "test": "internal/work.TestTwoWorktreesOfOneRepositoryAreTwoWorkspaces",
+      "source": "work.Workspace",
+      "future_phase": 12
+    },
+    {
+      "id": "WORK-003",
+      "area": "work",
+      "classification": "INTENDED",
+      "test": "internal/work.TestOnlyTwoTransitionsContinueANativeSession",
+      "source": "work.Kind.ContinuesNativeSession",
+      "future_phase": 12
+    },
+    {
+      "id": "WORK-004",
+      "area": "work",
+      "classification": "INTENDED",
+      "test": "internal/work.TestLineageIsNotOneConversation",
+      "source": "work.Item.NativeSessions",
+      "future_phase": 12
+    },
+    {
+      "id": "WORK-005",
+      "area": "work",
+      "classification": "INTENDED",
+      "test": "internal/work.TestACodexItemWithALiveThreadIsPinned",
+      "source": "work.Item.Record",
+      "future_phase": 12
+    },
+    {
+      "id": "WORK-006",
+      "area": "work",
+      "classification": "INTENDED",
+      "test": "internal/work.TestAWorkRecordIsAnIndexNotADocument",
+      "source": "work.New",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-001",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestAnUncapturedVerifiedHalfIsRefused",
+      "source": "handoff.Build",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-002",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestThePreviewSeparatesVerifiedFromAsserted",
+      "source": "handoff.Envelope.Summary",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-003",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestHighConfidenceSecretsAreRemoved",
+      "source": "handoff.Redact",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-004",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestOrdinaryProseIsNotRedacted",
+      "source": "handoff.Redact",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-005",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestTheIdBindsThePreviewToTheExecution",
+      "source": "handoff.Envelope.Matches",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-006",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestAnEnvelopeIsBounded",
+      "source": "handoff.Build",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-007",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestCaptureNeverReadsFileContents",
+      "source": "handoff.Capture",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-008",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestTheReceiverVerifiesAgain",
+      "source": "handoff.Compare",
+      "future_phase": 12
+    },
+    {
+      "id": "ARCH-010",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestHandoffIsNeverDescribedAsResume",
+      "source": "internal/work",
+      "future_phase": 12
+    },
+    {
+      "id": "SESSION-006",
+      "area": "cmd/cux",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestEveryNamedTestExists",
+      "source": "cmd/cux.cmdSessions",
+      "future_phase": 12
     }
   ]
 }
