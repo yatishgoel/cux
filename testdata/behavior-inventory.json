@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 12,
   "counts": {
-    "INTENDED": 698,
+    "INTENDED": 699,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -5774,6 +5774,14 @@
       "classification": "INTENDED",
       "test": "internal/inventory.TestEveryNamedTestExists",
       "source": "cmd/cux.cmdSessions",
+      "future_phase": 12
+    },
+    {
+      "id": "HANDOFF-009",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestTheFirstLiveCrossProviderHandoff",
+      "source": "handoff.TestTheFirstLiveCrossProviderHandoff",
       "future_phase": 12
     }
   ]

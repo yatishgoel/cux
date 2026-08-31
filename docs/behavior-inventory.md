@@ -716,6 +716,7 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | HANDOFF-006 | handoff | An envelope is bounded | INTENDED | `handoff.Build` | `internal/handoff.TestAnEnvelopeIsBounded` | 12 | Without limits the objective becomes a design document and the decisions become the conversation, and cux ships across a vendor boundary exactly the content it promised not to. |
 | HANDOFF-007 | handoff | Only file paths leave, never contents | INTENDED | `handoff.Capture` | `internal/handoff.TestCaptureNeverReadsFileContents` | 12 | Asserted on the SOURCE as well as the behaviour: the behavioural check catches a leak somebody already wrote, the source check catches the call that would enable one. Sabotage also showed the behavioural assertion was too weak -- it passed a porcelain status prefix, which a receiver cannot resolve to a file. |
 | HANDOFF-008 | handoff | The receiver verifies again and divergence is reported, not resolved | INTENDED | `handoff.Compare` | `internal/handoff.TestTheReceiverVerifiesAgain` | 12 | Time passes between preview and execution. New uncommitted work is not material; a moved HEAD is. Nothing here checks anything out to make reality match a document. |
+| HANDOFF-009 | handoff | The first live cross-provider handoff does not run by accident | INTENDED | `handoff.TestTheFirstLiveCrossProviderHandoff` | `internal/handoff.TestTheFirstLiveCrossProviderHandoff` | 12 | Three switches, the third existing so setting the first two by habit is not enough. Run once with approval on 2026-08-31 against a SYNTHETIC workspace, so the machine-captured half is genuinely captured while describing nothing real. The envelope's hash is checked at build and again immediately before the turn; the preview is scanned for credential words before anything is sent; the recorded transition is a Handoff and ContinuesNativeSession on it is false. |
 | ARCH-010 | audit | A handoff is never described as a resume | INTENDED | `internal/work` | `internal/audit.TestHandoffIsNeverDescribedAsResume` | 12 | Crude on purpose: the failure mode is somebody writing the wrong word, and the fix is being told. Denials are allowed, which is most of what the packages say about it. |
 | SESSION-006 | cmd/cux | cux sessions shows both providers without flattening them | INTENDED | `cmd/cux.cmdSessions` | `internal/inventory.TestEveryNamedTestExists` | 12 | Common columns only where both providers genuinely answer. Live runtime state gets its own line and only when reported: an empty column would read as "nothing happening" rather than "not reported", and a Codex turn phase in a shared column would invite exactly the comparison that is wrong. |
 | RUNTIME-007 | codexruntime | A held slot may not authenticate; an active one may | INTENDED | `codexruntime.HomeKind.MayAuthenticate` | `internal/codexruntime.TestOnlyAFixtureOrActiveSlotHomeMayAuthenticate` | 9 | Phase 9's change to the Phase 8 gate. An active slot's grant was issued into that home and is rewritten only there, so there is no second holder to lose a race with. A held slot holds a COPY and the native ~/.codex owns what it copied. Stated over every kind, so a kind added later fails this test until somebody decides on purpose. |
@@ -770,10 +771,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 698 |
+| INTENDED | 699 |
 | LEGACY-CONTRACT | 8 |
 | UNRESOLVED | 7 |
-| **Total** | **713** |
+| **Total** | **714** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
