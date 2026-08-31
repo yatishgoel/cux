@@ -634,12 +634,19 @@ func TestTheRuntimeAuthorityComesFromTheStoreNotTheCaller(t *testing.T) {
 		return slotFacts{Home: home, Active: true, AccountID: "the-real-account", WorkspaceID: "ws-1"}, nil
 	}
 
-	got, err := bindActiveSlot(Config{HomeKind: ActiveSlotHome, Slot: 1, Home: home})
+	// The caller names the same directory by a DIFFERENT string. The
+	// binding accepts it -- sameDir is what decides -- and the
+	// authority must record the store's canonical string, not the
+	// caller's spelling of it.
+	got, err := bindActiveSlot(Config{HomeKind: ActiveSlotHome, Slot: 1, Home: home + "/."})
 	if err != nil {
 		t.Fatalf("bindActiveSlot: %v", err)
 	}
-	if got.AccountID != "the-real-account" || got.Slot != 1 || got.Home != home {
+	if got.AccountID != "the-real-account" || got.Slot != 1 {
 		t.Fatalf("authority = %+v", got)
+	}
+	if got.Home != home {
+		t.Fatalf("the authority recorded the caller's spelling %q, not the store's %q", got.Home, home)
 	}
 	if !got.Valid() {
 		t.Error("the authority is not valid")

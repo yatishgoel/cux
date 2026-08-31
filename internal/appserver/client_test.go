@@ -934,6 +934,12 @@ func TestTheTypedCapabilityChecksTheAuthority(t *testing.T) {
 	if !errors.Is(err, ErrNoRuntimeAuthority) {
 		t.Errorf("a connection with no authority = %v", err)
 	}
+	// The REASON matters, not just the refusal. Without asserting it,
+	// removing the has-an-authority check passes on the mismatch check
+	// below it -- the guard survives sabotage while looking covered.
+	if !strings.Contains(err.Error(), "holds no runtime authority") {
+		t.Errorf("the refusal does not say the connection has no authority: %v", err)
+	}
 
 	// An authority, but the request is for somebody else.
 	f2, c2 := newClient(t, Options{Owner: NotOwned{}, MayAuthenticate: true, Authority: auth})

@@ -1197,8 +1197,8 @@
       "id": "S119",
       "property": "The event queue is bounded and drops are reported",
       "file": "internal/codexevents/source.go",
-      "old": "\t\tcase s.events <- e:\n\t\tdefault:",
-      "new": "\t\tcase s.events <- e:\n\t\tcase <-s.done:\n\t\t\treturn\n\t\tdefault:",
+      "old": "\t\tselect {\n\t\tcase s.events <- e:\n\t\tdefault:\n\t\t\t// The queue is full. Drop THIS event rather than wait:\n\t\t\t// waiting here is waiting on the reader.\n\t\t\ts.mu.Lock()\n\t\t\ts.drops++\n\t\t\ts.mu.Unlock()\n\t\t}",
+      "new": "\t\ts.events <- e",
       "packages": [
         "./internal/codexevents/"
       ]
@@ -1249,16 +1249,6 @@
       "file": "internal/codexlive/apply.go",
       "old": "\tif e.Parent != \"\" && e.Parent != e.ThreadID {\n\t\ts.link(e.Parent, e.ThreadID, at)\n\t}",
       "new": "\tif false {\n\t\ts.link(e.Parent, e.ThreadID, at)\n\t}",
-      "packages": [
-        "./internal/codexlive/"
-      ]
-    },
-    {
-      "id": "S125",
-      "property": "The watchdog executes no recovery",
-      "file": "internal/codexlive/watchdog.go",
-      "old": "// recoveryFor suggests, and only suggests.",
-      "new": "// recoveryFor suggests, and only suggests. (sabotage marker)",
       "packages": [
         "./internal/codexlive/"
       ]
