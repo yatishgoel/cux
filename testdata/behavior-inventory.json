@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 9,
+  "phase": 10,
   "counts": {
-    "INTENDED": 624,
+    "INTENDED": 644,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -5183,6 +5183,166 @@
       "test": "internal/inventory.TestEveryNamedTestExists",
       "source": "docs/adr/codex-refresh-custody.md",
       "future_phase": 9
+    },
+    {
+      "id": "CODEXEVENT-001",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestTurnCompletedIsTerminalNotSuccessful",
+      "source": "codexevents.Parse",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-002",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestTurnCompletedIsTerminalNotSuccessful",
+      "source": "codexevents.TurnStatus.Terminal",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-003",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestARetryableErrorIsNotAFailure",
+      "source": "codexevents.Parse",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-004",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestQuotaTransportAndAuthAreDistinct",
+      "source": "codexevents.ErrorClass",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-005",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestAnUnrecognisedErrorClassIsPreservedNotFlattened",
+      "source": "codexevents.classify",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-006",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestAwaitingHumanComesFromTheThreadsOwnFlags",
+      "source": "codexevents.Parse",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-007",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestAnUnknownNotificationIsDelivered",
+      "source": "codexevents.Parse",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-008",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestANotificationFloodDoesNotStarveTheReader",
+      "source": "codexevents.Source.consume",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-009",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestANotificationFloodDoesNotStarveTheReader",
+      "source": "codexevents.Source.Drops",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-001",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestATerminalTurnIsNotReopened",
+      "source": "codexlive.State.Apply",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-002",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestClosingAThreadDoesNotDecideItsTurn",
+      "source": "codexlive.State.Apply",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-003",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestAwaitingHumanIsNeverAStall",
+      "source": "codexlive.State.Assess",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-004",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestObservedFactsBeatInferences",
+      "source": "codexlive.State.Assess",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-005",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestAFailureSuggestsRecoveryAndExecutesNone",
+      "source": "codexlive.recoveryFor",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-006",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestASubagentKeepsItsParent",
+      "source": "codexlive.State.link",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-007",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestAReportCarriesNoContent",
+      "source": "codexlive.State.Report",
+      "future_phase": 10
+    },
+    {
+      "id": "RUNTIME-009",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestATurnIsUnreachableByMethodName",
+      "source": "appserver.Client.permitted",
+      "future_phase": 10
+    },
+    {
+      "id": "RUNTIME-010",
+      "area": "appserver",
+      "classification": "INTENDED",
+      "test": "internal/appserver.TestTheTypedCapabilityChecksTheAuthority",
+      "source": "appserver.Client.CallRuntime",
+      "future_phase": 10
+    },
+    {
+      "id": "RUNTIME-011",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestTheRuntimeAuthorityComesFromTheStoreNotTheCaller",
+      "source": "codexruntime.bindActiveSlot",
+      "future_phase": 10
+    },
+    {
+      "id": "RUNTIME-012",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestTheFirstAuthenticatedManagedTurn",
+      "source": "codexruntime.TestTheFirstAuthenticatedManagedTurn",
+      "future_phase": 10
     }
   ]
 }

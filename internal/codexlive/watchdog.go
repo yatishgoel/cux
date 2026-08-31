@@ -221,3 +221,56 @@ func recoveryFor(c codexevents.ErrorClass) Recovery {
 	}
 	return RecoveryNone
 }
+
+// Report is the whole of a runtime's live state, flattened for a
+// reader.
+//
+// Deliberately small, and deliberately without content: it carries
+// identifiers, phases, timestamps and a token count. No prompt, no
+// model output, no approval payload, no token value. A status command
+// that printed any of those would be a status command that leaked.
+type Report struct {
+	RuntimeID  string
+	Assessment Assessment
+	Threads    []ThreadReport
+	Drops      int
+}
+
+// ThreadReport is one thread's line.
+type ThreadReport struct {
+	ThreadID    string
+	Parent      string
+	Children    []string
+	Closed      bool
+	TurnID      string
+	Phase       TurnPhase
+	HumanReason string
+	ErrClass    codexevents.ErrorClass
+	Tokens      int64
+	UpdatedAt   time.Time
+}
+
+// Report renders the state for a reader.
+func (s *State) Report(t Transport, lim Limits, now time.Time) Report {
+	a := s.Assess(t, lim, now)
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := Report{RuntimeID: s.runtimeID, Assessment: a, Drops: s.drops}
+	for id, th := range s.threads {
+		r := ThreadReport{
+			ThreadID: id, Parent: th.Parent, Closed: th.Closed,
+			Children:  append([]string(nil), th.Children...),
+			UpdatedAt: th.UpdatedAt,
+		}
+		if turn, ok := s.turns[th.CurrentTurn]; ok {
+			r.TurnID = turn.ID
+			r.Phase = turn.Phase
+			r.HumanReason = turn.HumanReason
+			r.ErrClass = turn.ErrClass
+			r.Tokens = turn.Tokens.Total
+		}
+		out.Threads = append(out.Threads, r)
+	}
+	return out
+}

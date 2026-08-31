@@ -2,6 +2,8 @@ package codexlive
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -275,5 +277,35 @@ func TestClosingAThreadDoesNotDecideItsTurn(t *testing.T) {
 	th, _ := s.Thread("th")
 	if !th.Closed {
 		t.Error("the thread was not recorded as closed")
+	}
+}
+
+// A report carries identifiers and no content.
+//
+// Asserted as an absence, over the whole rendered value: a status
+// surface that printed a prompt, a reply or a token would be a status
+// surface that leaked, and the way that happens is somebody adding a
+// field for debugging.
+func TestAReportCarriesNoContent(t *testing.T) {
+	s := New("codex", "rt-1")
+	s.Apply(started(t), t0)
+	// Events whose payloads are full of content.
+	s.Apply(ev(t, "item/agentMessage/delta", map[string]any{
+		"threadId": "th", "turnId": "tu", "delta": "the secret model reply"}), t0)
+	s.Apply(ev(t, "thread/tokenUsage/updated", map[string]any{
+		"threadId": "th", "turnId": "tu",
+		"tokenUsage": map[string]any{"totalTokens": 42}}), t0)
+
+	rendered := fmt.Sprintf("%+v", s.Report(live(), DefaultLimits(), t0.Add(time.Second)))
+	for _, forbidden := range []string{"secret model reply", "delta"} {
+		if strings.Contains(rendered, forbidden) {
+			t.Errorf("the report contains %q:\n%s", forbidden, rendered)
+		}
+	}
+	// It does carry the operational facts.
+	for _, want := range []string{"th", "tu", "running", "42"} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("the report is missing %q:\n%s", want, rendered)
+		}
 	}
 }
