@@ -148,7 +148,8 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 	if cfg.HomeKind == UnknownHome {
 		return nil, errors.New("codexruntime: the Config does not say what kind of home this is")
 	}
-	if err := bindActiveSlot(cfg); err != nil {
+	authority, err := bindActiveSlot(cfg)
+	if err != nil {
 		return nil, err
 	}
 	if cfg.StartTimeout <= 0 {
@@ -253,6 +254,7 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 		// gets a client that refuses turn/start, thread/resume and the
 		// rest — not a comment saying it should.
 		MayAuthenticate: cfg.HomeKind.MayAuthenticate(),
+		Authority:       authority,
 	})
 
 	if err := r.initialize(startCtx); err != nil {
@@ -276,20 +278,33 @@ var ErrNotAnActiveSlot = errors.New("codexruntime: that slot is not active")
 // slotLookup is the seam for reading the store. A var so a test can
 // exercise the binding without a real accounts.json; never a way for a
 // caller to choose, since nothing outside this package sets it.
-var slotLookup = func(n int) (home string, active bool, err error) {
+var slotLookup = func(n int) (slotFacts, error) {
 	st, err := codexstore.Load()
 	if err != nil {
-		return "", false, err
+		return slotFacts{}, err
 	}
 	sl, err := st.Get(n)
 	if err != nil {
-		return "", false, err
+		return slotFacts{}, err
 	}
 	h, err := sl.HomePath()
 	if err != nil {
-		return "", false, err
+		return slotFacts{}, err
 	}
-	return h, sl.Custody.Active(), nil
+	return slotFacts{
+		Home: h, Active: sl.Custody.Active(),
+		AccountID: sl.AccountID, WorkspaceID: sl.WorkspaceID,
+	}, nil
+}
+
+// slotFacts is what the STORE says about a slot, which is the thing an
+// authenticating runtime is checked against. Named for its source: the
+// caller's Config is an assertion and this is cux's own record.
+type slotFacts struct {
+	Home        string
+	Active      bool
+	AccountID   string
+	WorkspaceID string
 }
 
 // bindActiveSlot ties an authenticating runtime to one verified slot.
@@ -309,28 +324,42 @@ var slotLookup = func(n int) (home string, active bool, err error) {
 //
 // And a kind that does not authenticate must not name a slot at all, so
 // the field cannot be left behind by an edit that changed the kind.
-func bindActiveSlot(cfg Config) error {
+func bindActiveSlot(cfg Config) (appserver.RuntimeAuthority, error) {
 	if cfg.HomeKind != ActiveSlotHome {
 		if cfg.Slot != 0 {
-			return fmt.Errorf("codexruntime: a %s runtime named slot %d; only an active-slot runtime is bound to a slot",
+			return appserver.RuntimeAuthority{}, fmt.Errorf(
+				"codexruntime: a %s runtime named slot %d; only an active-slot runtime is bound to a slot",
 				cfg.HomeKind, cfg.Slot)
 		}
-		return nil
+		// No authority. A non-authenticating runtime gets the zero
+		// value, and a zero authority permits nothing.
+		return appserver.RuntimeAuthority{}, nil
 	}
 	if cfg.Slot <= 0 {
-		return fmt.Errorf("%w: an active-slot runtime must say which slot it is", ErrNotAnActiveSlot)
+		return appserver.RuntimeAuthority{}, fmt.Errorf("%w: an active-slot runtime must say which slot it is", ErrNotAnActiveSlot)
 	}
-	home, active, err := slotLookup(cfg.Slot)
+	facts, err := slotLookup(cfg.Slot)
 	if err != nil {
-		return fmt.Errorf("codexruntime: slot %d: %w", cfg.Slot, err)
+		return appserver.RuntimeAuthority{}, fmt.Errorf("codexruntime: slot %d: %w", cfg.Slot, err)
 	}
-	if !active {
-		return fmt.Errorf("%w: slot %d holds a credential cux did not have Codex issue into it", ErrNotAnActiveSlot, cfg.Slot)
+	if !facts.Active {
+		return appserver.RuntimeAuthority{}, fmt.Errorf("%w: slot %d holds a credential cux did not have Codex issue into it", ErrNotAnActiveSlot, cfg.Slot)
 	}
-	if !sameDir(home, cfg.Home) {
-		return fmt.Errorf("%w: slot %d lives in a different home than this runtime was given", ErrNotAnActiveSlot, cfg.Slot)
+	if !sameDir(facts.Home, cfg.Home) {
+		return appserver.RuntimeAuthority{}, fmt.Errorf("%w: slot %d lives in a different home than this runtime was given", ErrNotAnActiveSlot, cfg.Slot)
 	}
-	return nil
+	if facts.AccountID == "" {
+		return appserver.RuntimeAuthority{}, fmt.Errorf("%w: slot %d records no account identity", ErrNotAnActiveSlot, cfg.Slot)
+	}
+	// The authority is built from the STORE's facts, never from the
+	// Config. The Config is what the caller asserted; this is what cux
+	// recorded when it performed the login. A caller cannot name an
+	// account it is not entitled to, because it does not get to supply
+	// the name.
+	return appserver.RuntimeAuthority{
+		Slot: cfg.Slot, AccountID: facts.AccountID,
+		WorkspaceID: facts.WorkspaceID, Home: facts.Home,
+	}, nil
 }
 
 // Adopt takes a client for a runtime cux did not start.

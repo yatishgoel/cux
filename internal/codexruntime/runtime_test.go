@@ -561,14 +561,14 @@ func TestAnActiveSlotRuntimeIsBoundToAVerifiedSlot(t *testing.T) {
 
 	slotHome := t.TempDir()
 	otherHome := t.TempDir()
-	slotLookup = func(n int) (string, bool, error) {
+	slotLookup = func(n int) (slotFacts, error) {
 		switch n {
 		case 1:
-			return slotHome, true, nil // active
+			return slotFacts{Home: slotHome, Active: true, AccountID: "acct-1", WorkspaceID: "ws-1"}, nil
 		case 2:
-			return otherHome, false, nil // held
+			return slotFacts{Home: otherHome, Active: false, AccountID: "acct-2"}, nil // held
 		}
-		return "", false, errors.New("no such slot")
+		return slotFacts{}, errors.New("no such slot")
 	}
 
 	for _, tc := range []struct {
@@ -588,7 +588,7 @@ func TestAnActiveSlotRuntimeIsBoundToAVerifiedSlot(t *testing.T) {
 		{"a fixture runtime naming a slot", Config{HomeKind: FixtureHome, Slot: 1, Home: slotHome}, false},
 		{"a managed runtime naming none", Config{HomeKind: ManagedHome, Home: otherHome}, true},
 	} {
-		err := bindActiveSlot(tc.cfg)
+		_, err := bindActiveSlot(tc.cfg)
 		if tc.ok && err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 		}
@@ -614,5 +614,52 @@ func TestOnlyAFixtureOrActiveSlotHomeMayAuthenticate(t *testing.T) {
 	// owns what it copied.
 	if ManagedHome.MayAuthenticate() {
 		t.Error("a held slot may authenticate on a credential the native home owns")
+	}
+}
+
+// The runtime authority is built from the STORE, never from the Config.
+//
+// The Config is what the caller asserted; the store is what cux
+// recorded when it performed the login. A caller that could supply the
+// account name could direct a turn at an account it is not entitled to,
+// and the only thing that would notice is the bill.
+func TestTheRuntimeAuthorityComesFromTheStoreNotTheCaller(t *testing.T) {
+	orig := slotLookup
+	t.Cleanup(func() { slotLookup = orig })
+	home := t.TempDir()
+	slotLookup = func(n int) (slotFacts, error) {
+		if n != 1 {
+			return slotFacts{}, errors.New("no such slot")
+		}
+		return slotFacts{Home: home, Active: true, AccountID: "the-real-account", WorkspaceID: "ws-1"}, nil
+	}
+
+	got, err := bindActiveSlot(Config{HomeKind: ActiveSlotHome, Slot: 1, Home: home})
+	if err != nil {
+		t.Fatalf("bindActiveSlot: %v", err)
+	}
+	if got.AccountID != "the-real-account" || got.Slot != 1 || got.Home != home {
+		t.Fatalf("authority = %+v", got)
+	}
+	if !got.Valid() {
+		t.Error("the authority is not valid")
+	}
+
+	// A non-authenticating runtime gets the ZERO authority, which
+	// permits nothing.
+	none, err := bindActiveSlot(Config{HomeKind: ManagedHome, Home: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none.Valid() {
+		t.Errorf("a managed runtime was given a valid authority: %+v", none)
+	}
+
+	// A slot with no recorded identity cannot produce one.
+	slotLookup = func(int) (slotFacts, error) {
+		return slotFacts{Home: home, Active: true}, nil
+	}
+	if _, err := bindActiveSlot(Config{HomeKind: ActiveSlotHome, Slot: 1, Home: home}); err == nil {
+		t.Error("a slot recording no account produced an authority")
 	}
 }
