@@ -1664,6 +1664,355 @@
       "packages": [
         "./internal/audit/"
       ]
+    },
+    {
+      "id": "S167",
+      "property": "A credential is refused rather than stored redacted",
+      "file": "internal/memory/store.go",
+      "old": "\tif err := screen(e); err != nil {\n\t\treturn Entry{}, err\n\t}",
+      "new": "\tif err := screen(e); err != nil {\n\t\te.Text, _ = redact.Clean(e.Text)\n\t\te.Because, _ = redact.Clean(e.Because)\n\t}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S168",
+      "property": "An access token cannot be stored in memory at all",
+      "file": "internal/redact/redact.go",
+      "old": "\t{\"a credential field in JSON\", regexp.MustCompile(`(?i)\"(access_token|refresh_token|id_token|client_secret|api[_-]?key|password|secret)\"\\s*:\\s*\"[^\"]{8,}\"`)},",
+      "new": "",
+      "packages": [
+        "./internal/redact/",
+        "./internal/memory/",
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S169",
+      "property": "An Authorization header cannot be stored in memory",
+      "file": "internal/redact/redact.go",
+      "old": "\t{\"an Authorization header\", regexp.MustCompile(`(?i)authorization\\s*[:=]\\s*[\"']?(bearer|basic|token)\\s+\\S+`)},",
+      "new": "",
+      "packages": [
+        "./internal/redact/",
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S170",
+      "property": "A private key cannot be stored in memory",
+      "file": "internal/redact/redact.go",
+      "old": "\t{\"a private key block\", regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)},",
+      "new": "",
+      "packages": [
+        "./internal/redact/",
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S171",
+      "property": "A .env secret assignment cannot be stored in memory",
+      "file": "internal/redact/redact.go",
+      "old": "\t{\"a secret-named assignment\", regexp.MustCompile(`(?i)\\b[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|APIKEY|API_KEY|CREDENTIAL)[A-Z0-9_]*\\s*=\\s*\\S{8,}`)},",
+      "new": "",
+      "packages": [
+        "./internal/redact/",
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S172",
+      "property": "A finding never quotes the credential it matched",
+      "file": "internal/redact/redact.go",
+      "old": "\t\tif r.re.MatchString(s) && !seen[r.name] {\n\t\t\tseen[r.name] = true\n\t\t\tfound = append(found, r.name)\n\t\t}",
+      "new": "\t\tif m := r.re.FindString(s); m != \"\" && !seen[r.name] {\n\t\t\tseen[r.name] = true\n\t\t\tfound = append(found, r.name+\": \"+m)\n\t\t}",
+      "packages": [
+        "./internal/redact/",
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S173",
+      "property": "A model assertion cannot be marked machine-verified",
+      "file": "internal/memory/entry.go",
+      "old": "\tif e.Provenance.Verified && e.Provenance.Source != SourceMachine {",
+      "new": "\tif false && e.Provenance.Verified && e.Provenance.Source != SourceMachine {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S174",
+      "property": "A model proposal does not become an accepted decision automatically",
+      "file": "internal/memory/store.go",
+      "old": "\tif src.Model() {\n\t\treturn StatusProposed\n\t}",
+      "new": "\tif src.Model() && requested == StatusUnknown {\n\t\treturn StatusProposed\n\t}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S175",
+      "property": "An unaccepted proposal never reaches a memory pack",
+      "file": "internal/memory/pack.go",
+      "old": "\t\tif !e.Status.Current() {\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif e.Status == StatusInvalidated {\n\t\t\tcontinue\n\t\t}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S176",
+      "property": "A superseded decision is not included in a memory pack",
+      "file": "internal/memory/entry.go",
+      "old": "func (s Status) Current() bool { return s == StatusActive }",
+      "new": "func (s Status) Current() bool { return s == StatusActive || s == StatusSuperseded }",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S177",
+      "property": "A stale code fact is not presented as current",
+      "file": "internal/memory/staleness.go",
+      "old": "\tif len(repo.ChangedSince(e.Anchor.Head, e.Anchor.Paths)) > 0 {\n\t\treturn FreshPossiblyStale\n\t}",
+      "new": "\tif false && len(repo.ChangedSince(e.Anchor.Head, e.Anchor.Paths)) > 0 {\n\t\treturn FreshPossiblyStale\n\t}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S178",
+      "property": "A decision does not go stale merely because the code moved",
+      "file": "internal/memory/entry.go",
+      "old": "func (k Kind) StaleWithCode() bool {\n\treturn k == KindFact || k == KindNegative\n}",
+      "new": "func (k Kind) StaleWithCode() bool {\n\treturn true\n}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S179",
+      "property": "One workspace cannot see another workspace's memory",
+      "file": "internal/paths/memory.go",
+      "old": "\treturn filepath.Join(MemoryRoot(), workspaceID), nil",
+      "new": "\t_ = workspaceID\n\treturn filepath.Join(MemoryRoot(), \"shared\"), nil",
+      "packages": [
+        "./internal/memory/",
+        "./internal/paths/"
+      ]
+    },
+    {
+      "id": "S180",
+      "property": "A workspace id cannot escape the memory root",
+      "file": "internal/paths/memory.go",
+      "old": "\tif err := checkWorkspaceID(workspaceID); err != nil {\n\t\treturn \"\", err\n\t}",
+      "new": "\tif false {\n\t\treturn \"\", nil\n\t}",
+      "packages": [
+        "./internal/memory/",
+        "./internal/paths/"
+      ]
+    },
+    {
+      "id": "S181",
+      "property": "Concurrent writers do not lose updates",
+      "file": "internal/memory/store.go",
+      "old": "\tlk, err := lockfile.Acquire(s.lock, MutateTimeout)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"memory: acquire lock: %w\", err)\n\t}\n\tdefer lk.Unlock() //nolint:errcheck\n\n\tdoc, err := s.Read()",
+      "new": "\tdoc, err := s.Read()",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S182",
+      "property": "A corrupt store is reported rather than silently reset",
+      "file": "internal/memory/store.go",
+      "old": "\tif err := json.Unmarshal(b, &probe); err != nil {\n\t\treturn Doc{}, fmt.Errorf(\"%w: %s: %v (the file has been left alone; nothing was reset)\", ErrCorrupt, path, err)\n\t}",
+      "new": "\tif err := json.Unmarshal(b, &probe); err != nil {\n\t\treturn Doc{Version: StoreVersion}, nil\n\t}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S183",
+      "property": "A store written by a newer cux is refused, not misread",
+      "file": "internal/memory/store.go",
+      "old": "\tif probe.Version != StoreVersion {",
+      "new": "\tif false && probe.Version != StoreVersion {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S184",
+      "property": "A memory pack is bounded",
+      "file": "internal/memory/pack.go",
+      "old": "\t\tif len(items) > cap {\n\t\t\tomitted[k] += len(items) - cap\n\t\t\titems = items[:cap]\n\t\t}",
+      "new": "\t\tif false {\n\t\t\titems = items[:cap]\n\t\t}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S185",
+      "property": "A pack that dropped entries says so",
+      "file": "internal/memory/pack.go",
+      "old": "\t\t\tomitted[k] += len(items) - cap",
+      "new": "\t\t\t_ = k",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S186",
+      "property": "A previewed memory pack differs in id from a mutated one",
+      "file": "internal/memory/pack.go",
+      "old": "func (p Pack) Matches() bool {\n\tgot, err := p.contentID()\n\treturn err == nil && got == p.ID\n}",
+      "new": "func (p Pack) Matches() bool {\n\t_, err := p.contentID()\n\treturn err == nil && p.ID != \"\"\n}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S187",
+      "property": "A pack hash is stable across two builds of the same knowledge",
+      "file": "internal/memory/pack.go",
+      "old": "\tp.BuiltAt = time.Time{}",
+      "new": "",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S188",
+      "property": "A hard-deleted entry survives nowhere",
+      "file": "internal/memory/lifecycle.go",
+      "old": "\t\t\td.Entries = append(d.Entries[:i], d.Entries[i+1:]...)\n\t\t\tfound = true\n\t\t\tbreak",
+      "new": "\t\t\td.Entries[i].Status = StatusInvalidated\n\t\t\tfound = true\n\t\t\tbreak",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S189",
+      "property": "Superseding keeps the old belief instead of overwriting it",
+      "file": "internal/memory/lifecycle.go",
+      "old": "\t\t\told.Status = StatusSuperseded\n\t\t\told.SupersededBy = replacement.ID",
+      "new": "\t\t\told.Text = replacement.Text\n\t\t\told.SupersededBy = replacement.ID",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S190",
+      "property": "An entry cannot be superseded twice, orphaning the first replacement",
+      "file": "internal/memory/lifecycle.go",
+      "old": "\t\t\tif old.Status == StatusSuperseded {",
+      "new": "\t\t\tif false {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S191",
+      "property": "A memory entry is bounded and cannot become a document",
+      "file": "internal/memory/entry.go",
+      "old": "\tif n := len(e.Text); n > MaxText {",
+      "new": "\tif n := len(e.Text); false && n > MaxText {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S192",
+      "property": "A session cannot submit a transcript summary as memory",
+      "file": "internal/memory/propose.go",
+      "old": "\t\tif len(items) > MaxProposalsPerKind {",
+      "new": "\t\tif false && len(items) > MaxProposalsPerKind {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S193",
+      "property": "A mutated pack cannot be recorded as injected",
+      "file": "internal/memory/injection.go",
+      "old": "\tif !p.Matches() {",
+      "new": "\tif false && !p.Matches() {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S194",
+      "property": "Project memory is not world-readable",
+      "file": "internal/memory/store.go",
+      "old": "\treturn atomicfile.Write(s.file, append(data, '\\n'), 0o600)",
+      "new": "\treturn atomicfile.Write(s.file, append(data, '\\n'), 0o644)",
+      "packages": [
+        "./internal/memory/",
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S195",
+      "property": "The memory directory is not world-readable",
+      "file": "internal/memory/store.go",
+      "old": "\tif err := os.MkdirAll(s.dir, 0o700); err != nil {\n\t\treturn fmt.Errorf(\"memory: create %s: %w\", s.dir, err)\n\t}\n\tlk, err := lockfile.Acquire(s.lock, MutateTimeout)",
+      "new": "\tif err := os.MkdirAll(s.dir, 0o755); err != nil {\n\t\treturn fmt.Errorf(\"memory: create %s: %w\", s.dir, err)\n\t}\n\tlk, err := lockfile.Acquire(s.lock, MutateTimeout)",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S196",
+      "property": "A handoff carrying project memory gets a new id, invalidating an earlier approval",
+      "file": "internal/handoff/memory.go",
+      "old": "\te.Memory = &p\n\tid, err := e.contentID()\n\tif err != nil {\n\t\treturn Envelope{}, err\n\t}\n\te.ID = id\n\treturn e, nil",
+      "new": "\te.Memory = &p\n\treturn e, nil",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S197",
+      "property": "Project memory is kept apart from what one session claims",
+      "file": "internal/handoff/memory.go",
+      "old": "\tp := memory.Proposals{\n\t\tmemory.KindDecision:     e.Asserted.Decisions,",
+      "new": "\tp := memory.Proposals{\n\t\tmemory.KindFact:         append([]string{e.Verified.Head, e.Verified.Branch}, e.Asserted.Decisions...),\n\t\tmemory.KindDecision:     e.Asserted.Decisions,",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S198",
+      "property": "The memory store is reachable from a command, not only from tests",
+      "file": "cmd/cux/memory.go",
+      "old": "\ts, err := memory.OpenFor(cwd)\n\tif err != nil {\n\t\tfail(err)\n\t}\n\te := memory.Entry{",
+      "new": "\ts, err := memory.OpenFor(cwd)\n\tif err != nil {\n\t\tfail(err)\n\t}\n\t_ = s\n\te := memory.Entry{",
+      "packages": [
+        "./cmd/cux/"
+      ]
+    },
+    {
+      "id": "S199",
+      "property": "A human statement is not demoted to a proposal needing acceptance",
+      "file": "internal/memory/propose.go",
+      "old": "\tif !prov.Source.Model() && prov.Source != SourceImported {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S200",
+      "property": "A receiver is told which claims are verified and which are asserted",
+      "file": "internal/memory/pack.go",
+      "old": "\t\tfmt.Fprintf(b, \"  - [%s] %s\\n\", it.label(), it.Text)",
+      "new": "\t\tfmt.Fprintf(b, \"  - %s\\n\", it.Text)",
+      "packages": [
+        "./internal/memory/"
+      ]
     }
   ]
 }
