@@ -572,8 +572,8 @@
       "id": "S57",
       "property": "The outbound gate refuses authenticating requests",
       "file": "internal/appserver/client.go",
-      "old": "\tif err := c.permitted(method); err != nil {\n\t\treturn err\n\t}\n\traw, err := marshalParams(params)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tc.mu.Lock()",
-      "new": "\t_ = c.permitted\n\traw, err := marshalParams(params)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tc.mu.Lock()",
+      "old": "\tif err := c.permitted(method); err != nil {\n\t\treturn err\n\t}\n\treturn c.call(ctx, method, params, result)",
+      "new": "\treturn c.call(ctx, method, params, result)",
       "packages": [
         "./internal/appserver/"
       ]
@@ -713,8 +713,8 @@
       "id": "S71",
       "property": "The outbound policy is checked before anything is written",
       "file": "internal/appserver/client.go",
-      "old": "\tif err := c.permitted(method); err != nil {\n\t\treturn err\n\t}\n\traw, err := marshalParams(params)",
-      "new": "\traw, err := marshalParams(params)\n\tif err2 := c.permitted(method); err2 != nil {\n\t\t_ = c.send(Frame{JSONRPC: \"2.0\", Method: method})\n\t\treturn err2\n\t}",
+      "old": "\tif err := c.permitted(method); err != nil {\n\t\treturn err\n\t}\n\treturn c.call(ctx, method, params, result)\n}",
+      "new": "\tif e2 := c.call(ctx, method, params, result); e2 != nil {\n\t\treturn e2\n\t}\n\treturn c.permitted(method)\n}",
       "packages": [
         "./internal/appserver/",
         "./internal/codexthreads/"
@@ -725,7 +725,7 @@
       "property": "Resume never starts a turn",
       "file": "internal/codexthreads/control.go",
       "old": "\tif err := c.Call(ctx, codexproto.ThreadResume, map[string]any{\n\t\t\"threadId\": ref.ID,\n\t}, &res); err != nil {",
-      "new": "\t_ = c.Call(ctx, \"turn/start\", map[string]any{\"threadId\": ref.ID}, nil)\n\tif err := c.Call(ctx, codexproto.ThreadResume, map[string]any{\n\t\t\"threadId\": ref.ID,\n\t}, &res); err != nil {",
+      "new": "\t_ = c.CallRuntime(ctx, appserver.RuntimeRequest{Op: appserver.OpTurnStart,\n\t\tForAccount: c.Authority().AccountID, ForSlot: c.Authority().Slot,\n\t\tParams: map[string]any{\"threadId\": ref.ID}}, nil)\n\tif err := c.Call(ctx, codexproto.ThreadResume, map[string]any{\n\t\t\"threadId\": ref.ID,\n\t}, &res); err != nil {",
       "packages": [
         "./internal/codexthreads/"
       ]
@@ -1045,8 +1045,8 @@
       "id": "S104",
       "property": "An authenticating runtime is bound to a slot the store says is active",
       "file": "internal/codexruntime/start.go",
-      "old": "\tif !active {\n\t\treturn fmt.Errorf(\"%w: slot %d holds a credential cux did not have Codex issue into it\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
-      "new": "\tif !active && false {\n\t\treturn fmt.Errorf(\"%w: slot %d holds a credential cux did not have Codex issue into it\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "old": "\tif !facts.Active {",
+      "new": "\tif !facts.Active && false {",
       "packages": [
         "./internal/codexruntime/"
       ]
@@ -1055,8 +1055,8 @@
       "id": "S105",
       "property": "An authenticating runtime runs in that slot's own home",
       "file": "internal/codexruntime/start.go",
-      "old": "\tif !sameDir(home, cfg.Home) {\n\t\treturn fmt.Errorf(\"%w: slot %d lives in a different home than this runtime was given\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
-      "new": "\tif !sameDir(home, cfg.Home) && false {\n\t\treturn fmt.Errorf(\"%w: slot %d lives in a different home than this runtime was given\", ErrNotAnActiveSlot, cfg.Slot)\n\t}",
+      "old": "\tif !sameDir(facts.Home, cfg.Home) {",
+      "new": "\tif !sameDir(facts.Home, cfg.Home) && false {",
       "packages": [
         "./internal/codexruntime/"
       ]
@@ -1065,8 +1065,8 @@
       "id": "S106",
       "property": "A non-authenticating runtime may not name a slot",
       "file": "internal/codexruntime/start.go",
-      "old": "\t\tif cfg.Slot != 0 {\n\t\t\treturn fmt.Errorf(\"codexruntime: a %s runtime named slot %d; only an active-slot runtime is bound to a slot\",\n\t\t\t\tcfg.HomeKind, cfg.Slot)\n\t\t}",
-      "new": "\t\tif false {\n\t\t\treturn fmt.Errorf(\"codexruntime: a %s runtime named slot %d\", cfg.HomeKind, cfg.Slot)\n\t\t}",
+      "old": "\t\tif cfg.Slot != 0 {\n\t\t\treturn appserver.RuntimeAuthority{}, fmt.Errorf(\n\t\t\t\t\"codexruntime: a %s runtime named slot %d; only an active-slot runtime is bound to a slot\",\n\t\t\t\tcfg.HomeKind, cfg.Slot)\n\t\t}",
+      "new": "\t\tif false {\n\t\t\treturn appserver.RuntimeAuthority{}, fmt.Errorf(\"x %v %v\", cfg.HomeKind, cfg.Slot)\n\t\t}",
       "packages": [
         "./internal/codexruntime/"
       ]
@@ -1257,8 +1257,8 @@
       "id": "S126",
       "property": "A model turn is unreachable by method name",
       "file": "internal/appserver/policy.go",
-      "old": "\tcase ClassAuthenticatedRuntime:",
-      "new": "\tcase ClassAuthenticatedRuntime:\n\t\tif c.mayAuthenticate {\n\t\t\treturn nil\n\t\t}",
+      "old": "\tcase ClassAuthenticatedRuntime:\n\t\t// Refused on EVERY connection",
+      "new": "\tcase ClassAuthenticatedRuntime:\n\t\tif c.mayAuthenticate {\n\t\t\treturn nil\n\t\t}\n\t\t// Refused on EVERY connection",
       "packages": [
         "./internal/appserver/"
       ]
