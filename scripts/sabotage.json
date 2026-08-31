@@ -1570,7 +1570,7 @@
       "property": "A credential in a remote URL never reaches the workspace identity",
       "file": "internal/work/workspace.go",
       "old": "\t\tif at := strings.Index(r, \"@\"); at >= 0 && at < strings.Index(r+\"/\", \"/\") {\n\t\t\tr = r[at+1:] // strip any userinfo, which is sometimes a token\n\t\t}",
-      "new": "\t\tif false {\n\t\t\tr = r[at+1:]\n\t\t}",
+      "new": "\t\tif at := strings.Index(r, \"@\"); at >= 0 && at < strings.Index(r+\"/\", \"/\") && false {\n\t\t\tr = r[at+1:]\n\t\t}",
       "packages": [
         "./internal/work/"
       ]
@@ -1617,7 +1617,7 @@
     },
     {
       "id": "S162",
-      "property": "Only file paths leave, never contents",
+      "property": "A changed-file entry is the path, not the porcelain line",
       "file": "internal/handoff/capture.go",
       "old": "\t\t\tpath := strings.TrimSpace(line[3:])",
       "new": "\t\t\tpath := strings.TrimSpace(line)",

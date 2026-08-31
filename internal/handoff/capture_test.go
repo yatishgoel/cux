@@ -58,10 +58,38 @@ func TestTheSpineIsCapturedFromGitWithoutAModel(t *testing.T) {
 	if v.CapturedAt.IsZero() {
 		t.Error("no capture time, so Build will refuse it")
 	}
-	// PATHS only. Contents never leave.
+	// The entries are PATHS, exactly. Asserted by value rather than by
+	// shape: sabotage kept the porcelain status prefix ("M a.go") and
+	// a shape check passed it, because a wrong path is still short and
+	// has no newline. A receiver given "M internal/a.go" cannot find
+	// the file.
+	want := map[string]bool{"internal/a.go": true, "notes.txt": true}
 	for _, f := range v.ChangedFiles {
-		if strings.Contains(f, "\n") || len(f) > 200 {
-			t.Errorf("a changed-file entry looks like content: %q", f)
+		if !want[f] {
+			t.Errorf("changed-file entry %q is not a bare path", f)
+		}
+	}
+}
+
+// Capture never reads a file's contents.
+//
+// The property behind "paths only": §27 says shipping arbitrary
+// uncommitted source across a vendor boundary is not something a user
+// asked for. Asserted on the SOURCE, because the behavioural version
+// only catches a leak somebody already wrote, and this catches the
+// call that would enable one.
+func TestCaptureNeverReadsFileContents(t *testing.T) {
+	b, err := os.ReadFile("capture.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	for _, forbidden := range []string{
+		"os.ReadFile", "os.Open", "ioutil.ReadFile", "io.ReadAll",
+		`"diff"`, "git diff",
+	} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("capture.go references %s; the verified half carries paths, never contents", forbidden)
 		}
 	}
 }
