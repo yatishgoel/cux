@@ -1106,7 +1106,7 @@
       "property": "The login never runs against a home holding a credential",
       "file": "internal/codexactivate/activate.go",
       "old": "\tq, err := quarantine(home)\n\tif err != nil {\n\t\treturn Result{}, fmt.Errorf(\"%w: %v\", ErrCannotQuarantine, err)\n\t}",
-      "new": "\tq := &heldAside{moved: map[string]string{}}\n\tvar err error\n\t_ = err",
+      "new": "\tq := &heldAside{moved: map[string]string{}}",
       "packages": [
         "./internal/codexactivate/"
       ]
