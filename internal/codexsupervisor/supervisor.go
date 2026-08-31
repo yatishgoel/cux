@@ -72,6 +72,7 @@ type Supervisor struct {
 	limits  codexlive.Limits
 
 	cleanupRoot func()
+	lease       *Lease
 
 	mu     sync.RWMutex
 	health codexlive.Assessment
@@ -118,6 +119,16 @@ func Start(ctx context.Context, opts Options) (*Supervisor, error) {
 		return nil, err
 	}
 
+	// And the runtime LEASE, which is a different question: ownership
+	// says which cux root may manage the account, this says which
+	// PROCESS may run an authenticated Codex against the home right
+	// now. Two app-servers on one home are two rotation writers, and
+	// AuthManager's refresh lock lives inside one process.
+	lease, err := AcquireLease(opts.Slot, home)
+	if err != nil {
+		return nil, err
+	}
+
 	exe := opts.Exe
 	if exe == "" {
 		p, err := codex.ResolveBinary()
@@ -138,11 +149,13 @@ func Start(ctx context.Context, opts Options) (*Supervisor, error) {
 	// production failure on somebody's machine.
 	root, cleanupRoot, err := shortSocketRoot(opts.Slot)
 	if err != nil {
+		lease.Release()
 		return nil, err
 	}
 	sock, err := codexruntime.SocketPath(root, fmt.Sprintf("s%d", opts.Slot))
 	if err != nil {
 		cleanupRoot()
+		lease.Release()
 		return nil, err
 	}
 
@@ -157,6 +170,7 @@ func Start(ctx context.Context, opts Options) (*Supervisor, error) {
 	})
 	if err != nil {
 		cleanupRoot()
+		lease.Release()
 		return nil, err
 	}
 
@@ -165,7 +179,7 @@ func Start(ctx context.Context, opts Options) (*Supervisor, error) {
 		lim = codexlive.DefaultLimits()
 	}
 	s := &Supervisor{
-		slot: sl, runtime: rt, limits: lim, cleanupRoot: cleanupRoot,
+		slot: sl, runtime: rt, limits: lim, cleanupRoot: cleanupRoot, lease: lease,
 		events: codexevents.NewSource(rt.Client(), codexevents.DefaultBuffer),
 		live:   codexlive.New(provider.Codex, sock),
 		done:   make(chan struct{}),
@@ -383,6 +397,7 @@ func (s *Supervisor) Stop() error {
 	if s.cleanupRoot != nil {
 		s.cleanupRoot()
 	}
+	s.lease.Release()
 	registry.RemoveSelf()
 	return err
 }
