@@ -506,3 +506,75 @@ func TestNoProductionCodeInjectsMemoryIntoAProvider(t *testing.T) {
 			"CrossProviderAllowed policy must exist before one does.\n  %s", file, line)
 	}
 }
+
+// The memory path is a function of the PROJECT and of nothing else.
+//
+//	MemoryPath = f(ProjectKey)
+//
+// not
+//
+//	MemoryPath = f(ProjectKey, ProviderID, AccountRef, Slot)
+//
+// # Why this is asserted three ways
+//
+// Phase 13 reported this guarantee as resting on structure: account and
+// provider do not appear in the memory path, so switching either cannot
+// fork a project's knowledge. That was true, and it was also the
+// weakest kind of true -- a property of what the code happened to say,
+// which any later caller could change without anybody noticing, because
+// every identifier in cux is a string and one string goes where another
+// does.
+//
+// It is now enforced by the compiler: paths.WorkspaceMemoryDir takes a
+// work.ProjectKey, and an AccountRef key or a provider id is not one.
+// This test closes the remaining door -- an explicit conversion.
+func TestOnlyWorkMintsAProjectKey(t *testing.T) {
+	root := repoRootFor(t)
+	// Non-test files only: a test naming the type proves nothing about
+	// what ships, and this very file names it twice in the message
+	// below -- which is how the first version failed on itself.
+	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+		"ProjectKey(", "--", "*.go", ":!*_test.go").Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		file := line[:strings.Index(line, ":")]
+		// work mints them; paths and memory only receive them, and
+		// name the type in signatures rather than converting.
+		if strings.HasPrefix(file, "internal/work/") {
+			continue
+		}
+		// A signature or a declaration is not a conversion.
+		if strings.Contains(line, "work.ProjectKey)") || strings.Contains(line, "(k ProjectKey)") {
+			continue
+		}
+		t.Errorf("a project key is minted outside internal/work: %s\n"+
+			"Only work.ProjectID may produce one, and its whole input is a WorkspaceRef. "+
+			"A conversion here is how an account or a provider gets into the memory path "+
+			"and forks one project's knowledge across accounts.", line)
+	}
+}
+
+// The file that derives memory paths does not know what a provider is.
+//
+// Complementary to the type check and cheaper to reason about: if the
+// words never appear, the path cannot depend on them.
+func TestTheMemoryPathDerivationNamesNoAccountOrProvider(t *testing.T) {
+	root := repoRootFor(t)
+	b, err := os.ReadFile(filepath.Join(root, "internal", "paths", "memory.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	for _, forbidden := range []string{
+		"AccountRef", "AccountID", "provider.ID", "ProviderRoot", "Slot", "slot",
+		"email", "Email",
+	} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("internal/paths/memory.go names %q. The memory path must be a "+
+				"function of the project and nothing else -- a provider or account "+
+				"switch must not fork what a project knows.", forbidden)
+		}
+	}
+}

@@ -3,6 +3,8 @@ package paths
 import (
 	"fmt"
 	"path/filepath"
+
+	"github.com/yatishgoel/cux/internal/work"
 )
 
 // Workspace memory paths.
@@ -41,17 +43,17 @@ func MemoryRoot() string { return filepath.Join(BackupRoot(), memoryDirName) }
 
 // WorkspaceMemoryDir returns one workspace's memory directory.
 //
-// The id must be one work.Workspace produced. See checkWorkspaceID.
-func WorkspaceMemoryDir(workspaceID string) (string, error) {
-	if err := checkWorkspaceID(workspaceID); err != nil {
+// The key must be one work.ProjectID minted. See checkWorkspaceID.
+func WorkspaceMemoryDir(project work.ProjectKey) (string, error) {
+	if err := checkWorkspaceID(project); err != nil {
 		return "", err
 	}
-	return filepath.Join(MemoryRoot(), workspaceID), nil
+	return filepath.Join(MemoryRoot(), project.String()), nil
 }
 
 // WorkspaceMemoryFile returns the store file for one workspace.
-func WorkspaceMemoryFile(workspaceID string) (string, error) {
-	dir, err := WorkspaceMemoryDir(workspaceID)
+func WorkspaceMemoryFile(project work.ProjectKey) (string, error) {
+	dir, err := WorkspaceMemoryDir(project)
 	if err != nil {
 		return "", err
 	}
@@ -60,8 +62,8 @@ func WorkspaceMemoryFile(workspaceID string) (string, error) {
 
 // WorkspaceMemoryLockFile returns the lock guarding one workspace's
 // memory. Deliberately not the global lock -- see the header.
-func WorkspaceMemoryLockFile(workspaceID string) (string, error) {
-	dir, err := WorkspaceMemoryDir(workspaceID)
+func WorkspaceMemoryLockFile(project work.ProjectKey) (string, error) {
+	dir, err := WorkspaceMemoryDir(project)
 	if err != nil {
 		return "", err
 	}
@@ -89,7 +91,8 @@ func WorkspaceMemoryLockFile(workspaceID string) (string, error) {
 // caller cannot steer one -- but the identifier is a plain string by the
 // time it arrives, and "the caller would have to be wrong for this to
 // matter" is not a reason to accept an unvalidated path component.
-func checkWorkspaceID(id string) error {
+func checkWorkspaceID(key work.ProjectKey) error {
+	id := key.String()
 	const want = 16 // one kind letter + 15 hex digits
 	if id == "" {
 		return fmt.Errorf("paths: no workspace id")

@@ -180,12 +180,12 @@ func TestOtherWorktreeEvidenceStaysOutOfAPackUnlessAskedFor(t *testing.T) {
 // A repository with no remote has no project identity beyond its path.
 func TestALocalOnlyRepositoryKeysOnItself(t *testing.T) {
 	local := work.WorkspaceRef{ID: "c000000000000003", Root: "/local", Git: true}
-	if got := work.ProjectID(local); got != local.ID {
+	if got := work.ProjectID(local); got.String() != local.ID {
 		t.Errorf("ProjectID = %q, want the workspace id %q; inventing a project "+
 			"identity would merge unrelated directories that share a name", got, local.ID)
 	}
 	nonGit := work.WorkspaceRef{ID: "p000000000000004", Root: "/notes"}
-	if got := work.ProjectID(nonGit); got != nonGit.ID {
+	if got := work.ProjectID(nonGit); got.String() != nonGit.ID {
 		t.Errorf("ProjectID = %q, want %q", got, nonGit.ID)
 	}
 }
