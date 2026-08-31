@@ -322,3 +322,49 @@ func TestHandoffIsNeverDescribedAsResume(t *testing.T) {
 		}
 	}
 }
+
+// Phase 12's orchestration model is a library nothing calls yet.
+//
+// # Why this is recorded rather than left implicit
+//
+// The Phase 13A durable-state audit found that internal/handoff is
+// imported by exactly one file and that file is a test, and that
+// internal/work is imported only by handoff. Phase 12's live proof was
+// real -- one cross-provider handoff was performed with approval and
+// completed -- but it was driven by a harness, not by a command. There
+// is no work store: a work.Item lives for the length of a function call
+// and is then garbage.
+//
+// That is the same condition TestTheCodexRuntimeStackHasProductionCallers
+// exists to catch, and leaving it unstated would let "Phase 12 is
+// complete" quietly mean something weaker than it does elsewhere in this
+// file.
+//
+// It also settles a Phase 13 design question. §26 asks for memory
+// connected to work lineage; hanging durable state off a structure that
+// is neither durable nor reachable from a command would produce memory
+// only a test could exercise. So memory anchors on work.WorkspaceRef --
+// a pure function of a directory, available to any command -- and a
+// WorkID is provenance ON an entry rather than the thing entries hang
+// from.
+//
+// This test fails the day either package gains a production caller,
+// which is when the sentence above needs revisiting rather than the
+// check.
+func TestPhase12OrchestrationIsNotYetWiredToACommand(t *testing.T) {
+	root := repoRootFor(t)
+	for _, pkg := range []string{"internal/work", "internal/handoff"} {
+		importPath := "github.com/yatishgoel/cux/" + pkg
+		var fromCmd []string
+		for _, p := range productionImporters(t, root, importPath, pkg) {
+			if strings.HasPrefix(p, "cmd/") {
+				fromCmd = append(fromCmd, p)
+			}
+		}
+		if len(fromCmd) != 0 {
+			t.Errorf("%s is now reachable from %v. Phase 12's model has a production caller, so "+
+				"docs/phase13-durable-state-audit.md Finding 1 and this check are both out of "+
+				"date -- update them rather than deleting the test.", pkg, fromCmd)
+		}
+	}
+}
