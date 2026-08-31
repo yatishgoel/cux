@@ -1367,12 +1367,12 @@
     },
     {
       "id": "S137",
-      "property": "codexlive has a production consumer",
+      "property": "The published snapshot is derived from the observed live state",
       "file": "internal/codexsupervisor/supervisor.go",
-      "old": "\trep := s.live.Report(s.transport(), s.limits, time.Now())",
-      "new": "\trep := codexlive.Report{RuntimeID: \"x\"}\n\t_ = s.live",
+      "old": "\tlive := snapshot(rep, s.slot)",
+      "new": "\tlive := &registry.Live{Slot: s.slot.Slot, Account: s.slot.AccountID}\n\t_ = rep",
       "packages": [
-        "./internal/audit/"
+        "./internal/codexsupervisor/"
       ]
     },
     {

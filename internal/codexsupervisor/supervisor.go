@@ -284,6 +284,38 @@ func (s *Supervisor) publish() {
 	})
 }
 
+// snapshot turns a live report into the neutral block the registry
+// carries.
+//
+// A named function rather than inline, so a test can prove the derived
+// state actually comes from the observed state. An audit that only
+// checks the IMPORT graph passes on a supervisor that imports codexlive
+// and ignores it -- sabotage demonstrated exactly that.
+func snapshot(rep codexlive.Report, sl codexstore.Slot) *registry.Live {
+	live := &registry.Live{
+		RuntimeID:    rep.RuntimeID,
+		Slot:         sl.Slot,
+		Account:      sl.AccountID,
+		Health:       string(rep.Assessment.Health),
+		HealthReason: rep.Assessment.Reason,
+		ErrorClass:   string(rep.Assessment.ErrClass),
+	}
+	// The thread the assessment is about, when it is about one.
+	for _, th := range rep.Threads {
+		if rep.Assessment.ThreadID != "" && th.ThreadID != rep.Assessment.ThreadID {
+			continue
+		}
+		live.Session = th.ThreadID
+		live.TurnPhase = string(th.Phase)
+		live.HumanReason = th.HumanReason
+		live.AwaitingHuman = th.HumanReason != ""
+		live.Tokens = th.Tokens
+		live.LastProgressAt = th.UpdatedAt
+		break
+	}
+	return live
+}
+
 // registryState maps a health classification onto the registry's own
 // vocabulary, which predates this and is what `cux sessions` prints.
 //

@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yatishgoel/cux/internal/codexevents"
+	"github.com/yatishgoel/cux/internal/codexlive"
 	"github.com/yatishgoel/cux/internal/codexstore"
 	"github.com/yatishgoel/cux/internal/ownership"
+	"github.com/yatishgoel/cux/internal/provider"
 )
 
 func isolate(t *testing.T) string {
@@ -145,5 +148,53 @@ func TestAnActiveSlotOwnedHereGetsPastTheChecks(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("Start succeeded with a nonexistent binary")
+	}
+}
+
+// The published snapshot is derived from the observed state.
+//
+// Runs everywhere, with no binary. It exists because the architecture
+// audit checks the IMPORT graph, and sabotage showed that a supervisor
+// which imports codexlive and ignores it passes that check: the import
+// survives, the use does not. This asserts the use.
+func TestThePublishedSnapshotComesFromTheLiveState(t *testing.T) {
+	isolate(t)
+	sl := addSlot(t, 1, activeCustody())
+
+	live := codexlive.New(provider.Codex, "rt-1")
+	now := time.Now()
+	// A real turn, awaiting a human, with tokens.
+	live.Apply(codexevents.Parse("turn/started", []byte(
+		`{"threadId":"th-1","turn":{"id":"tu-1","status":"inProgress"}}`)), now)
+	live.Apply(codexevents.Parse("thread/tokenUsage/updated", []byte(
+		`{"threadId":"th-1","turnId":"tu-1","tokenUsage":{"total":{"totalTokens":77},"last":{"totalTokens":9}}}`)), now)
+	live.Apply(codexevents.Parse("thread/status/changed", []byte(
+		`{"threadId":"th-1","status":{"type":"active","activeFlags":["waitingOnApproval"]}}`)), now)
+
+	rep := live.Report(codexlive.Transport{Connected: true, ProcessAlive: true},
+		codexlive.DefaultLimits(), now.Add(time.Second))
+	got := snapshot(rep, sl)
+
+	if got.Slot != 1 || got.Account != "acct-1" {
+		t.Errorf("the snapshot names the wrong slot: %+v", got)
+	}
+	if got.Session != "th-1" {
+		t.Errorf("session = %q, want th-1", got.Session)
+	}
+	if got.TurnPhase != string(codexlive.PhaseAwaitingHuman) {
+		t.Errorf("turn phase = %q, want awaiting-human", got.TurnPhase)
+	}
+	if !got.AwaitingHuman || got.HumanReason != "waitingOnApproval" {
+		t.Errorf("awaiting-human lost: %+v", got)
+	}
+	if got.Tokens != 77 {
+		t.Errorf("tokens = %d, want 77", got.Tokens)
+	}
+	if got.Health != string(codexlive.AwaitingHuman) {
+		t.Errorf("health = %q", got.Health)
+	}
+	// And nothing content-shaped came along.
+	if got.HealthReason == "" {
+		t.Error("no reason published; a bare classification is unarguable")
 	}
 }
