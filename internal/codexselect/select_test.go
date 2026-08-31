@@ -1,0 +1,301 @@
+package codexselect
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/provider"
+)
+
+func active() codexstore.Custody {
+	return codexstore.Custody{
+		Captured: true, IdentityVerified: true,
+		Origin: codexstore.OriginLoggedInSlot, Authority: codexstore.AuthorityCodexInSlot,
+		VerifiedAt: time.Now(),
+	}
+}
+
+func held() codexstore.Custody {
+	return codexstore.Custody{
+		Captured: true, IdentityVerified: true,
+		Origin: codexstore.OriginCopiedNative, Authority: codexstore.AuthorityNativeHome,
+		VerifiedAt: time.Now(),
+	}
+}
+
+// cand builds a healthy candidate that a test then spoils.
+func cand(slot int, accountID string, headroom float64) Candidate {
+	ref := provider.AccountRef{Provider: provider.Codex, AccountID: accountID, WorkspaceID: "ws-1"}
+	pool, _ := provider.PoolOf(ref)
+	return Candidate{
+		Slot:    codexstore.Slot{Slot: slot, AccountID: accountID, WorkspaceID: "ws-1", Custody: active()},
+		Account: ref, Pool: pool,
+		Usage: Usage{
+			Pool: pool, Headroom: headroom,
+			Freshness: FreshnessRead, PolledAt: time.Now(),
+		},
+		HomePresent: true, Owned: true,
+	}
+}
+
+// Two slots for ONE account are one allowance, not two.
+//
+// The Phase 11A measurement in selector form: a selector that counted
+// them separately would report more capacity than exists and would
+// "switch" from an exhausted account to itself.
+func TestTwoSlotsForOneAccountAreOneAllowance(t *testing.T) {
+	a := cand(1, "user-same", 40)
+	b := cand(2, "user-same", 40) // same account, second grant
+
+	d := Select([]Candidate{a, b}, Options{})
+	if d.Selected == 0 {
+		t.Fatalf("nothing selected: %v", d.Err)
+	}
+	// One of them, and the other recorded as collapsed rather than
+	// silently dropped -- a reader must be able to see why their second
+	// slot was not a second option.
+	var collapsed int
+	for _, c := range d.Considered {
+		if c.CollapsedInto != 0 {
+			collapsed++
+			if c.CollapsedInto != d.Selected {
+				t.Errorf("slot %d collapsed into %d, but %d was selected", c.Slot, c.CollapsedInto, d.Selected)
+			}
+		}
+	}
+	if collapsed != 1 {
+		t.Errorf("%d candidates were collapsed, want 1", collapsed)
+	}
+
+	// And an EXHAUSTED account does not become eligible by having a
+	// second credential.
+	ea := cand(1, "user-empty", 0)
+	eb := cand(2, "user-empty", 0)
+	d2 := Select([]Candidate{ea, eb}, Options{})
+	if d2.Selected != 0 {
+		t.Errorf("an exhausted account was selected via its second grant: slot %d", d2.Selected)
+	}
+	var none *ErrNoneEligible
+	if !errors.As(d2.Err, &none) {
+		t.Errorf("err = %v, want ErrNoneEligible", d2.Err)
+	}
+}
+
+// Unknown or stale usage never outranks a fresh healthy slot.
+//
+// The inverse is the trap: "I could not measure it" reading as "plenty
+// of room" is how a selector sends work to an exhausted account.
+func TestUnknownUsageNeverOutranksAFreshReading(t *testing.T) {
+	good := cand(1, "user-a", 10) // fresh, nearly out
+	unknown := cand(2, "user-b", 0)
+	unknown.Usage.Freshness = FreshnessUnknown
+	stale := cand(3, "user-c", 0)
+	stale.Usage.Freshness = FreshnessStale
+
+	d := Select([]Candidate{unknown, stale, good}, Options{})
+	if d.Selected != 1 {
+		t.Fatalf("selected slot %d, want the fresh one (1). reason=%s err=%v", d.Selected, d.Reason, d.Err)
+	}
+	// The unmeasurable ones are reported as such rather than as empty.
+	for _, c := range d.Considered {
+		if c.Slot == 2 && c.Eligible != ReasonQuotaUnknown {
+			t.Errorf("unknown usage reported as %q", c.Eligible)
+		}
+		if c.Slot == 3 && c.Eligible != ReasonQuotaUnknown {
+			t.Errorf("stale usage reported as %q", c.Eligible)
+		}
+	}
+	// A stale reading with a HIGH headroom is still not actionable.
+	rich := cand(4, "user-d", 99)
+	rich.Usage.Freshness = FreshnessStale
+	d2 := Select([]Candidate{rich, good}, Options{})
+	if d2.Selected != 1 {
+		t.Errorf("a stale 99%% reading beat a fresh 10%% one: slot %d", d2.Selected)
+	}
+}
+
+// When everything is unknown, nothing is selected.
+//
+// Not "pick one and hope": §9 says a policy is required, and the
+// honest default is to refuse and say so.
+func TestWhenEverythingIsUnknownNothingIsSelected(t *testing.T) {
+	a := cand(1, "user-a", 0)
+	a.Usage.Freshness = FreshnessUnknown
+	b := cand(2, "user-b", 0)
+	b.Usage.Freshness = FreshnessUnknown
+
+	d := Select([]Candidate{a, b}, Options{})
+	if d.Selected != 0 {
+		t.Fatalf("slot %d was chosen with no usable reading anywhere", d.Selected)
+	}
+	if d.Err == nil {
+		t.Error("no error explaining why nothing was chosen")
+	}
+}
+
+// A held slot is never selected, however much headroom it reports.
+func TestAHeldSlotIsNeverSelected(t *testing.T) {
+	h := cand(1, "user-a", 100)
+	h.Slot.Custody = held()
+	ok := cand(2, "user-b", 5)
+
+	d := Select([]Candidate{h, ok}, Options{})
+	if d.Selected != 2 {
+		t.Fatalf("selected slot %d; a held slot must never run authenticated work", d.Selected)
+	}
+	for _, c := range d.Considered {
+		if c.Slot == 1 && c.Eligible != ReasonNotActive {
+			t.Errorf("the held slot was reported as %q", c.Eligible)
+		}
+	}
+}
+
+// Broken, unowned and homeless slots are excluded with a reason.
+func TestUnusableSlotsAreExcludedWithAReason(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		spoil func(*Candidate)
+		want  Ineligible
+	}{
+		{"auth refused", func(c *Candidate) { c.Usage.AuthRejected = true }, ReasonAuthBroken},
+		{"home gone", func(c *Candidate) { c.HomePresent = false }, ReasonNoHome},
+		{"owned elsewhere", func(c *Candidate) { c.Owned = false }, ReasonNotOwned},
+		{"disabled", func(c *Candidate) { c.Disabled = true }, ReasonDisabled},
+		{"no identity", func(c *Candidate) {
+			c.Account = provider.AccountRef{Provider: provider.Codex, Email: "x@y.test"}
+		}, ReasonNoIdentity},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := cand(1, "user-a", 100)
+			tc.spoil(&bad)
+			good := cand(2, "user-b", 1)
+
+			d := Select([]Candidate{bad, good}, Options{})
+			if d.Selected != 2 {
+				t.Fatalf("selected slot %d, want 2", d.Selected)
+			}
+			for _, c := range d.Considered {
+				if c.Slot == 1 && c.Eligible != tc.want {
+					t.Errorf("reported %q, want %q", c.Eligible, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// An explicit slot wins, and is never silently replaced.
+//
+// §33: a user who asked for N and got M has been lied to about which
+// account paid.
+func TestAnExplicitSlotIsNeverSilentlyReplaced(t *testing.T) {
+	small := cand(1, "user-a", 5)
+	big := cand(2, "user-b", 95)
+
+	d := Select([]Candidate{small, big}, Options{Explicit: 1})
+	if d.Selected != 1 {
+		t.Fatalf("explicit slot 1 became %d", d.Selected)
+	}
+	if d.Reason != ReasonExplicit {
+		t.Errorf("reason = %q", d.Reason)
+	}
+
+	// An explicit slot that is UNUSABLE fails loudly rather than
+	// running somewhere else.
+	broken := cand(1, "user-a", 5)
+	broken.Slot.Custody = held()
+	d2 := Select([]Candidate{broken, big}, Options{Explicit: 1})
+	if d2.Selected != 0 {
+		t.Fatalf("an unusable explicit slot ran on slot %d instead", d2.Selected)
+	}
+	if d2.Err == nil {
+		t.Error("no error explaining the refusal")
+	}
+	// An explicit slot that does not exist, likewise.
+	d3 := Select([]Candidate{small, big}, Options{Explicit: 9})
+	if d3.Selected != 0 || d3.Err == nil {
+		t.Errorf("a nonexistent explicit slot selected %d (err %v)", d3.Selected, d3.Err)
+	}
+}
+
+// Stickiness stops thrashing between near-equal accounts.
+func TestStickinessStopsThrashing(t *testing.T) {
+	a := cand(1, "user-a", 74)
+	b := cand(2, "user-b", 75)
+
+	// One point of difference does not move.
+	d := Select([]Candidate{a, b}, Options{Current: 1})
+	if d.Selected != 1 {
+		t.Fatalf("moved to slot %d over one point of headroom", d.Selected)
+	}
+	if d.Reason != ReasonStayedPut {
+		t.Errorf("reason = %q", d.Reason)
+	}
+
+	// A material difference does move.
+	rich := cand(2, "user-b", 95)
+	d2 := Select([]Candidate{a, rich}, Options{Current: 1})
+	if d2.Selected != 2 {
+		t.Fatalf("stayed on slot 1 with 21 points less headroom")
+	}
+	if d2.Reason != ReasonMoreHeadroom {
+		t.Errorf("reason = %q", d2.Reason)
+	}
+
+	// And an exhausted current slot is left even without the margin.
+	empty := cand(1, "user-a", 0)
+	d3 := Select([]Candidate{empty, cand(2, "user-b", 3)}, Options{Current: 1})
+	if d3.Selected != 2 {
+		t.Errorf("stayed on an exhausted slot: %d", d3.Selected)
+	}
+}
+
+// Stickiness applies to the POOL, so two slots of one account never
+// thrash against each other.
+func TestStickinessAppliesToThePoolNotTheSlot(t *testing.T) {
+	a := cand(1, "user-same", 50)
+	b := cand(2, "user-same", 50)
+	d := Select([]Candidate{a, b}, Options{Current: 1})
+	if d.Selected != 1 || d.Reason != ReasonStayedPut {
+		t.Errorf("moved between two credentials of one account: slot %d (%s)", d.Selected, d.Reason)
+	}
+}
+
+// The same candidates in any order give the same answer.
+//
+// A selector that could return either of two slots is one whose bugs
+// are unreproducible.
+func TestSelectionIsDeterministic(t *testing.T) {
+	a := cand(1, "user-a", 50)
+	b := cand(2, "user-b", 50) // exact tie
+	c := cand(3, "user-c", 50)
+
+	first := Select([]Candidate{a, b, c}, Options{})
+	for _, order := range [][]Candidate{{c, b, a}, {b, a, c}, {c, a, b}} {
+		got := Select(order, Options{})
+		if got.Selected != first.Selected {
+			t.Fatalf("order changed the answer: %d vs %d", got.Selected, first.Selected)
+		}
+	}
+}
+
+// The decision carries no secret.
+func TestADecisionCarriesNoSecret(t *testing.T) {
+	c := cand(1, "user-a", 50)
+	c.Account.Email = "person@example.test"
+	d := Select([]Candidate{c}, Options{})
+	rendered := d.Pool.Key() + string(d.Reason) + d.Pool.String()
+	if contains(rendered, "example.test") {
+		t.Errorf("the decision's pool identity is built from an email: %s", rendered)
+	}
+}
+
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}
