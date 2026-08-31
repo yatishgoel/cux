@@ -22,6 +22,10 @@ import (
 // No real Codex is involved anywhere in this file.
 func probeWith(t *testing.T, script string) {
 	t.Helper()
+	// A fake binary is spawned and waited for, so the probe's
+	// production 5s deadline would also be measuring how busy the
+	// machine is. See stretchProbeTimeout.
+	stretchProbeTimeout(t)
 	t.Setenv(EnvBin, fakeCodex(t, script))
 }
 
