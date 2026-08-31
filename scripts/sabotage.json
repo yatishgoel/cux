@@ -2048,11 +2048,15 @@
       "id": "S204",
       "property": "No production code injects project memory into a provider",
       "file": "cmd/cux/status.go",
-      "old": "package main",
-      "new": "package main\n\nimport \"github.com/yatishgoel/cux/internal/memory\"\n\n// autoInject is an automatic egress path nobody approved.\nfunc autoInject(s *memory.Store) string {\n\tp, _ := s.BuildPack(memory.PackQuery{})\n\treturn p.Render()\n}",
+      "old": "\t\"github.com/yatishgoel/cux/internal/provider\"\n\t\"github.com/yatishgoel/cux/internal/status\"",
+      "new": "\t\"github.com/yatishgoel/cux/internal/memory\"\n\t\"github.com/yatishgoel/cux/internal/provider\"\n\t\"github.com/yatishgoel/cux/internal/status\"",
       "packages": [
         "./internal/audit/"
-      ]
+      ],
+      "also": {
+        "old": "// Assembling the provider-aware status snapshot.",
+        "new": "// autoInject is an automatic egress path nobody approved.\nfunc autoInject(s *memory.Store) string {\n\tp, _ := s.BuildPack(memory.PackQuery{})\n\treturn p.Render()\n}\n\n// Assembling the provider-aware status snapshot."
+      }
     }
   ]
 }
