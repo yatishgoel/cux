@@ -1818,7 +1818,7 @@
       "property": "Concurrent writers do not lose updates",
       "file": "internal/memory/store.go",
       "old": "\tlk, err := lockfile.Acquire(s.lock, MutateTimeout)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"memory: acquire lock: %w\", err)\n\t}\n\tdefer lk.Unlock() //nolint:errcheck\n\n\tdoc, err := s.Read()",
-      "new": "\tdoc, err := s.Read()",
+      "new": "\tlk, err := lockfile.Acquire(s.lock, MutateTimeout)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"memory: acquire lock: %w\", err)\n\t}\n\t_ = lk.Unlock()\n\n\tdoc, err := s.Read()",
       "packages": [
         "./internal/memory/"
       ]
