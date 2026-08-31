@@ -73,7 +73,22 @@ func TestParsesTheVersionCodexPrints(t *testing.T) {
 // A version is found anywhere in the line, not only in the exact shape
 // observed once. Requiring the observed shape is how a detector starts
 // reporting "unknown" after a cosmetic change upstream.
+// stretchProbeTimeout removes the machine's load from the assertion.
+//
+// The probe's 5s deadline is a production value and a terrible test
+// input: a test that spawns a fake binary and waits for it is also
+// measuring how busy the machine is, and fails under a full parallel
+// run while passing in isolation. Every test that spawns one uses this,
+// so the next one added does too.
+func stretchProbeTimeout(t *testing.T) {
+	t.Helper()
+	restore := probeTimeout
+	probeTimeout = time.Minute
+	t.Cleanup(func() { probeTimeout = restore })
+}
+
 func TestFindsAVersionInAnySurroundingText(t *testing.T) {
+	stretchProbeTimeout(t)
 	for _, out := range []string{
 		"codex-cli 0.146.0",
 		"0.146.0",
@@ -226,9 +241,7 @@ func TestOutputIsBounded(t *testing.T) {
 	// on main at 6.22s under a full parallel suite run while passing in
 	// 1.09s isolated. Raising the deadline removes the variable that has
 	// nothing to do with what is being asserted.
-	restore := probeTimeout
-	probeTimeout = time.Minute
-	t.Cleanup(func() { probeTimeout = restore })
+	stretchProbeTimeout(t)
 
 	flood := fmt.Sprintf(`head -c %d /dev/zero | tr '\0' 'x'`, floodBytes)
 
