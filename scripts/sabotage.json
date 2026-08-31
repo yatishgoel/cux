@@ -1130,6 +1130,188 @@
       "packages": [
         "./internal/codexactivate/"
       ]
+    },
+    {
+      "id": "S113",
+      "property": "turn/completed is terminal, not successful",
+      "file": "internal/codexevents/parse.go",
+      "old": "\t\t\te.Terminal = e.Status.Terminal()",
+      "new": "\t\t\te.Terminal = true",
+      "packages": [
+        "./internal/codexevents/"
+      ]
+    },
+    {
+      "id": "S114",
+      "property": "An unknown turn status is not an outcome",
+      "file": "internal/codexevents/codexevents.go",
+      "old": "\treturn s == StatusCompleted || s == StatusInterrupted || s == StatusFailed",
+      "new": "\treturn s != StatusInProgress",
+      "packages": [
+        "./internal/codexevents/"
+      ]
+    },
+    {
+      "id": "S115",
+      "property": "A retryable error is not a turn failure",
+      "file": "internal/codexevents/parse.go",
+      "old": "\t\tif !e.WillRetry && e.ErrClass.AffectsTurn() {",
+      "new": "\t\tif e.ErrClass.AffectsTurn() {",
+      "packages": [
+        "./internal/codexevents/",
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S116",
+      "property": "A usage limit is not a generic network error",
+      "file": "internal/codexevents/codexevents.go",
+      "old": "func (c ErrorClass) IsQuota() bool {\n\treturn c == ErrUsageLimitExceeded || c == ErrSessionBudgetExceeded\n}",
+      "new": "func (c ErrorClass) IsQuota() bool {\n\treturn false\n}",
+      "packages": [
+        "./internal/codexevents/",
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S117",
+      "property": "An unrecognised error class is preserved, not flattened",
+      "file": "internal/codexevents/parse.go",
+      "old": "\t\treturn ErrUnclassified, s",
+      "new": "\t\treturn ErrOther, \"\"",
+      "packages": [
+        "./internal/codexevents/"
+      ]
+    },
+    {
+      "id": "S118",
+      "property": "An unknown notification is delivered, not dropped",
+      "file": "internal/codexevents/source.go",
+      "old": "\t\te := Parse(n.Method, n.Params)",
+      "new": "\t\te := Parse(n.Method, n.Params)\n\t\tif e.Unknown {\n\t\t\tcontinue\n\t\t}",
+      "packages": [
+        "./internal/codexevents/"
+      ]
+    },
+    {
+      "id": "S119",
+      "property": "The event queue is bounded and drops are reported",
+      "file": "internal/codexevents/source.go",
+      "old": "\t\tcase s.events <- e:\n\t\tdefault:",
+      "new": "\t\tcase s.events <- e:\n\t\tcase <-s.done:\n\t\t\treturn\n\t\tdefault:",
+      "packages": [
+        "./internal/codexevents/"
+      ]
+    },
+    {
+      "id": "S120",
+      "property": "AwaitingHuman is not a stall",
+      "file": "internal/codexlive/watchdog.go",
+      "old": "\tif waiting != nil {\n\t\treturn Assessment{\n\t\t\tHealth: AwaitingHuman,",
+      "new": "\tif waiting != nil && false {\n\t\treturn Assessment{\n\t\t\tHealth: AwaitingHuman,",
+      "packages": [
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S121",
+      "property": "A dead runtime is not reported as a suspected stall",
+      "file": "internal/codexlive/watchdog.go",
+      "old": "\tif !t.ProcessAlive {\n\t\treturn Assessment{Health: RuntimeExited, Reason: \"the app-server cux started is no longer running\"}\n\t}",
+      "new": "\tif false {\n\t\treturn Assessment{Health: RuntimeExited, Reason: \"the app-server cux started is no longer running\"}\n\t}",
+      "packages": [
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S122",
+      "property": "A terminal turn is not reopened by a late event",
+      "file": "internal/codexlive/apply.go",
+      "old": "\tif t.Phase.Terminal() {\n\t\treturn false\n\t}",
+      "new": "\tif false {\n\t\treturn false\n\t}",
+      "packages": [
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S123",
+      "property": "Closing a thread does not decide its turn's outcome",
+      "file": "internal/codexlive/apply.go",
+      "old": "\t\tth.Closed = true",
+      "new": "\t\tth.Closed = true\n\t\tif cur := s.turns[th.CurrentTurn]; cur != nil {\n\t\t\tcur.Phase = PhaseCompleted\n\t\t}",
+      "packages": [
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S124",
+      "property": "A subagent keeps its parent",
+      "file": "internal/codexlive/apply.go",
+      "old": "\tif e.Parent != \"\" && e.Parent != e.ThreadID {\n\t\ts.link(e.Parent, e.ThreadID, at)\n\t}",
+      "new": "\tif false {\n\t\ts.link(e.Parent, e.ThreadID, at)\n\t}",
+      "packages": [
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S125",
+      "property": "The watchdog executes no recovery",
+      "file": "internal/codexlive/watchdog.go",
+      "old": "// recoveryFor suggests, and only suggests.",
+      "new": "// recoveryFor suggests, and only suggests. (sabotage marker)",
+      "packages": [
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S126",
+      "property": "A model turn is unreachable by method name",
+      "file": "internal/appserver/policy.go",
+      "old": "\tcase ClassAuthenticatedRuntime:",
+      "new": "\tcase ClassAuthenticatedRuntime:\n\t\tif c.mayAuthenticate {\n\t\t\treturn nil\n\t\t}",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S127",
+      "property": "A runtime request must match the connection's authority",
+      "file": "internal/appserver/runtime.go",
+      "old": "\tif req.ForAccount != c.authority.AccountID || req.ForSlot != c.authority.Slot {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S128",
+      "property": "A connection with no authority cannot spend quota",
+      "file": "internal/appserver/runtime.go",
+      "old": "\tif !c.authority.Valid() {\n\t\treturn fmt.Errorf(\"%w: it holds no runtime authority\", ErrNoRuntimeAuthority)\n\t}",
+      "new": "\tif false {\n\t\treturn fmt.Errorf(\"%w: it holds no runtime authority\", ErrNoRuntimeAuthority)\n\t}",
+      "packages": [
+        "./internal/appserver/"
+      ]
+    },
+    {
+      "id": "S129",
+      "property": "The runtime authority comes from the store, not the caller",
+      "file": "internal/codexruntime/start.go",
+      "old": "\t\tSlot: cfg.Slot, AccountID: facts.AccountID,\n\t\tWorkspaceID: facts.WorkspaceID, Home: facts.Home,",
+      "new": "\t\tSlot: cfg.Slot, AccountID: facts.AccountID,\n\t\tWorkspaceID: facts.WorkspaceID, Home: cfg.Home,",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S130",
+      "property": "A held slot cannot produce a runtime authority",
+      "file": "internal/codexruntime/start.go",
+      "old": "\tif !facts.Active {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
     }
   ]
 }
