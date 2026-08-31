@@ -1469,8 +1469,8 @@
       "id": "S147",
       "property": "An explicit slot is never silently replaced",
       "file": "internal/codexselect/select.go",
-      "old": "\t\tif why := c.Eligible(); why != EligibleYes {",
-      "new": "\t\tif why := c.Eligible(); false {",
+      "old": "\t\tif why := c.Eligible(); why.BlocksExplicitChoice() {",
+      "new": "\t\tif why := c.Eligible(); why.BlocksExplicitChoice() && false {",
       "packages": [
         "./internal/codexselect/"
       ]
