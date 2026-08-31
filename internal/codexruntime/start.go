@@ -15,6 +15,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/appserver"
 	"github.com/yatishgoel/cux/internal/codexproto"
+	"github.com/yatishgoel/cux/internal/codexstore"
 )
 
 // Transport picks how a runtime is spoken to.
@@ -60,6 +61,15 @@ type Config struct {
 	Home string
 	// HomeKind says what that home is. Never inferred from the path.
 	HomeKind HomeKind
+	// Slot is the managed slot this runtime is bound to.
+	//
+	// Required for ActiveSlotHome and forbidden for every other kind.
+	// It is what makes "this runtime may authenticate" a claim about a
+	// SPECIFIC credential rather than about a directory: Start looks
+	// the slot up, checks the store's own record says Active, and
+	// checks the home it was handed is that slot's home. A caller
+	// cannot reach the authenticating kind by asserting it.
+	Slot int
 	// Transport picks stdio or unix.
 	Transport Transport
 	// SocketPath is where a unix runtime listens. Ignored for stdio.
@@ -136,7 +146,10 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 	// be told, not silently given the safe default and left believing
 	// they configured something.
 	if cfg.HomeKind == UnknownHome {
-		return nil, errors.New("codexruntime: the Config does not say whether this is a fixture, managed or native home")
+		return nil, errors.New("codexruntime: the Config does not say what kind of home this is")
+	}
+	if err := bindActiveSlot(cfg); err != nil {
+		return nil, err
 	}
 	if cfg.StartTimeout <= 0 {
 		cfg.StartTimeout = 30 * time.Second
@@ -255,6 +268,72 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 }
 
 // Adopt describes a server cux did NOT start.
+//
+// / ErrNotAnActiveSlot means a runtime asked to authenticate against a
+// slot the store does not say is active.
+var ErrNotAnActiveSlot = errors.New("codexruntime: that slot is not active")
+
+// slotLookup is the seam for reading the store. A var so a test can
+// exercise the binding without a real accounts.json; never a way for a
+// caller to choose, since nothing outside this package sets it.
+var slotLookup = func(n int) (home string, active bool, err error) {
+	st, err := codexstore.Load()
+	if err != nil {
+		return "", false, err
+	}
+	sl, err := st.Get(n)
+	if err != nil {
+		return "", false, err
+	}
+	h, err := sl.HomePath()
+	if err != nil {
+		return "", false, err
+	}
+	return h, sl.Custody.Active(), nil
+}
+
+// bindActiveSlot ties an authenticating runtime to one verified slot.
+//
+// Three separate things, and each is a different way the same mistake
+// arrives:
+//
+//   - A kind that authenticates must NAME a slot. Otherwise "this may
+//     authenticate" is a property of a directory, and any directory can
+//     be handed to Start.
+//   - The store must say that slot is active. The kind is the caller's
+//     assertion; the store is cux's own record of a login it performed.
+//     A caller cannot upgrade a held slot by relabelling it.
+//   - The home must BE that slot's home. Without this a caller could
+//     name an active slot and point the runtime at a held slot's home,
+//     which is a cross-slot token resolver in one line.
+//
+// And a kind that does not authenticate must not name a slot at all, so
+// the field cannot be left behind by an edit that changed the kind.
+func bindActiveSlot(cfg Config) error {
+	if cfg.HomeKind != ActiveSlotHome {
+		if cfg.Slot != 0 {
+			return fmt.Errorf("codexruntime: a %s runtime named slot %d; only an active-slot runtime is bound to a slot",
+				cfg.HomeKind, cfg.Slot)
+		}
+		return nil
+	}
+	if cfg.Slot <= 0 {
+		return fmt.Errorf("%w: an active-slot runtime must say which slot it is", ErrNotAnActiveSlot)
+	}
+	home, active, err := slotLookup(cfg.Slot)
+	if err != nil {
+		return fmt.Errorf("codexruntime: slot %d: %w", cfg.Slot, err)
+	}
+	if !active {
+		return fmt.Errorf("%w: slot %d holds a credential cux did not have Codex issue into it", ErrNotAnActiveSlot, cfg.Slot)
+	}
+	if !sameDir(home, cfg.Home) {
+		return fmt.Errorf("%w: slot %d lives in a different home than this runtime was given", ErrNotAnActiveSlot, cfg.Slot)
+	}
+	return nil
+}
+
+// Adopt takes a client for a runtime cux did not start.
 //
 // Ownership is External and stays External: cux may talk to it and may
 // never terminate it or remove its socket. There is no route from here

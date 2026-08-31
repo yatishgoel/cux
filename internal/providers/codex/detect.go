@@ -434,3 +434,13 @@ func withoutCredentials(env []string) []string {
 	}
 	return out
 }
+
+// ResolveBinary is what cux would execute, for callers outside this
+// package.
+//
+// Exported for Phase 9's activation, which runs the official `codex
+// login` rather than implementing OAuth. It is deliberately the SAME
+// resolution the read-only probes use: a login that ran a different
+// binary from the one cux reports on would be activating a slot with
+// somebody else's Codex.
+func ResolveBinary() (string, error) { return resolve() }

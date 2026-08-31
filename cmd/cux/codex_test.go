@@ -94,10 +94,19 @@ func TestTheCustodyColumnClaimsOnlyWhatIsEstablished(t *testing.T) {
 			t.Errorf("custody %+v reads %q, want it to start with \"held\"", c, got)
 		}
 	}
-	// Only the fact itself may produce the strong word.
-	owned := codexstore.Custody{Captured: true, IdentityVerified: true, RefreshOwned: true}
-	if got := custodyCell(owned); got != "owned" {
-		t.Errorf("established ownership reads %q", got)
+	// Only a slot Codex logged into gets the strong word, and the word
+	// is "active" -- cux never owns a refresh lifecycle, so "owned"
+	// would name a thing that does not exist.
+	active := codexstore.Custody{Captured: true, IdentityVerified: true,
+		Origin: codexstore.OriginLoggedInSlot, Authority: codexstore.AuthorityCodexInSlot}
+	if got := custodyCell(active); got != "active" {
+		t.Errorf("a slot Codex logged into reads %q, want \"active\"", got)
+	}
+	// A copy of the native credential never does, however verified.
+	copied := codexstore.Custody{Captured: true, IdentityVerified: true, AccessTokenUsable: true,
+		Origin: codexstore.OriginCopiedNative, Authority: codexstore.AuthorityNativeHome}
+	if got := custodyCell(copied); got[:4] != "held" {
+		t.Errorf("a working copy of the native credential reads %q, want it held", got)
 	}
 }
 
@@ -184,6 +193,21 @@ func TestThereIsNoCodexRunCommand(t *testing.T) {
 	}
 	if !strings.Contains(codexUsage, "starts nothing and sends\nnothing") {
 		t.Error("the usage no longer says that sessions starts and sends nothing")
+	}
+	// login must be described as running the official Codex login, not
+	// as marking a slot active. The difference is the whole Phase 9
+	// architecture: a promotion of the copied credential would
+	// authorise authenticated work on a token the native ~/.codex owns.
+	if !strings.Contains(codexUsage, "official Codex login") {
+		t.Error("the usage does not say that login runs the official Codex login")
+	}
+	for _, forbidden := range []string{"mark a slot as active", "marks a slot active"} {
+		if strings.Contains(codexUsage, forbidden) {
+			t.Errorf("the usage describes login as %q; it issues a new grant, it does not relabel a copy", forbidden)
+		}
+	}
+	if !strings.Contains(codexUsage, "never holds a refresh token") {
+		t.Error("the usage no longer says cux never holds a refresh token")
 	}
 }
 

@@ -15,6 +15,7 @@
 package monitor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -37,7 +38,7 @@ const lockTimeout = 10 * time.Second
 // errors so the caller can surface them without aborting the whole
 // refresh — one expired token shouldn't poison the others.
 func RefreshAll() (usage.Cache, []error) {
-	return refreshAll(0)
+	return refreshAll(context.Background(), 0)
 }
 
 // RefreshAllCoalesced refreshes only the accounts whose cached reading is
@@ -49,7 +50,25 @@ func RefreshAll() (usage.Cache, []error) {
 // related to #21). A maxAge <= 0 is identical to RefreshAll — every
 // account is fetched — so freshness-critical callers keep using RefreshAll.
 func RefreshAllCoalesced(maxAge time.Duration) (usage.Cache, []error) {
-	return refreshAll(maxAge)
+	return refreshAll(context.Background(), maxAge)
+}
+
+// RefreshAllCoalescedContext is RefreshAllCoalesced that can be given
+// up on.
+//
+// Added for #120: the startup warm-up was a bare goroutine that
+// outlived the Run that started it, still holding the usage lock and
+// still writing the cache after its caller was gone. A caller that can
+// stop caring needs a way to say so.
+//
+// Cancellation is checked between accounts and carried into each poll,
+// so an abandoned refresh stops at the next boundary rather than
+// finishing every account first. Whatever was already fetched is still
+// returned and still saved: the readings are correct, and throwing them
+// away would mean the next caller re-polls an endpoint this one already
+// paid for.
+func RefreshAllCoalescedContext(ctx context.Context, maxAge time.Duration) (usage.Cache, []error) {
+	return refreshAll(ctx, maxAge)
 }
 
 // freshEnough reports whether an entry polled at polledAt is recent enough
@@ -63,7 +82,12 @@ func freshEnough(polledAt time.Time, maxAge time.Duration, now time.Time) bool {
 	return now.Sub(polledAt) < maxAge
 }
 
-func refreshAll(maxAge time.Duration) (usage.Cache, []error) {
+func refreshAll(ctx context.Context, maxAge time.Duration) (usage.Cache, []error) {
+	// Checked before the lock, so an already-abandoned refresh does not
+	// queue behind another process's poll to do nothing.
+	if err := ctx.Err(); err != nil {
+		return nil, []error{err}
+	}
 	if err := os.MkdirAll(paths.BackupRoot(), 0o700); err != nil {
 		return nil, []error{fmt.Errorf("monitor: mkdir data dir: %w", err)}
 	}
@@ -100,9 +124,17 @@ func refreshAll(maxAge time.Duration) (usage.Cache, []error) {
 	ch := make(chan result, len(state.Accounts))
 	var wg sync.WaitGroup
 	fetched := 0
+	var abandoned bool
 	for slot, a := range state.Accounts {
 		if u, ok := cache[usage.CacheKeyFor(a.Ref().Provider, a.CacheKey())]; ok && freshEnough(u.PolledAt, maxAge, now) {
 			continue
+		}
+		// Between accounts, not only before the first. An abandoned
+		// refresh with eight accounts left should stop, not finish
+		// seven more network round-trips for a caller that has gone.
+		if ctx.Err() != nil {
+			abandoned = true
+			break
 		}
 		fetched++
 		wg.Add(1)
@@ -136,10 +168,20 @@ func refreshAll(maxAge time.Duration) (usage.Cache, []error) {
 	}
 	// When every account was fresh enough the cache is untouched, so skip
 	// the write entirely — that no-op is the whole point of coalescing.
+	//
+	// An ABANDONED refresh still saves what it got. The readings are
+	// correct; discarding them would make the next caller re-poll an
+	// endpoint this one already paid for, which is the opposite of what
+	// coalescing is for. The write happens under the lock this function
+	// still holds, so a caller that walked away cannot leave a partial
+	// file behind.
 	if fetched > 0 {
 		if err := usage.SaveCache(cache); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if abandoned {
+		errs = append(errs, ctx.Err())
 	}
 	return cache, errs
 }

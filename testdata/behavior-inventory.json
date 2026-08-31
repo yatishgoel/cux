@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 7,
+  "phase": 9,
   "counts": {
-    "INTENDED": 600,
+    "INTENDED": 624,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -4991,6 +4991,198 @@
       "test": "internal/inventory.TestNoSabotageIsInTheTreeRightNow",
       "source": "scripts/sabotage.cleanup",
       "future_phase": 8
+    },
+    {
+      "id": "CUSTODY-015",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestCustodyIsFourFactsNotOne",
+      "source": "codexstore.Custody.Active",
+      "future_phase": 9
+    },
+    {
+      "id": "CUSTODY-016",
+      "area": "codexstore",
+      "classification": "INTENDED",
+      "test": "internal/codexstore.TestCustodyCannotClaimWhatItCannotHave",
+      "source": "codexstore.Custody.check",
+      "future_phase": 9
+    },
+    {
+      "id": "CUSTODY-017",
+      "area": "codexcapture",
+      "classification": "INTENDED",
+      "test": "internal/codexcapture.TestCaptureClaimsOnlyWhatItEstablished",
+      "source": "codexcapture.Capture",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-001",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestTheLoginRunsInTheSlotsOwnHome",
+      "source": "codexactivate.Activate",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-002",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestTheChildEnvironmentHasExactlyOneCodexHome",
+      "source": "codexactivate.withCodexHome",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-003",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestTheLoginProcessWritesOnlyIntoTheSlotHome",
+      "source": "codexactivate.runLogin",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-004",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestALoginForADifferentAccountIsRefused",
+      "source": "codexactivate.sameAccount",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-005",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestADifferentEmailOnTheSameAccountStillActivates",
+      "source": "codexactivate.sameAccount",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-006",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestACancelledLoginLeavesTheSlotHeld",
+      "source": "codexactivate.Activate",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-007",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestAnActiveSlotIsNotLoggedIntoAgain",
+      "source": "codexactivate.Activate",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-008",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestASymlinkInsideTheManagedRootIsRefusedToo",
+      "source": "codexactivate.requireDirectory",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-009",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestActivationHasNoDefaultSlot",
+      "source": "codexactivate.Activate",
+      "future_phase": 9
+    },
+    {
+      "id": "RUNTIME-007",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestOnlyAFixtureOrActiveSlotHomeMayAuthenticate",
+      "source": "codexruntime.HomeKind.MayAuthenticate",
+      "future_phase": 9
+    },
+    {
+      "id": "RUNTIME-008",
+      "area": "codexruntime",
+      "classification": "INTENDED",
+      "test": "internal/codexruntime.TestAnActiveSlotRuntimeIsBoundToAVerifiedSlot",
+      "source": "codexruntime.bindActiveSlot",
+      "future_phase": 9
+    },
+    {
+      "id": "CREDNS-005",
+      "area": "providers/codex",
+      "classification": "INTENDED",
+      "test": "internal/providers/codex.TestACredentialCaughtMidRewriteIsUnreadableNotLoggedOut",
+      "source": "codex.readAuthFile",
+      "future_phase": 9
+    },
+    {
+      "id": "USAGE-008",
+      "area": "monitor",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestAnAbandonedRefreshStopsBeforeTheNextAccount",
+      "source": "monitor.refreshAll",
+      "future_phase": 9
+    },
+    {
+      "id": "USAGE-009",
+      "area": "wrapper",
+      "classification": "INTENDED",
+      "test": "internal/monitor.TestAnAbandonedRefreshStopsBeforeTheNextAccount",
+      "source": "wrapper.Run",
+      "future_phase": 9
+    },
+    {
+      "id": "CODEXSLOT-036",
+      "area": "cmd/cux",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestThereIsNoCodexRunCommand",
+      "source": "cmd/cux.codexUsage",
+      "future_phase": 9
+    },
+    {
+      "id": "ARCH-006",
+      "area": "docs",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestEveryNamedTestExists",
+      "source": "docs/adr/codex-refresh-custody.md",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-010",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestASlotWithADeadCredentialCanStillBeActivated",
+      "source": "codexactivate.Activate",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-011",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestTheLoginNeverRunsAgainstAHeldCredential",
+      "source": "codexactivate.quarantine",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-012",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestAFailedLoginRestoresTheHeldCredential",
+      "source": "codexactivate.heldAside.restore",
+      "future_phase": 9
+    },
+    {
+      "id": "ACTIVATE-013",
+      "area": "codexactivate",
+      "classification": "INTENDED",
+      "test": "internal/codexactivate.TestTheLoginNeverRunsAgainstAHeldCredential",
+      "source": "codexactivate.heldAside.discard",
+      "future_phase": 9
+    },
+    {
+      "id": "ARCH-007",
+      "area": "docs",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestEveryNamedTestExists",
+      "source": "docs/adr/codex-refresh-custody.md",
+      "future_phase": 9
     }
   ]
 }

@@ -302,12 +302,21 @@ func Capture(ctx context.Context, opts Options) (Result, error) {
 			// the credential is staged and its identity was read back from
 			// the copy. AccessTokenUsable is NOT: nothing has tried the
 			// token, and claiming it would be a guess about a network the
-			// capture never touched. RefreshOwned is NOT: establishing it
-			// would mean spending a single-use refresh token to find out
-			// who wins, which is the experiment that logs somebody out.
+			// capture never touched.
+			//
+			// Origin and Authority are the Phase 9 fields, and they say
+			// the honest thing rather than the flattering one: this is a
+			// COPY, and the machine's native ~/.codex is still the owner
+			// of the refresh lifecycle it copies. Codex rotates whichever
+			// home refreshes first and writes the new token only there,
+			// so a copy that authenticates can sign the user out of their
+			// own Codex. That is why this produces a HELD slot and why
+			// only `cux codex login --slot` produces an active one.
 			candidate.Custody = codexstore.Custody{
 				Captured:         true,
 				IdentityVerified: true,
+				Origin:           codexstore.OriginCopiedNative,
+				Authority:        codexstore.AuthorityNativeHome,
 				VerifiedAt:       time.Now().UTC(),
 			}
 			if err := store.Add(candidate); err != nil {

@@ -1,11 +1,14 @@
 package monitor
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -516,6 +519,127 @@ func TestEveryCachedAccountIsClaudeWhileReadersDoNotNamespace(t *testing.T) {
 		}
 		if got := usage.CacheKeyFor(id, a.CacheKey()); got != a.CacheKey() {
 			t.Errorf("account %+v: key %q != un-namespaced %q", a, got, a.CacheKey())
+		}
+	}
+}
+
+// seedAccounts writes n managed accounts so the refresh loop has
+// something to iterate. They have no usable credentials, so each fetch
+// fails -- which is fine: what is under test is whether the loop STOPS,
+// not what it fetches.
+func seedAccounts(t *testing.T, n int) {
+	t.Helper()
+	if err := store.Mutate(func(st *store.State) error {
+		for i := 1; i <= n; i++ {
+			if err := st.Add(i, fmt.Sprintf("person%d@example.test", i), fmt.Sprintf("uuid-%d", i), ""); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// isolateMonitor gives a test its own cux root.
+func isolateMonitor(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, ".local", "share"))
+	if err := os.MkdirAll(paths.BackupRoot(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An abandoned refresh stops instead of finishing every account.
+//
+// #120: the startup warm-up was a bare goroutine that outlived the Run
+// that started it -- still holding the usage lock, still writing the
+// cache after its caller was gone. Phase 9 makes that worse than
+// untidy, because an active slot means a Codex process rewriting
+// auth.json in the same home this refresh reads.
+func TestAnAbandonedRefreshStopsBetweenAccounts(t *testing.T) {
+	isolateMonitor(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, errs := RefreshAllCoalescedContext(ctx, 0)
+	var found bool
+	for _, err := range errs {
+		if errors.Is(err, context.Canceled) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("an abandoned refresh reported no cancellation: %v", errs)
+	}
+}
+
+// liveThenCancelled is a context that survives the pre-lock check and
+// is cancelled by the time the account loop asks.
+//
+// A plain cancelled context is stopped by the check before the lock, so
+// it proves nothing about the guard INSIDE the loop -- sabotage removed
+// that guard and the suite stayed green. This reaches the loop.
+type liveThenCancelled struct {
+	context.Context
+	mu    sync.Mutex
+	calls int
+	after int
+}
+
+func (c *liveThenCancelled) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls++
+	if c.calls > c.after {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (c *liveThenCancelled) Done() <-chan struct{} { return nil }
+
+// A refresh abandoned partway stops before the next account.
+//
+// With accounts configured, the loop is what must notice: an abandoned
+// refresh with accounts left should stop, not finish more network
+// round-trips for a caller that has gone.
+func TestAnAbandonedRefreshStopsBeforeTheNextAccount(t *testing.T) {
+	isolateMonitor(t)
+	seedAccounts(t, 3)
+
+	ctx := &liveThenCancelled{Context: context.Background(), after: 1}
+	_, errs := RefreshAllCoalescedContext(ctx, 0)
+
+	var found bool
+	for _, err := range errs {
+		if errors.Is(err, context.Canceled) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("a refresh abandoned inside the account loop reported no cancellation: %v", errs)
+	}
+}
+
+// A refresh with a live context is not affected.
+//
+// The pair matters: "it stopped" alone would also be true of a function
+// that never runs.
+func TestALiveContextRefreshesNormally(t *testing.T) {
+	isolateMonitor(t)
+
+	if _, errs := RefreshAllCoalescedContext(context.Background(), 0); len(errs) > 0 {
+		// No accounts configured, so no per-account errors are
+		// expected; a cancellation error certainly is not.
+		for _, err := range errs {
+			if errors.Is(err, context.Canceled) {
+				t.Fatalf("a live refresh reported cancellation: %v", err)
+			}
 		}
 	}
 }
