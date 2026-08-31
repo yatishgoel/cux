@@ -252,27 +252,7 @@ func (s *Supervisor) publish() {
 	s.health = rep.Assessment
 	s.mu.Unlock()
 
-	live := &registry.Live{
-		RuntimeID:    rep.RuntimeID,
-		Slot:         s.slot.Slot,
-		Account:      s.slot.AccountID,
-		Health:       string(rep.Assessment.Health),
-		HealthReason: rep.Assessment.Reason,
-		ErrorClass:   string(rep.Assessment.ErrClass),
-	}
-	// The thread the assessment is about, when it is about one.
-	for _, th := range rep.Threads {
-		if th.ThreadID != rep.Assessment.ThreadID && rep.Assessment.ThreadID != "" {
-			continue
-		}
-		live.Session = th.ThreadID
-		live.TurnPhase = string(th.Phase)
-		live.HumanReason = th.HumanReason
-		live.AwaitingHuman = th.HumanReason != ""
-		live.Tokens = th.Tokens
-		live.LastProgressAt = th.UpdatedAt
-		break
-	}
+	live := snapshot(rep, s.slot)
 	registry.SetProvider(provider.Codex)
 	registry.UpdateSelf(func(e *registry.Entry) {
 		e.Provider = provider.Codex
