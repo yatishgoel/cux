@@ -97,8 +97,16 @@ Three consequences follow, and the third is the one worth stating loudest:
    authorized for authenticated runtime. Activation is a *login*, never a
    promotion of a copy.
 3. **cux implements no OAuth.** It sets `CODEX_HOME` and runs the official
-   `codex login`. Every token is written by Codex, read by Codex, and rotated by
-   Codex.
+   `codex login`. Every token is **written** by Codex and **rotated** by Codex.
+
+   **Corrected in Phase 11A:** this originally said "written by Codex, read by
+   Codex, and rotated by Codex". The middle third was false, and had been since
+   Phase 6: `codex.UsageSource` reads `access_token` out of a slot's
+   `auth.json` and sends it as a bearer to the usage endpoint. It never reads
+   the refresh token, never writes, and never refreshes — so the custody claim
+   itself holds, and only the sentence was too strong. It is corrected here
+   rather than quietly elsewhere, because the next person builds on the
+   sentence. See `docs/phase11-quota-custody-audit.md`.
 
 ## Rejected
 

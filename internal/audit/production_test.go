@@ -142,3 +142,41 @@ func TestStatusStartsNothing(t *testing.T) {
 		}
 	}
 }
+
+// The selector has a production caller.
+//
+// Phase 10 ended NOT READY because codexlive was consumed by nothing.
+// A selector nothing calls is the same mistake, and it is easier to
+// make: selection logic is satisfying to write and needs no runtime.
+func TestTheSelectorHasProductionCallers(t *testing.T) {
+	root := repoRootFor(t)
+	importers := productionImporters(t, root, "github.com/yatishgoel/cux/internal/codexselect", "internal/codexselect")
+	if len(importers) == 0 {
+		t.Error("internal/codexselect has no production importer")
+	} else {
+		t.Logf("internal/codexselect ← %s", strings.Join(importers, ", "))
+	}
+}
+
+// codexmigrate is deliberately unconsumed, and stays that way until
+// #19 answers.
+//
+// Named rather than quietly omitted from the check above. Thread
+// migration is mechanically trivial and completely useless until
+// somebody establishes that the destination ACCOUNT may continue the
+// conversation -- and wiring it up beforehand is how a package that
+// moves a user's work between accounts acquires a caller nobody
+// decided on.
+//
+// This test fails the day it gets one, which is when #19's result and
+// this comment both need revisiting rather than the code.
+func TestThreadMigrationHasNoProductionCallerYet(t *testing.T) {
+	root := repoRootFor(t)
+	importers := productionImporters(t, root, "github.com/yatishgoel/cux/internal/codexmigrate", "internal/codexmigrate")
+	if len(importers) != 0 {
+		t.Errorf("codexmigrate is now called from %v. Thread migration is only safe once #19 has "+
+			"established that the destination account may continue the thread; if it has, update "+
+			"this test and docs/phase11-19-experiment.md rather than deleting the check.",
+			importers)
+	}
+}
