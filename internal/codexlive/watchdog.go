@@ -268,7 +268,7 @@ func (s *State) Report(t Transport, lim Limits, now time.Time) Report {
 			r.Phase = turn.Phase
 			r.HumanReason = turn.HumanReason
 			r.ErrClass = turn.ErrClass
-			r.Tokens = turn.Tokens.Total
+			r.Tokens = turn.Tokens.Total.TotalTokens
 		}
 		out.Threads = append(out.Threads, r)
 	}

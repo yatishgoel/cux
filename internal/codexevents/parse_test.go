@@ -279,12 +279,34 @@ func TestAnUnparseablePayloadStillProducesAnEvent(t *testing.T) {
 
 // Turn tokens are not account quota.
 func TestTurnTokensAreNotAccountQuota(t *testing.T) {
+	// The payload shape is the one a REAL 0.146.0 server sent during
+	// the first managed turn, not one written from the field names.
+	// The first version of this fixture assumed a flat breakdown, the
+	// parser assumed the same, and the pair agreed with each other and
+	// with nothing else -- every real reading parsed as zero until a
+	// live turn showed it.
 	e := Parse("thread/tokenUsage/updated", raw(t, map[string]any{
 		"threadId": "th", "turnId": "tu",
-		"tokenUsage": map[string]any{"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
+		"tokenUsage": map[string]any{
+			"total": map[string]any{
+				"totalTokens": 15, "inputTokens": 10, "cachedInputTokens": 2,
+				"cacheWriteInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 3,
+			},
+			"last": map[string]any{
+				"totalTokens": 15, "inputTokens": 10, "cachedInputTokens": 2,
+				"cacheWriteInputTokens": 0, "outputTokens": 5, "reasoningOutputTokens": 3,
+			},
+			"modelContextWindow": 272000,
+		},
 	}))
-	if e.Tokens == nil || e.Tokens.Total != 15 {
-		t.Fatalf("token usage lost: %+v", e.Tokens)
+	if e.Tokens == nil {
+		t.Fatal("token usage lost")
+	}
+	if e.Tokens.Total.TotalTokens != 15 || e.Tokens.Total.Input != 10 || e.Tokens.Total.Output != 5 {
+		t.Fatalf("the breakdown did not parse: %+v", e.Tokens.Total)
+	}
+	if e.Tokens.ContextWindow == nil || *e.Tokens.ContextWindow != 272000 {
+		t.Errorf("context window = %v", e.Tokens.ContextWindow)
 	}
 	if e.Kind != provider.TokenUsageUpdated {
 		t.Errorf("kind = %q", e.Kind)

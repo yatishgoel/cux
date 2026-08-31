@@ -203,10 +203,29 @@ type Event struct {
 }
 
 // TokenUsage is one turn's token consumption.
+//
+// The field names are the wire's, and the NESTING is too: the
+// notification carries {total, last, modelContextWindow}, each of
+// total and last being a full breakdown. The first version of this
+// struct read the breakdown fields at the top level and so parsed
+// every reading as zero -- and it passed its fixture test, because the
+// fixture was written from the same wrong assumption. The first real
+// turn is what found it, which is exactly what a Level 4 run is for.
 type TokenUsage struct {
-	Input       int64 `json:"inputTokens"`
-	CachedInput int64 `json:"cachedInputTokens"`
-	Output      int64 `json:"outputTokens"`
-	Reasoning   int64 `json:"reasoningOutputTokens"`
-	Total       int64 `json:"totalTokens"`
+	// Total is the thread's cumulative usage.
+	Total TokenBreakdown `json:"total"`
+	// Last is the most recent upstream completion's usage.
+	Last TokenBreakdown `json:"last"`
+	// ContextWindow is the model's window, when reported.
+	ContextWindow *int64 `json:"modelContextWindow"`
+}
+
+// TokenBreakdown is one usage reading.
+type TokenBreakdown struct {
+	TotalTokens     int64 `json:"totalTokens"`
+	Input           int64 `json:"inputTokens"`
+	CachedInput     int64 `json:"cachedInputTokens"`
+	CacheWriteInput int64 `json:"cacheWriteInputTokens"`
+	Output          int64 `json:"outputTokens"`
+	ReasoningOutput int64 `json:"reasoningOutputTokens"`
 }

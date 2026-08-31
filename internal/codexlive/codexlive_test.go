@@ -294,7 +294,10 @@ func TestAReportCarriesNoContent(t *testing.T) {
 		"threadId": "th", "turnId": "tu", "delta": "the secret model reply"}), t0)
 	s.Apply(ev(t, "thread/tokenUsage/updated", map[string]any{
 		"threadId": "th", "turnId": "tu",
-		"tokenUsage": map[string]any{"totalTokens": 42}}), t0)
+		"tokenUsage": map[string]any{
+			"total": map[string]any{"totalTokens": 42},
+			"last":  map[string]any{"totalTokens": 42},
+		}}), t0)
 
 	rendered := fmt.Sprintf("%+v", s.Report(live(), DefaultLimits(), t0.Add(time.Second)))
 	for _, forbidden := range []string{"secret model reply", "delta"} {

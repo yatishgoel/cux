@@ -155,8 +155,16 @@ func TestTheFirstAuthenticatedManagedTurn(t *testing.T) {
 	threadID := thread.Thread.ID
 	t.Logf("thread %s", threadID)
 
+	// TurnStartResponse is {turn: Turn}, so the id is at turn.id.
+	// The first real run read "turnId", got an empty string, matched
+	// no terminal event and waited out the deadline -- while the turn
+	// itself completed perfectly. The observation was right and the
+	// plumbing was wrong.
 	var startRes struct {
-		TurnID string `json:"turnId"`
+		Turn struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"turn"`
 	}
 	turnErr := rt.Client().CallRuntime(ctx, appserver.RuntimeRequest{
 		Op: appserver.OpTurnStart, ForAccount: sl.AccountID, ForSlot: slot,
@@ -168,8 +176,12 @@ func TestTheFirstAuthenticatedManagedTurn(t *testing.T) {
 	if turnErr != nil {
 		t.Fatalf("turn/start: %v", turnErr)
 	}
-	t.Logf("turn %s", startRes.TurnID)
-	live.TurnRequested(threadID, startRes.TurnID, time.Now())
+	turnID := startRes.Turn.ID
+	if turnID == "" {
+		t.Fatalf("turn/start named no turn: %+v", startRes)
+	}
+	t.Logf("turn %s (status %s)", turnID, startRes.Turn.Status)
+	live.TurnRequested(threadID, turnID, time.Now())
 
 	// --- THE EVENT SEQUENCE ---------------------------------------------
 	var sequence []string
@@ -207,7 +219,12 @@ func TestTheFirstAuthenticatedManagedTurn(t *testing.T) {
 			if e.Method == codexproto.AuthTokensRefresh {
 				sawRefreshRequest = true
 			}
-			if e.TurnID == startRes.TurnID && e.Terminal {
+			// Matched on the turn id, and ALSO on a terminal event for
+			// this thread whose turn id is empty: a terminal event cux
+			// cannot attribute is still a terminal event, and waiting
+			// out an eight-minute deadline for a turn that finished is
+			// worse than attributing it by thread.
+			if e.Terminal && (e.TurnID == turnID || (e.TurnID == "" && e.ThreadID == threadID)) {
 				done = true
 			}
 		case <-deadline:
@@ -220,11 +237,11 @@ func TestTheFirstAuthenticatedManagedTurn(t *testing.T) {
 		t.Errorf("%d events were dropped during a single turn; the buffer is too small", d)
 	}
 
-	turn, ok := live.Turn(startRes.TurnID)
+	turn, ok := live.Turn(turnID)
 	if !ok {
 		t.Fatal("the live state never saw the turn")
 	}
-	t.Logf("turn phase=%s tokens=%d err=%s", turn.Phase, turn.Tokens.Total, turn.ErrClass)
+	t.Logf("turn phase=%s tokens=%d err=%s", turn.Phase, turn.Tokens.Total.TotalTokens, turn.ErrClass)
 	if turn.Phase != codexlive.PhaseCompleted {
 		t.Errorf("the turn ended %s", turn.Phase)
 	}

@@ -133,3 +133,67 @@ Nothing that Codex emits. cux may *observe* (a frame arrived), *originate* (cux
 sent an interrupt), and *infer* (the watchdog's classification) — and the three
 are kept distinct in the event model, so an inferred stall can never be reported
 as something Codex said.
+
+---
+
+# The first managed turn, observed
+
+Run on 2026-08-31 against a cux-owned app-server on an **active** slot, over a
+unix socket, with the most boring possible prompt (a fixed string, no tools, no
+shell, no repository access). One turn, once.
+
+## The sequence
+
+```
+remoteControl/status/changed
+thread/started
+mcpServer/startupStatus/updated
+thread/status/changed
+turn/started                       status=inProgress
+mcpServer/startupStatus/updated    ×3
+item/started
+item/completed
+item/started
+item/agentMessage/delta            ×7
+item/completed
+thread/tokenUsage/updated
+account/rateLimits/updated
+thread/status/changed
+turn/completed                     status=completed
+mcpServer/startupStatus/updated
+```
+
+## What it confirmed
+
+- **`turn/completed` carries the status**, and the status is what says the turn
+  succeeded. The characterisation read from source holds.
+- **`turn/started` arrives after the `turn/start` response**, so the response is
+  not the only evidence a turn began.
+- **`item/started` … `item/completed` bracket each item**, with deltas between.
+- **`thread/tokenUsage/updated` and `account/rateLimits/updated` arrive together
+  near the end** — and they are different things, which is why cux keeps them
+  apart: the first is the turn's tokens, the second is account quota.
+- **No `account/chatgptAuthTokens/refresh`.** cux was never asked to refresh,
+  which is what the architecture predicted: external auth is only installed
+  through `account/login/start`, which cux refuses.
+- **Neither credential rotated.** The slot's `auth.json` and the native one were
+  byte-identical afterwards, and both still authenticated.
+- **Nothing was dropped** — a whole turn fits comfortably in the event buffer.
+
+## What it corrected
+
+Two things cux had wrong, both of which had passing fixture tests written from
+the same wrong assumption:
+
+- **`turn/start` returns `{turn: Turn}`**, so the id is at `turn.id`. The
+  harness read `turnId`, got an empty string, matched no terminal event and
+  waited out its deadline — while the turn completed perfectly. The observation
+  was right and the plumbing was wrong.
+- **`thread/tokenUsage/updated` carries `{total, last, modelContextWindow}`**,
+  each of `total` and `last` being a full breakdown. cux read the breakdown
+  fields at the top level, so **every real reading parsed as zero**. The fixture
+  agreed with the parser and both disagreed with the server.
+
+That second one is the argument for running a real turn at all. A fixture
+written from the same misreading as the code under test proves the two agree,
+and nothing else. The fixtures are now built from the shapes above.
