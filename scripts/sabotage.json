@@ -2057,6 +2057,116 @@
         "old": "// Assembling the provider-aware status snapshot.",
         "new": "// autoInject is an automatic egress path nobody approved.\nfunc autoInject(s *memory.Store) string {\n\tp, _ := s.BuildPack(memory.PackQuery{})\n\treturn p.Render()\n}\n\n// Assembling the provider-aware status snapshot."
       }
+    },
+    {
+      "id": "S205",
+      "property": "Sabotage runs in an isolated worktree, never the developer's tree",
+      "file": "scripts/sabotage/main.go",
+      "old": "\twork, removeWork, err := isolate(dev)\n\tif err != nil {\n\t\tclearMarker()\n\t\tfail(err)\n\t}\n\tcleanup = func() { removeWork(); clearMarker() }",
+      "new": "\twork, removeWork, err := isolate(dev)\n\tif err != nil {\n\t\tclearMarker()\n\t\tfail(err)\n\t}\n\twork = dev\n\tcleanup = func() { removeWork(); clearMarker() }",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S206",
+      "property": "A dirty repository is refused before anything is written",
+      "file": "scripts/sabotage/main.go",
+      "old": "\tif strings.TrimSpace(out) == \"\" {\n\t\treturn nil\n\t}\n\treturn fmt.Errorf(\"the repository has uncommitted work",
+      "new": "\tif true {\n\t\treturn nil\n\t}\n\treturn fmt.Errorf(\"the repository has uncommitted work",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S207",
+      "property": "Untracked files in a new directory are seen by the cleanliness check",
+      "file": "scripts/sabotage/main.go",
+      "old": "\tout, err := run(root, \"git\", \"status\", \"--porcelain=v1\", \"-uall\")",
+      "new": "\tout, err := run(root, \"git\", \"status\", \"--porcelain=v1\", \"-uno\")",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S208",
+      "property": "The marker is written only after every refusal check has passed",
+      "file": "scripts/sabotage/main.go",
+      "old": "\tif err := assertClean(dev); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertNoMarker(dev); err != nil {\n\t\tfail(err)\n\t}",
+      "new": "\tif err := os.WriteFile(filepath.Join(dev, markerFile), []byte(markerText), 0o600); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertClean(dev); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertNoMarker(dev); err != nil {\n\t\tfail(err)\n\t}",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S209",
+      "property": "The marker is removed on a survivor and on an inconclusive",
+      "file": "scripts/sabotage/main.go",
+      "old": "func exit(code int) {\n\tcleanup()\n\tos.Exit(code)\n}",
+      "new": "func exit(code int) {\n\tos.Exit(code)\n}",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S210",
+      "property": "A repository that is not cux is refused before a marker is written",
+      "file": "scripts/sabotage/main.go",
+      "old": "\t\tif _, err := os.Stat(filepath.Join(root, want)); err != nil {\n\t\t\treturn fmt.Errorf(\"%s does not look like the cux repository: no %s\", root, want)\n\t\t}",
+      "new": "\t\tif _, err := os.Stat(filepath.Join(root, want)); err != nil && false {\n\t\t\treturn fmt.Errorf(\"%s does not look like the cux repository: no %s\", root, want)\n\t\t}",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S211",
+      "property": "A second concurrent sweep is refused",
+      "file": "scripts/sabotage/main.go",
+      "old": "\tp := filepath.Join(root, markerFile)\n\tif _, err := os.Stat(p); err == nil {",
+      "new": "\tp := filepath.Join(root, markerFile)\n\tif _, err := os.Stat(p); err == nil && false {",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S212",
+      "property": "The temporary worktree is destroyed when the run ends",
+      "file": "scripts/sabotage/main.go",
+      "old": "\t\t_, _ = run(dev, \"git\", \"worktree\", \"remove\", \"--force\", work)\n\t\t_ = os.RemoveAll(tmp)\n\t\t_, _ = run(dev, \"git\", \"worktree\", \"prune\")",
+      "new": "\t\t_ = work\n\t\t_ = tmp",
+      "packages": [
+        "./scripts/sabotage/"
+      ]
+    },
+    {
+      "id": "S213",
+      "property": "Only work.ProjectID may mint a project key",
+      "file": "internal/memory/store.go",
+      "old": "\tproject := work.ProjectID(ws)",
+      "new": "\tproject := work.ProjectKey(ws.ID)",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S214",
+      "property": "The memory path derivation names no account or provider",
+      "file": "internal/paths/memory.go",
+      "old": "const memoryDirName = \"memory\"",
+      "new": "const memoryDirName = \"memory\"\n\n// slot is an account-shaped thing in the memory path derivation.\nconst slot = 1",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S215",
+      "property": "A provider or account switch does not fork a project's memory",
+      "file": "internal/work/workspace.go",
+      "old": "func ProjectID(w WorkspaceRef) ProjectKey {\n\tif w.Git && w.Remote != \"\" {\n\t\treturn ProjectKey(hash(\"repo\", w.Remote))\n\t}\n\treturn ProjectKey(w.ID)\n}",
+      "new": "func ProjectID(w WorkspaceRef) ProjectKey {\n\tif w.Git && w.Remote != \"\" {\n\t\treturn ProjectKey(hash(\"repo\", w.Remote, w.Root))\n\t}\n\treturn ProjectKey(w.ID)\n}",
+      "packages": [
+        "./internal/memory/"
+      ]
     }
   ]
 }
