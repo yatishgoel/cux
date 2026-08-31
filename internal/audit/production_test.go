@@ -286,3 +286,39 @@ func TestSerialisedStateHasNoCredentialFields(t *testing.T) {
 		}
 	}
 }
+
+// The orchestration packages do not claim native continuity.
+//
+// Phase 12's core rule, checked in the one place a violation would be
+// invisible in review: the word "resume" appearing where cux in fact
+// starts a new session. A grep is crude, and it is exactly right for a
+// vocabulary rule -- the failure mode is somebody writing the wrong
+// word, and the fix is being told.
+func TestHandoffIsNeverDescribedAsResume(t *testing.T) {
+	root := repoRootFor(t)
+	for _, file := range []string{
+		"internal/work/work.go",
+		"internal/handoff/envelope.go",
+		"internal/handoff/capture.go",
+	} {
+		b, err := os.ReadFile(filepath.Join(root, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			l := strings.ToLower(line)
+			if !strings.Contains(l, "resum") {
+				continue
+			}
+			// A line may say resume when it is DENYING it -- "not a
+			// resume", "never resume". Those are the sentences that
+			// keep the rule, not break it.
+			if strings.Contains(l, "not a resume") || strings.Contains(l, "never") ||
+				strings.Contains(l, "does not") || strings.Contains(l, "is not") ||
+				strings.Contains(l, "unproven") || strings.Contains(l, "//") {
+				continue
+			}
+			t.Errorf("%s says %q outside a denial; a handoff is not a resume", file, strings.TrimSpace(line))
+		}
+	}
+}
