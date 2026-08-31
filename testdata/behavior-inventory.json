@@ -1,11 +1,11 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 12,
+  "phase": 13,
   "counts": {
-    "INTENDED": 699,
-    "UNRESOLVED": 7,
-    "LEGACY-CONTRACT": 8
+    "INTENDED": 735,
+    "LEGACY-CONTRACT": 8,
+    "UNRESOLVED": 7
   },
   "behaviors": [
     {
@@ -5783,6 +5783,294 @@
       "test": "internal/handoff.TestTheFirstLiveCrossProviderHandoff",
       "source": "handoff.TestTheFirstLiveCrossProviderHandoff",
       "future_phase": 12
+    },
+    {
+      "id": "MEM-001",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestTwoWorktreesOfOneRepositoryShareTheProjectsDecisions",
+      "source": "work.ProjectID",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-002",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAnObservationFromAnotherWorktreeIsNotJudgedHere",
+      "source": "memory.Entry.Freshness",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-003",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestOnlyCuxItselfMayRecordAVerifiedEntry",
+      "source": "memory.Entry.check",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-004",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAModelCannotAdoptItsOwnProposalBySettingTheStatus",
+      "source": "memory.entryStatus",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-005",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestACredentialIsRefusedAndTheErrorDoesNotQuoteIt",
+      "source": "memory.screen",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-006",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestOrdinaryKnowledgeAboutCredentialsIsStillStorable",
+      "source": "memory.screen",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-007",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestACorruptStoreIsReportedAndLeftAlone",
+      "source": "memory.decode",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-008",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestConcurrentWritersDoNotLoseUpdates",
+      "source": "memory.Store.Update",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-009",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestOneWorkspaceCannotSeeAnothersMemory",
+      "source": "paths.WorkspaceMemoryDir",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-010",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAWorkspaceIdThatIsNotTheMintedShapeIsRefused",
+      "source": "paths.WorkspaceMemoryDir",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-011",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestSupersedeIsOneWriteNotTwo",
+      "source": "memory.Store.Supersede",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-012",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAHardDeleteLeavesNothingBehind",
+      "source": "memory.Store.Forget",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-013",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestStalenessIsNotAssertedWhenItCannotBeAnswered",
+      "source": "memory.Entry.Freshness",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-014",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestADecisionDoesNotGoStaleBecauseTheCodeMoved",
+      "source": "memory.Kind.StaleWithCode",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-015",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAPackCarriesOnlyCurrentKnowledge",
+      "source": "memory.buildPack",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-016",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAPackIsBoundedAndSaysWhatItLeftOut",
+      "source": "memory.buildPack",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-017",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAPackHashIsStableAndBindsItsContent",
+      "source": "memory.Pack.contentID",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-018",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestEveryItemCarriesItsEpistemicStatus",
+      "source": "memory.PackItem.label",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-019",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestARenderedPackNeverClaimsToBeAContinuation",
+      "source": "memory.Pack.Render",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-020",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestPathRelevancePromotesButDoesNotFilter",
+      "source": "memory.sortScored",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-021",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestASubmissionThatIsATranscriptSummaryIsBounded",
+      "source": "memory.Store.Propose",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-022",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestOneBadProposalDoesNotDiscardTheGoodOnes",
+      "source": "memory.Store.Propose",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-023",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestProposeRefusesAHumanSource",
+      "source": "memory.Store.Propose",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-024",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestAMutatedPackCannotBeRecordedAsInjected",
+      "source": "memory.Store.RecordInjection",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-025",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestInjectionsNeverReachAPack",
+      "source": "memory.buildPack",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-026",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestTheStoreIsPrivateToTheUser",
+      "source": "memory.Store.Update",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-027",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "cmd/cux.TestFlagsAreParsedWhereverTheUserPutsThem",
+      "source": "main.parseInterspersed",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-028",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestNoProductionCodeInjectsMemoryIntoAProvider",
+      "source": "memory.Pack.Render",
+      "future_phase": 14
+    },
+    {
+      "id": "MEM-029",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestOnlyTheMemoryPackageOpensTheMemoryStore",
+      "source": "paths.WorkspaceMemoryFile",
+      "future_phase": 13
+    },
+    {
+      "id": "HOFF-010",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestAddingMemoryInvalidatesAnEarlierApproval",
+      "source": "handoff.Envelope.WithMemory",
+      "future_phase": 13
+    },
+    {
+      "id": "HOFF-011",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestCandidatesCoverTheAssertedHalfAndNotTheVerifiedOne",
+      "source": "handoff.Envelope.Candidates",
+      "future_phase": 13
+    },
+    {
+      "id": "HOFF-012",
+      "area": "handoff",
+      "classification": "INTENDED",
+      "test": "internal/handoff.TestBuildingAndPreviewingAnEnvelopeIsPure",
+      "source": "handoff.Envelope.Candidates",
+      "future_phase": 13
+    },
+    {
+      "id": "REDACT-001",
+      "area": "redact",
+      "classification": "INTENDED",
+      "test": "internal/redact.TestAFindingNeverQuotesWhatItMatched",
+      "source": "redact.Scan",
+      "future_phase": 13
+    },
+    {
+      "id": "REDACT-002",
+      "area": "redact",
+      "classification": "INTENDED",
+      "test": "internal/redact.TestOrdinaryProjectKnowledgeIsNotTouched",
+      "source": "redact.Scan",
+      "future_phase": 13
+    },
+    {
+      "id": "REDACT-003",
+      "area": "redact",
+      "classification": "INTENDED",
+      "test": "internal/redact.TestScanAndCleanNeverDisagree",
+      "source": "redact.Scan",
+      "future_phase": 13
+    },
+    {
+      "id": "WORK-007",
+      "area": "work",
+      "classification": "INTENDED",
+      "test": "internal/memory.TestStalenessIsNotAssertedWhenItCannotBeAnswered",
+      "source": "work.ChangedSince",
+      "future_phase": 13
     }
   ]
 }

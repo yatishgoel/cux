@@ -322,3 +322,187 @@ func TestHandoffIsNeverDescribedAsResume(t *testing.T) {
 		}
 	}
 }
+
+// Phase 12's handoff is still a library nothing calls.
+//
+// # What this recorded, and what changed
+//
+// The 13A durable-state audit found that internal/handoff was imported
+// by exactly one file and that file was a test, and that internal/work
+// was imported only by handoff. Phase 12's live proof was real -- one
+// cross-provider handoff was performed with approval and completed --
+// but it was driven by a harness, not by a command.
+//
+// internal/work has since gained a real caller: `cux memory` and
+// `cux remember` use work.Workspace for identity and work.Head /
+// work.ChangedSince to judge staleness. That is the check working as
+// intended -- it failed the moment the sentence stopped being true, and
+// docs/phase13-durable-state-audit.md Finding 1 was updated rather than
+// the test being deleted.
+//
+// internal/handoff is still unwired. It stays named here rather than
+// quietly dropped, so "Phase 12 is complete" keeps meaning something
+// weaker than it does for the Codex runtime stack until 13G changes
+// that.
+//
+// Note what did NOT change: memory anchors on work.WorkspaceRef, not on
+// a work.Item. There is still no work store, so a WorkID remains
+// provenance ON an entry rather than the thing entries hang from.
+func TestTheHandoffEnvelopeIsNotYetWiredToACommand(t *testing.T) {
+	root := repoRootFor(t)
+	const pkg = "internal/handoff"
+	var fromCmd []string
+	for _, p := range productionImporters(t, root, "github.com/yatishgoel/cux/"+pkg, pkg) {
+		if strings.HasPrefix(p, "cmd/") {
+			fromCmd = append(fromCmd, p)
+		}
+	}
+	if len(fromCmd) != 0 {
+		t.Errorf("%s is now reachable from %v. Phase 12's envelope has a production caller, so "+
+			"docs/phase13-durable-state-audit.md Finding 1 and this check are both out of "+
+			"date -- update them rather than deleting the test.", pkg, fromCmd)
+	}
+}
+
+// The memory chain is reachable from a command.
+//
+// §60: workspace -> store -> pack -> consumer, with a production caller
+// at every hop. Phase 10 ended NOT READY because codexlive and
+// codexevents were complete, tested, and consumed by nothing, and the
+// 13A audit found Phase 12's handoff in the same state. Durable memory
+// is the third opportunity to make that mistake and the first one where
+// the check exists before the code does.
+func TestTheMemoryChainReachesACommand(t *testing.T) {
+	root := repoRootFor(t)
+	importers := productionImporters(t, root, "github.com/yatishgoel/cux/internal/memory", "internal/memory")
+	if len(importers) == 0 {
+		t.Fatal("internal/memory has no production importer: durable project knowledge " +
+			"that only a test can reach is not durable project knowledge")
+	}
+	var fromCmd bool
+	for _, p := range importers {
+		if strings.HasPrefix(p, "cmd/") {
+			fromCmd = true
+		}
+	}
+	if !fromCmd {
+		t.Errorf("no command imports internal/memory; it is reachable from %v and from "+
+			"no user operation", importers)
+	}
+	t.Logf("internal/memory ← %s", strings.Join(importers, ", "))
+}
+
+// Nothing writes to the memory store except through the neutral layer.
+//
+// §60's second half. A provider package that opened the store file
+// itself would bypass the credential screen, the bounds, the status
+// rule that keeps a model from adopting its own proposal, and the lock
+// -- every guarantee this phase rests on, all of them enforced in one
+// package and none of them in the file format.
+//
+// So the file is named in exactly one place. paths.WorkspaceMemoryFile
+// is the only constructor for it, and only internal/memory may call it.
+func TestOnlyTheMemoryPackageOpensTheMemoryStore(t *testing.T) {
+	root := repoRootFor(t)
+	// Non-test files only. A test naming the symbol proves nothing
+	// about what ships -- and this very file names it, in the message
+	// below, which is how the first version failed on itself.
+	out, err := exec.Command("git", "-C", root, "grep", "-l", "-e",
+		"WorkspaceMemoryFile", "--", "*.go", ":!*_test.go").Output()
+	if err != nil && len(out) == 0 {
+		t.Fatalf("git grep: %v", err)
+	}
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(f, "internal/memory/"),
+			strings.HasPrefix(f, "internal/paths/"):
+			continue
+		}
+		t.Errorf("%s names the memory store file directly. Every write must go through "+
+			"internal/memory, which is where the credential screen, the bounds, the "+
+			"proposal rule and the lock live -- none of them are enforced by the file "+
+			"format.", f)
+	}
+}
+
+// A model-derived entry cannot be born active.
+//
+// The rule §46 rests on, asserted at the architecture level as well as
+// in the memory package's own tests, because it is the one an
+// integration would be most tempted to work around: an extraction
+// pipeline that wanted its entries usable immediately would only have
+// to pass a status.
+//
+// # Why the pattern is qualified
+//
+// The first version grepped for StatusActive and failed on three
+// unrelated constants -- codexthreads has one, work has one, and
+// neither has anything to do with project knowledge. A check that fires
+// on the wrong thing is worse than no check: whoever meets it learns to
+// skim past it, and the day it is right they skim past that too. So it
+// matches the QUALIFIED name, which can only be this package's.
+func TestNoCallerCanMakeAModelProposalActive(t *testing.T) {
+	root := repoRootFor(t)
+	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+		"memory\\.Status", "--", "*.go", ":!internal/memory/*").Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" || strings.Contains(line, "memory.Status()") {
+			continue
+		}
+		t.Errorf("a caller outside internal/memory sets a memory status: %s\n"+
+			"Status is decided by the source, not by the caller — entryStatus is what "+
+			"stops an autonomous session adopting its own architectural decision by "+
+			"passing one field.", line)
+	}
+}
+
+// No production path sends project memory to a provider.
+//
+// # §52, asserted rather than intended
+//
+// Durable memory introduces an egress cux did not have: the same stored
+// knowledge can be injected into two vendors, repeatedly, from a store
+// that outlives every session. §51 requires explicit approval before
+// the first such injection and §52 requires Phase 13 to stay
+// conservative -- newly stored human or project knowledge must not
+// reach a different vendor silently.
+//
+// Today it cannot, and the reason is structural: `cux memory pack`
+// PRINTS a pack, and the only code that hands one to a runtime is a
+// test behind CUX_TEST_MEMORY_I_APPROVE. There is no automatic
+// injection anywhere.
+//
+// That is worth an assertion rather than a comment, because the change
+// that would break it is small and looks like a feature: one call in a
+// session-start path, and every `cux` invocation starts shipping the
+// project's decisions to a vendor with nobody having chosen it.
+//
+// This test fails the day such a caller appears, which is when §52's
+// LocalOnly / ProviderAllowed / CrossProviderAllowed policy has to
+// exist -- rather than after.
+func TestNoProductionCodeInjectsMemoryIntoAProvider(t *testing.T) {
+	root := repoRootFor(t)
+	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+		"RecordInjection\\|\\.Render()", "--", "*.go", ":!*_test.go").Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		file := line[:strings.Index(line, ":")]
+		switch {
+		// The package that defines them, and the command that prints a
+		// pack for a human to read. Printing is not injecting: it goes
+		// to the user's terminal, not to a vendor.
+		case strings.HasPrefix(file, "internal/memory/"),
+			file == "cmd/cux/memory.go",
+			strings.HasPrefix(file, "internal/handoff/"):
+			continue
+		}
+		t.Errorf("%s hands a memory pack to something. Phase 13 has no approved "+
+			"automatic injection path: §52's LocalOnly / ProviderAllowed / "+
+			"CrossProviderAllowed policy must exist before one does.\n  %s", file, line)
+	}
+}

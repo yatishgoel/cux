@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yatishgoel/cux/internal/memory"
 	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/work"
 )
@@ -97,6 +98,19 @@ type Envelope struct {
 	WorkID   string   `json:"workId"`
 	Verified Verified `json:"verified"`
 	Asserted Asserted `json:"asserted"`
+
+	// Memory is the project knowledge cux is sending along, when any.
+	//
+	// A separate field from Asserted and not merged into it: the pack
+	// is what the PROJECT knows, carrying its own per-item provenance
+	// and freshness, while Asserted is what one departing session
+	// claims. Flattening them would let a session's recollection arrive
+	// with the same standing as a decision the project accepted.
+	//
+	// A pointer so an envelope without one serialises without the key
+	// at all, and so the absence is visible rather than an empty
+	// struct that reads like an empty project.
+	Memory *memory.Pack `json:"memory,omitempty"`
 
 	// Redactions counts what was removed, so a reviewer knows the
 	// envelope was filtered rather than merely clean.
@@ -235,6 +249,16 @@ func (e Envelope) Summary() string {
 	section(&b, "not working", e.Asserted.NegativeKnowledge)
 	section(&b, "open", e.Asserted.OpenQuestions)
 	section(&b, "next", e.Asserted.NextActions)
+	if e.Memory != nil && !e.Memory.Empty() {
+		// Shown in full, as its own section. A preview that summarised
+		// the pack as "12 entries" would be asking the user to approve
+		// content they cannot see -- and the pack is the part of this
+		// envelope that leaves cux carrying the project's own record.
+		fmt.Fprintf(&b, "\nPROJECT MEMORY cux is sending (pack %s):\n", e.Memory.ID)
+		for _, line := range strings.Split(strings.TrimRight(e.Memory.Render(), "\n"), "\n") {
+			fmt.Fprintf(&b, "  %s\n", line)
+		}
+	}
 	if e.Redactions > 0 {
 		fmt.Fprintf(&b, "\n%d value(s) were redacted as credential-shaped.\n", e.Redactions)
 	}

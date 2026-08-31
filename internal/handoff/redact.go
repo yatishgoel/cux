@@ -1,8 +1,9 @@
 package handoff
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/yatishgoel/cux/internal/redact"
 )
 
 // Redaction, applied to the ASSERTED half only.
@@ -22,58 +23,28 @@ import (
 // positives and no true ones, and a scanner that cries wolf gets
 // turned off.
 //
-// # Fail-safe on high confidence, cautious otherwise
+// # Where the patterns live now
 //
-// A string that is unmistakably a credential -- a bearer header, a
-// PEM block, a known token prefix -- is removed. A string that merely
-// looks entropic is NOT: "redacting" a commit hash or a UUID would
-// destroy the asserted context's usefulness while protecting nothing,
-// and a receiver that gets a summary full of [REDACTED] stops reading
-// it.
+// internal/redact, since Phase 13. They were moved rather than copied:
+// durable memory has to refuse exactly what a handoff redacts, and two
+// scanners would have drifted until the store's bar was quietly lower
+// than the envelope's. The patterns themselves are unchanged.
+//
+// The POLICY stays here and stays different. A handoff replaces a match
+// and is still sent, because a preview is read once by a human who is
+// told how many values were filtered. Memory refuses the write instead,
+// because a redacted durable entry is a permanent record that something
+// credential-shaped got into a store that promised to hold none.
 
 // Placeholder replaces a removed value. Deliberately conspicuous.
-const Placeholder = "[REDACTED]"
-
-// highConfidence are patterns whose match is a credential.
 //
-// Each is anchored on a STRUCTURAL marker -- a header name, an armour
-// line, a vendor prefix -- rather than on entropy, which is what keeps
-// the false-positive rate near zero.
-var highConfidence = []*regexp.Regexp{
-	// Authorization headers, in any casing, however quoted.
-	regexp.MustCompile(`(?i)authorization\s*[:=]\s*["']?(bearer|basic|token)\s+\S+`),
-	regexp.MustCompile(`(?i)\b(bearer)\s+[A-Za-z0-9._\-]{16,}`),
-	// PEM armour: the whole block, not just the header.
-	regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`),
-	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`),
-	// Vendor token prefixes. Structural, so a sentence about a token
-	// does not match but a token does.
-	regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{16,}`),
-	regexp.MustCompile(`\bsk-[A-Za-z0-9\-_]{20,}`),
-	regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9\-]{10,}`),
-	regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
-	// JSON credential fields, with their values.
-	regexp.MustCompile(`(?i)"(access_token|refresh_token|id_token|client_secret|api[_-]?key|password|secret)"\s*:\s*"[^"]{8,}"`),
-	// Shell-style secret assignments: NAME=value where the name says
-	// secret. The name is the marker, not the value.
-	regexp.MustCompile(`(?i)\b[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|APIKEY|API_KEY|CREDENTIAL)[A-Z0-9_]*\s*=\s*\S{8,}`),
-	// A JWT: three base64url segments. Structural enough to be safe.
-	regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}`),
-}
+// Re-exported so callers and tests written against handoff keep working
+// without reaching through to the scanner package.
+const Placeholder = redact.Placeholder
 
 // Redact removes high-confidence credentials from one string and
 // reports how many it removed.
-func Redact(s string) (string, int) {
-	out := s
-	count := 0
-	for _, re := range highConfidence {
-		out = re.ReplaceAllStringFunc(out, func(m string) string {
-			count++
-			return Placeholder
-		})
-	}
-	return out, count
-}
+func Redact(s string) (string, int) { return redact.Clean(s) }
 
 // redactAsserted cleans every asserted field.
 //
