@@ -183,7 +183,7 @@ func buildPack(ws work.WorkspaceRef, entries []Entry, q PackQuery) (Pack, error)
 			continue
 		}
 		f := e.Freshness(q.Repo)
-		if f == FreshPossiblyStale && !q.IncludeStale {
+		if (f == FreshPossiblyStale || f == FreshOtherWorktree) && !q.IncludeStale {
 			omitted[e.Kind]++
 			continue
 		}
@@ -427,6 +427,8 @@ func (it PackItem) label() string {
 		return "cux verified, but possibly stale"
 	case it.Freshness == FreshPossiblyStale:
 		return "asserted, possibly stale"
+	case it.Freshness == FreshOtherWorktree:
+		return "observed in another worktree, not checked here"
 	case it.Verified:
 		return "cux verified"
 	case it.Source == SourceHuman:

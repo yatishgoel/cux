@@ -189,3 +189,35 @@ func hash(kind string, parts ...string) string {
 	}
 	return kind[:1] + hex.EncodeToString(h.Sum(nil))[:15]
 }
+
+// ProjectID is the identity durable knowledge hangs from: the PROJECT,
+// not the checkout.
+//
+// # Why this is not WorkspaceRef.ID
+//
+// WorkspaceRef.ID separates two worktrees of one repository, and it is
+// right to: they are two places work happens, and attributing one's
+// sessions to the other would be wrong.
+//
+// Durable project knowledge is the opposite case. "We chose Postgres"
+// and "must stay backward compatible" are true of the PROJECT. A user
+// who adds a worktree to try a branch has not started a new project and
+// should not have to re-teach cux what it already knows -- and keyed per
+// worktree, cux would silently forget everything the moment somebody
+// ran `git worktree add`.
+//
+// So: identity by worktree, knowledge by project. What stays
+// worktree-scoped is EVIDENCE -- an observation anchored to a commit and
+// some files was made in one checkout, on one branch, and says nothing
+// certain about another.
+//
+// Falls back to WorkspaceRef.ID when there is no remote to key on. A
+// local-only repository or a bare directory has no project identity
+// beyond where it sits, and inventing one would merge two unrelated
+// directories that happen to share a name.
+func ProjectID(w WorkspaceRef) string {
+	if w.Git && w.Remote != "" {
+		return hash("repo", w.Remote)
+	}
+	return w.ID
+}

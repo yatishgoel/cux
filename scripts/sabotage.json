@@ -2013,6 +2013,46 @@
       "packages": [
         "./internal/memory/"
       ]
+    },
+    {
+      "id": "S201",
+      "property": "Two worktrees of one repository share the project's decisions",
+      "file": "internal/work/workspace.go",
+      "old": "func ProjectID(w WorkspaceRef) string {\n\tif w.Git && w.Remote != \"\" {\n\t\treturn hash(\"repo\", w.Remote)\n\t}\n\treturn w.ID\n}",
+      "new": "func ProjectID(w WorkspaceRef) string {\n\treturn w.ID\n}",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S202",
+      "property": "An observation from another worktree is not presented as checked here",
+      "file": "internal/memory/staleness.go",
+      "old": "\tif !e.Anchor.Empty() && e.Provenance.Worktree != repo.Worktree {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S203",
+      "property": "Other-worktree evidence stays out of a bounded pack",
+      "file": "internal/memory/pack.go",
+      "old": "\t\tif (f == FreshPossiblyStale || f == FreshOtherWorktree) && !q.IncludeStale {",
+      "new": "\t\tif f == FreshPossiblyStale && !q.IncludeStale {",
+      "packages": [
+        "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S204",
+      "property": "No production code injects project memory into a provider",
+      "file": "cmd/cux/status.go",
+      "old": "package main",
+      "new": "package main\n\nimport \"github.com/yatishgoel/cux/internal/memory\"\n\n// autoInject is an automatic egress path nobody approved.\nfunc autoInject(s *memory.Store) string {\n\tp, _ := s.BuildPack(memory.PackQuery{})\n\treturn p.Render()\n}",
+      "packages": [
+        "./internal/audit/"
+      ]
     }
   ]
 }

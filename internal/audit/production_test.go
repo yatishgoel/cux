@@ -458,3 +458,51 @@ func TestNoCallerCanMakeAModelProposalActive(t *testing.T) {
 			"passing one field.", line)
 	}
 }
+
+// No production path sends project memory to a provider.
+//
+// # §52, asserted rather than intended
+//
+// Durable memory introduces an egress cux did not have: the same stored
+// knowledge can be injected into two vendors, repeatedly, from a store
+// that outlives every session. §51 requires explicit approval before
+// the first such injection and §52 requires Phase 13 to stay
+// conservative -- newly stored human or project knowledge must not
+// reach a different vendor silently.
+//
+// Today it cannot, and the reason is structural: `cux memory pack`
+// PRINTS a pack, and the only code that hands one to a runtime is a
+// test behind CUX_TEST_MEMORY_I_APPROVE. There is no automatic
+// injection anywhere.
+//
+// That is worth an assertion rather than a comment, because the change
+// that would break it is small and looks like a feature: one call in a
+// session-start path, and every `cux` invocation starts shipping the
+// project's decisions to a vendor with nobody having chosen it.
+//
+// This test fails the day such a caller appears, which is when §52's
+// LocalOnly / ProviderAllowed / CrossProviderAllowed policy has to
+// exist -- rather than after.
+func TestNoProductionCodeInjectsMemoryIntoAProvider(t *testing.T) {
+	root := repoRootFor(t)
+	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+		"RecordInjection\\|\\.Render()", "--", "*.go", ":!*_test.go").Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		file := line[:strings.Index(line, ":")]
+		switch {
+		// The package that defines them, and the command that prints a
+		// pack for a human to read. Printing is not injecting: it goes
+		// to the user's terminal, not to a vendor.
+		case strings.HasPrefix(file, "internal/memory/"),
+			file == "cmd/cux/memory.go",
+			strings.HasPrefix(file, "internal/handoff/"):
+			continue
+		}
+		t.Errorf("%s hands a memory pack to something. Phase 13 has no approved "+
+			"automatic injection path: §52's LocalOnly / ProviderAllowed / "+
+			"CrossProviderAllowed policy must exist before one does.\n  %s", file, line)
+	}
+}

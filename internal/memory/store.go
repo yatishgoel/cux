@@ -56,6 +56,10 @@ var (
 type Doc struct {
 	Version int `json:"version"`
 
+	// Project is the key this file is filed under: the repository
+	// rather than the checkout.
+	Project string `json:"project"`
+
 	// Workspace is written INTO the file, not merely used as the
 	// directory name.
 	//
@@ -71,37 +75,56 @@ type Doc struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// Store is one workspace's memory on disk.
+// Store is one project's memory on disk.
 type Store struct {
-	ws   work.WorkspaceRef
+	ws work.WorkspaceRef
+
+	// project is the key this store is filed under: the repository,
+	// not the checkout. See work.ProjectID.
+	project string
+
+	// worktree is which checkout this Store is being used from, "" for
+	// the main one. Stamped onto what it writes, and used to decide
+	// whether an anchored observation was made HERE.
+	worktree string
+
 	dir  string
 	file string
 	lock string
 }
 
-// Open prepares access to a workspace's memory.
+// Open prepares access to a project's memory.
 //
-// Creates nothing. A workspace with no memory is not an error and reads
+// Creates nothing. A project with no memory is not an error and reads
 // as empty -- the common case, since most directories will never have
 // any.
+//
+// Keyed by work.ProjectID rather than WorkspaceRef.ID, so two worktrees
+// of one repository share the project's decisions. §54: project-level
+// knowledge is shared, evidence stays scoped to the worktree that
+// produced it.
 func Open(ws work.WorkspaceRef) (*Store, error) {
 	if ws.ID == "" {
 		return nil, ErrNoWorkspace
 	}
-	dir, err := paths.WorkspaceMemoryDir(ws.ID)
+	project := work.ProjectID(ws)
+	dir, err := paths.WorkspaceMemoryDir(project)
 	if err != nil {
 		return nil, err
 	}
-	file, err := paths.WorkspaceMemoryFile(ws.ID)
+	file, err := paths.WorkspaceMemoryFile(project)
 	if err != nil {
 		return nil, err
 	}
-	lk, err := paths.WorkspaceMemoryLockFile(ws.ID)
+	lk, err := paths.WorkspaceMemoryLockFile(project)
 	if err != nil {
 		return nil, err
 	}
-	return &Store{ws: ws, dir: dir, file: file, lock: lk}, nil
+	return &Store{ws: ws, project: project, worktree: ws.Worktree, dir: dir, file: file, lock: lk}, nil
 }
+
+// Project is the key this store is filed under.
+func (s *Store) Project() string { return s.project }
 
 // OpenFor prepares access to the memory of the workspace containing dir.
 func OpenFor(dir string) (*Store, error) { return Open(work.Workspace(dir)) }
@@ -186,6 +209,7 @@ func (s *Store) Update(fn func(*Doc) error) error {
 		return err
 	}
 	doc.Version = StoreVersion
+	doc.Project = s.project
 	// The workspace is refreshed on every write, so a remote added
 	// after the first entry is picked up rather than the file keeping a
 	// stale description of the project forever.
@@ -217,6 +241,12 @@ func (s *Store) Remember(e Entry) (Entry, error) {
 	now := time.Now().UTC()
 	if e.Provenance.At.IsZero() {
 		e.Provenance.At = now
+	}
+	// Which checkout this was learned in. A decision does not care; an
+	// observation anchored to a commit and some files was made on one
+	// branch and says nothing certain about another.
+	if e.Provenance.Worktree == "" {
+		e.Provenance.Worktree = s.worktree
 	}
 	e.CreatedAt, e.UpdatedAt = now, now
 	if e.ID == "" {

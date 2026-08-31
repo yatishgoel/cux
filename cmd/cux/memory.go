@@ -174,7 +174,8 @@ func repoStateFor(ws work.WorkspaceRef) memory.RepoState {
 	}
 	head, _ := work.Head(ws.Root)
 	return memory.RepoState{
-		Head: head,
+		Head:     head,
+		Worktree: ws.Worktree,
 		ChangedSince: func(since string, paths []string) []string {
 			return work.ChangedSince(ws.Root, since, paths)
 		},

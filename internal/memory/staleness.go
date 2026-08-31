@@ -38,6 +38,19 @@ const (
 
 	// FreshProposed: not project knowledge yet.
 	FreshProposed Freshness = "proposed"
+
+	// FreshOtherWorktree: observed somewhere else in this project.
+	//
+	// §54's other half. Decisions and constraints are shared across a
+	// repository's worktrees because they are true of the project. An
+	// anchored OBSERVATION is not: "TestFoo fails" was seen on one
+	// branch, and whether it holds here is a question nobody asked.
+	//
+	// Its own status rather than folding into possibly-stale, because
+	// the two mean different things to a reader. Possibly-stale says
+	// the ground moved under a claim that was checked here.
+	// Other-worktree says the claim was never checked here at all.
+	FreshOtherWorktree Freshness = "other-worktree"
 )
 
 // Usable reports whether an entry at this freshness is something a
@@ -52,6 +65,11 @@ func (f Freshness) Usable() bool { return f == FreshCurrent }
 type RepoState struct {
 	// Head is the current commit.
 	Head string
+
+	// Worktree is which checkout the reader is standing in, "" for the
+	// main one. An anchored observation made in a different one is
+	// reported as FreshOtherWorktree rather than judged.
+	Worktree string
 
 	// ChangedSince reports which of the given paths have changed
 	// between an anchor's commit and now.
@@ -82,8 +100,16 @@ func (e Entry) Freshness(repo RepoState) Freshness {
 	if !e.Kind.StaleWithCode() {
 		// A decision or a constraint is a choice, not an observation.
 		// It stays current until somebody supersedes it, however much
-		// the code moves -- see Kind.StaleWithCode.
+		// the code moves, and wherever in the project it was made --
+		// see Kind.StaleWithCode and work.ProjectID.
 		return FreshCurrent
+	}
+	if !e.Anchor.Empty() && e.Provenance.Worktree != repo.Worktree {
+		// An anchored observation from another checkout. Not judged
+		// here: its commit and its files belong to a different branch,
+		// and answering "is it stale" against this tree would produce
+		// a verdict about a question nobody asked.
+		return FreshOtherWorktree
 	}
 	if e.Anchor.Empty() || repo.ChangedSince == nil {
 		return FreshCurrent
@@ -135,6 +161,8 @@ func (f Freshness) Describe() string {
 		return "no longer holds"
 	case FreshProposed:
 		return "proposed, not accepted"
+	case FreshOtherWorktree:
+		return "observed in another worktree of this project, and not checked here"
 	}
 	return "unknown"
 }

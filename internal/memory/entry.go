@@ -258,6 +258,16 @@ type Provenance struct {
 	// EnvelopeID names the handoff this arrived in, when it did.
 	EnvelopeID string `json:"envelopeId,omitempty"`
 
+	// Worktree is which checkout this was learned in, "" for the main
+	// one.
+	//
+	// Not part of identity -- the store is keyed by project, so two
+	// worktrees share decisions. This scopes EVIDENCE: an observation
+	// anchored to files and a commit was made on one branch, and
+	// carrying its staleness verdict over to another worktree would be
+	// asserting something nobody checked.
+	Worktree string `json:"worktree,omitempty"`
+
 	// At is when it was learned.
 	At time.Time `json:"at"`
 }
