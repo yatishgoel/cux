@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 10,
+  "phase": 11,
   "counts": {
-    "INTENDED": 659,
+    "INTENDED": 679,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -5463,6 +5463,166 @@
       "test": "internal/audit.TestStatusStartsNothing",
       "source": "internal/status",
       "future_phase": 10
+    },
+    {
+      "id": "ARCH-008",
+      "area": "docs",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestEveryNamedTestExists",
+      "source": "docs/phase11-quota-custody-audit.md",
+      "future_phase": 11
+    },
+    {
+      "id": "QUOTA-001",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/provider.TestTwoGrantsForOneAccountShareOnePool",
+      "source": "provider.QuotaPoolRef",
+      "future_phase": 11
+    },
+    {
+      "id": "QUOTA-002",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/provider.TestWorkspaceSubdividesThePoolConservatively",
+      "source": "provider.PoolOf",
+      "future_phase": 11
+    },
+    {
+      "id": "QUOTA-003",
+      "area": "provider",
+      "classification": "INTENDED",
+      "test": "internal/provider.TestAnUnidentifiedAccountHasNoPool",
+      "source": "provider.PoolOf",
+      "future_phase": 11
+    },
+    {
+      "id": "SELECT-001",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestTwoSlotsForOneAccountAreOneAllowance",
+      "source": "codexselect.Select",
+      "future_phase": 11
+    },
+    {
+      "id": "SELECT-002",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestUnknownUsageNeverOutranksAFreshReading",
+      "source": "codexselect.Freshness.Actionable",
+      "future_phase": 11
+    },
+    {
+      "id": "SELECT-003",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestAHeldSlotIsNeverSelected",
+      "source": "codexselect.Candidate.Eligible",
+      "future_phase": 11
+    },
+    {
+      "id": "SELECT-004",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestAnExplicitSlotIsNeverSilentlyReplaced",
+      "source": "codexselect.Select",
+      "future_phase": 11
+    },
+    {
+      "id": "SELECT-005",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestStickinessStopsThrashing",
+      "source": "codexselect.Select",
+      "future_phase": 11
+    },
+    {
+      "id": "SELECT-006",
+      "area": "codexselect",
+      "classification": "INTENDED",
+      "test": "internal/codexselect.TestSelectionIsDeterministic",
+      "source": "codexselect.Select",
+      "future_phase": 11
+    },
+    {
+      "id": "THREAD-001",
+      "area": "docs",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestEveryNamedTestExists",
+      "source": "docs/codex-thread-portability.md",
+      "future_phase": 11
+    },
+    {
+      "id": "MIGRATE-001",
+      "area": "codexmigrate",
+      "classification": "INTENDED",
+      "test": "internal/codexmigrate.TestAuthStateCanNeverBeMigrated",
+      "source": "codexmigrate.Permitted",
+      "future_phase": 11
+    },
+    {
+      "id": "MIGRATE-002",
+      "area": "codexmigrate",
+      "classification": "INTENDED",
+      "test": "internal/codexmigrate.TestAMigrationMovesExactlyOneFile",
+      "source": "codexmigrate.Apply",
+      "future_phase": 11
+    },
+    {
+      "id": "MIGRATE-003",
+      "area": "codexmigrate",
+      "classification": "INTENDED",
+      "test": "internal/codexmigrate.TestASymlinkedRolloutIsRefused",
+      "source": "codexmigrate.PlanThread",
+      "future_phase": 11
+    },
+    {
+      "id": "MIGRATE-004",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestThreadMigrationHasNoProductionCallerYet",
+      "source": "internal/codexmigrate",
+      "future_phase": 11
+    },
+    {
+      "id": "LEASE-001",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestASecondLeaseOnOneHomeIsRefused",
+      "source": "codexsupervisor.AcquireLease",
+      "future_phase": 11
+    },
+    {
+      "id": "LEASE-002",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestTheLeaseIsKeyedOnTheHomeNotTheSlot",
+      "source": "codexsupervisor.AcquireLease",
+      "future_phase": 11
+    },
+    {
+      "id": "LEASE-003",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestTheLeaseHoldsAcrossProcesses",
+      "source": "codexsupervisor.Lease",
+      "future_phase": 11
+    },
+    {
+      "id": "LEASE-004",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestStartRefusesWhenTheSlotIsAlreadyLeased",
+      "source": "codexsupervisor.Start",
+      "future_phase": 11
+    },
+    {
+      "id": "SELECT-007",
+      "area": "cmd/cux",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheSelectorHasProductionCallers",
+      "source": "cmd/cux.cmdCodexWatch",
+      "future_phase": 11
     }
   ]
 }
