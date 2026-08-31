@@ -180,3 +180,109 @@ func TestThreadMigrationHasNoProductionCallerYet(t *testing.T) {
 			importers)
 	}
 }
+
+// The Codex access token stays inside one package.
+//
+// # Why this is an audit
+//
+// Phase 11's custody audit found that cux DOES read a Codex
+// access_token: the usage source borrows it for one request. That is
+// safe -- it is short-lived, never written, never refreshed, and never
+// the refresh token -- and it is safe *because it is confined*. The
+// moment a selector, an orchestrator, a registry entry, a status line
+// or a handoff envelope can see it, "cux does not handle Codex
+// credentials" stops being true in the way that matters.
+//
+// So the boundary is asserted rather than assumed. Only the Codex
+// provider package may name the field.
+func TestTheCodexAccessTokenStaysInOnePackage(t *testing.T) {
+	root := repoRootFor(t)
+
+	// The packages allowed to name a credential field, and why.
+	//
+	// Two, not one, and the second is not a loophole: internal/creds is
+	// CLAUDE's credential handling, where `access_token` is the
+	// standard OAuth response field. It is a different provider's
+	// boundary with its own rules, and lumping it in here would either
+	// force a false failure or force the check to be loosened until it
+	// caught nothing.
+	//
+	// What the check is actually for is everything else: a selector, an
+	// orchestrator, a registry entry, a status line, a handoff envelope.
+	// None of those may name a credential field at all.
+	allowed := map[string]bool{
+		"internal/providers/codex": true, // borrows a short-lived access token for one usage request
+		"internal/creds":           true, // Claude's own OAuth handling
+	}
+	// CODEX-specific spellings only, and only ones that carry the value
+	// itself.
+	//
+	// Precision is the point. `bearer(` would match anything; Claude's
+	// own credential handling legitimately reads a camelCase
+	// `accessToken` and is a different provider's boundary; and
+	// `accessTokenUsable` is a BOOLEAN ABOUT a token that carries
+	// nothing. A check that flags those is noise, and noisy checks get
+	// deleted -- which is how the real boundary ends up unguarded.
+	out, err := exec.Command("grep", "-rn", "--include=*.go",
+		"-e", `"access_token"`, "-e", "Tokens.AccessToken", "-e", "bearerIn(", root).Output()
+	if err != nil && len(out) == 0 {
+		t.Skip("nothing matched; the boundary check found no code to check")
+	}
+
+	var offenders []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		file := strings.SplitN(line, ":", 2)[0]
+		rel, relErr := filepath.Rel(root, file)
+		if relErr != nil || strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
+		dir := filepath.Dir(rel)
+		if allowed[dir] {
+			continue
+		}
+		offenders = append(offenders, rel)
+	}
+	if len(offenders) > 0 {
+		t.Errorf("the Codex access token is reachable from %v.\n"+
+			"Only internal/providers/codex may read it. If a new consumer genuinely needs quota "+
+			"information, it should receive PERCENTAGES from the usage source, never the credential.",
+			offenders)
+	}
+}
+
+// Nothing that leaves cux carries a credential-shaped field.
+//
+// The complement of the check above: that one guards where the token is
+// READ, this guards where things are WRITTEN OUT. A struct that
+// serialises to disk, to the registry, or into a handoff must not have
+// a field that could hold one.
+func TestSerialisedStateHasNoCredentialFields(t *testing.T) {
+	root := repoRootFor(t)
+	for _, file := range []string{
+		"internal/registry/registry.go",
+		"internal/codexstore/codexstore.go",
+		"internal/codexselect/select.go",
+	} {
+		b, err := os.ReadFile(filepath.Join(root, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(b)
+		// Fields that would hold a credential. `accessTokenUsable` is
+		// excluded by construction -- it is a boolean saying a token
+		// once worked, and it carries no token.
+		for _, forbidden := range []string{
+			`json:"access_token"`, `json:"accessToken"`,
+			`json:"refresh_token"`, `json:"refreshToken"`,
+			`json:"id_token"`, `json:"idToken"`,
+			`json:"authorization"`, `json:"bearer"`,
+		} {
+			if strings.Contains(src, forbidden) {
+				t.Errorf("%s serialises %s", file, forbidden)
+			}
+		}
+	}
+}
