@@ -222,3 +222,110 @@ and separates two worktrees of one repo). Phase 13 keys on `WorkspaceRef.ID`.
   wrapper owns one PID file. Memory has many writers per file by design — §19 is a
   requirement, not a hazard to be avoided.
 - **`work.Item` as an anchor** — Finding 1.
+
+---
+
+# Phase 13J — the security sweep
+
+Run at `45d21a9`, on a clean tree, with nothing else in flight.
+
+```
+202 sabotages ran: 200 caught + 2 survived + 0 inconclusive
+manifest holds 202 sabotages
+```
+
+38 of those are new in Phase 13, and **every one was caught**. The manifest total,
+the number that ran, and the three outcomes all agree — the runner prints the
+equation rather than three numbers a reader adds up, because that addition went
+wrong once before.
+
+## What was attacked
+
+Grouped by the claim it would falsify.
+
+**Credentials (S167–S172, S194–S195).** An access token stored. A refresh token
+stored. An `Authorization` header stored. A `.env` secret assignment stored. A
+private key stored. A finding that quotes the credential it matched. Redaction
+substituted for refusal. Memory written world-readable, and its directory too.
+
+**Epistemic integrity (S173, S174, S199, S200).** A model assertion marked
+machine-verified. A model proposal becoming an accepted decision automatically. A
+human statement demoted to a proposal. A receiver told nothing about which claims
+were verified.
+
+**Currency (S175–S178, S202–S203).** An unaccepted proposal in a pack. A superseded
+decision in a pack. A stale code fact presented as current. A decision going stale
+because the code moved. An observation from another worktree presented as checked
+here, and the same in a bounded pack.
+
+**Isolation (S179, S180, S201).** Workspace A's memory visible in workspace B. A
+workspace id escaping the memory root. Two worktrees of one repository failing to
+share the project's decisions.
+
+**Durability (S181–S183, S188–S191).** Concurrent writers losing an update. A
+corrupt store silently reset. A newer version misread instead of refused. A
+hard-deleted entry surviving. Supersede overwriting instead of preserving. An entry
+superseded twice, orphaning the first replacement. An entry growing without bound.
+
+**Bounds and binding (S184–S187, S192–S193).** An unbounded pack. A pack that
+dropped entries silently. A previewed pack matching a mutated one. A pack hash that
+is not stable across two builds of the same knowledge. A transcript summary
+submitted as memory. A mutated pack recorded as injected.
+
+**Wiring (S196–S198, S204).** A handoff carrying project memory without a new id.
+The verified half mined into memory. `cux memory` falling through to the wrapper
+instead of being dispatched. Production code injecting a pack into a provider.
+
+## Three sabotages had to be fixed before they proved anything
+
+Recorded because "the sabotage did not compile" is the failure mode that most looks
+like success.
+
+- **S181** removed the lock acquisition, leaving `lockfile` imported and unused. It
+  now acquires and immediately unlocks — the mutual exclusion is genuinely gone and
+  the file still builds.
+- **S204** put an import after a declaration. It now edits the import block and adds
+  the function separately, using the manifest's two-edit form.
+- **S198** was a no-op: it added `_ = s` while the store was still used two lines
+  later, so it attacked nothing and survived. Chasing that found a real gap in what
+  the audit checks — `TestTheMemoryChainReachesACommand` verifies an **import**, and
+  an import cannot be removed and still compile. So S198 now removes `"memory"` from
+  `knownSubcommands`, which is the actual failure mode: `cux memory` falls through
+  to the wrapper and silently becomes a Claude prompt. `TestEveryKnownSubcommandIsDispatched`
+  catches it.
+
+## The two survivors are not new
+
+`S03` and `S10` have been reported by every audit since Phase 7 and are unchanged
+here. Neither touches anything Phase 13 modified.
+
+- **S03 — `refuseExistingDestination`.** Masked because Go's `os.Rename` refuses any
+  existing destination, on darwin and Linux alike (probed on both). Kept because it
+  refuses *before* the credential is copied.
+- **S10 — `credentialIsPrivate`.** Masked because the copy is created `O_EXCL|0600`;
+  `umask` can only remove bits.
+
+Both are defence in depth behind a stronger layer, both were checked empirically
+rather than argued away, and both are recorded rather than removed.
+
+## One property could not be sabotaged, and that is stated rather than claimed
+
+**"Switching account or provider does not change what a project knows."** There is
+no edit that breaks it, because account and provider do not appear in the memory
+path at all — `work.ProjectID` is built from the git remote and nothing else.
+`TestChangingAccountDoesNotChangeTheWorkspacesMemory` pins it, but the sweep cannot
+demonstrate the test would fail, so the property rests on structure rather than on
+coverage. That is a stronger guarantee than a caught sabotage, and a different one;
+conflating them would overstate what this sweep proves.
+
+## An incident, recorded
+
+The first attempt at this sweep was started while Phase 13 edits were still
+uncommitted. The runner's `restore()` reverted them mid-run — `work.ProjectID` and
+two memory files had to be written twice.
+
+Nothing committed was lost, and `SABOTAGE-IN-PROGRESS` was in the tree throughout,
+exactly as designed. The failure was procedural and the marker's own comment already
+states the rule that was broken: **the working tree is not the code while a sweep is
+running.** The marker warns a human who commits mid-run; it cannot stop an author
+who edits mid-run. Worth knowing, and worth not repeating.
