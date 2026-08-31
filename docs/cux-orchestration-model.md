@@ -114,3 +114,71 @@ normally.
 - **No shared memory.** Lineage records that three sessions served one
   objective. It does not claim they are one conversation, and it does not keep
   what they said.
+
+---
+
+# The first live cross-provider handoff
+
+Run on 2026-08-31, with explicit approval, against a synthetic workspace so that
+nothing about any real project crossed a vendor boundary.
+
+## What was sent
+
+A throwaway git repository was created for the test, so the machine-captured
+half is genuinely captured — a real branch, a real HEAD, a real changed path —
+while describing nothing that exists.
+
+```
+handoff env-1195653619584bd7 (work synthetic-work-1)
+
+VERIFIED by cux, from the machine:
+  workspace   001
+  branch      handoff-demo
+  head        8b4d69fd6d87…
+  dirty       true (1 changed file(s), paths only)
+  from        claude session synthetic-so…
+
+ASSERTED by the source, and not verified:
+  objective   Prove that a cux handoff envelope can carry an objective across providers.
+  decisions   …
+  not working Native cross-account Codex thread continuity is unproven, so this
+              is a handoff and not a resume.
+  next        Reply with the objective and this next action, and create no files.
+```
+
+Zero redactions, and the content hash matched at build and again immediately
+before the turn was sent.
+
+## What happened
+
+The destination — a cux-owned Codex app-server on an active slot — took the
+envelope as its opening context and completed one turn:
+
+```
+thread/started → turn/started → item/started → agentMessage deltas
+→ item/completed → account/rateLimits/updated → turn/completed status=completed
+```
+
+It reflected the objective back, and it created no files.
+
+## What was verified afterwards
+
+| | before | after |
+|---|---|---|
+| native `~/.codex/auth.json` | `0be7a799…` | `0be7a799…` |
+| slot 1 `auth.json` | `d83eed6f…` | `d83eed6f…` |
+| native credential authenticates | yes | **yes** |
+| slot credential authenticates | yes | **yes** |
+| `account/chatgptAuthTokens/refresh` requested | — | **never** |
+
+## What it proves, and what it does not
+
+**Proved:** the envelope can be built from machine-captured facts, previewed,
+bound to its content hash, sent to a different vendor's runtime, and understood
+there. The transition was recorded as a `Handoff`, and
+`ContinuesNativeSession()` on it is **false**.
+
+**Not proved, and not claimed:** that the destination *continued* anything. It
+did not. It received a summary of a session it has never seen and never will,
+which is the entire distinction this phase exists to keep. Calling it a resume
+would be exactly the lie the vocabulary was fixed to prevent.
