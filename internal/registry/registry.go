@@ -64,6 +64,60 @@ type Entry struct {
 	Detail     string      `json:"detail,omitempty"`     // human hint: "reset in 1h23m", "attempt 3"
 	StartedAt  time.Time   `json:"startedAt"`
 	UpdatedAt  time.Time   `json:"updatedAt"`
+
+	// Live is the runtime's operational state, when a supervisor is
+	// publishing one.
+	//
+	// NEUTRAL on purpose: a reader learns that a turn is running, or
+	// waiting on a person, or failed, without knowing that Codex has an
+	// app-server or that Claude has filesystem signals. Absent for a
+	// wrapper that publishes none, which is every Claude session today.
+	//
+	// It holds no prompt, no model output and no token value. This is
+	// what a session IS DOING, not what it is saying.
+	Live *Live `json:"live,omitempty"`
+}
+
+// Live is a runtime's operational state, in provider-neutral terms.
+type Live struct {
+	// RuntimeID identifies the runtime within this process.
+	RuntimeID string `json:"runtimeId,omitempty"`
+
+	// Slot and Account say whose quota this runtime spends. Identifiers,
+	// never credentials.
+	Slot    int    `json:"slot,omitempty"`
+	Account string `json:"account,omitempty"`
+
+	// Session is the provider's own session identifier, if there is one.
+	Session string `json:"session,omitempty"`
+
+	// TurnPhase is where the current turn is: running, awaiting-human,
+	// completed, failed, interrupted. A provider-neutral word.
+	TurnPhase string `json:"turnPhase,omitempty"`
+
+	// AwaitingHuman and HumanReason say a person is being asked
+	// something. Kept alongside the phase rather than derived from it,
+	// because the REASON is what tells a user what to go and do.
+	AwaitingHuman bool   `json:"awaitingHuman,omitempty"`
+	HumanReason   string `json:"humanReason,omitempty"`
+
+	// Health is the watchdog's classification, and it is a CLASSIFICATION:
+	// cux acts on none of it in Phase 10.
+	Health string `json:"health,omitempty"`
+	// HealthReason is the short sentence behind it. A bare
+	// "suspected-stall" is unarguable; one that says which turn and how
+	// long lets a reader see immediately whether cux is wrong.
+	HealthReason string `json:"healthReason,omitempty"`
+
+	// ErrorClass is the structured failure class, when a turn failed.
+	ErrorClass string `json:"errorClass,omitempty"`
+
+	// LastProgressAt is when the runtime last did something observable.
+	LastProgressAt time.Time `json:"lastProgressAt,omitempty"`
+
+	// Tokens is the current turn's token count. NOT account quota --
+	// the usage monitor stays authoritative for that.
+	Tokens int64 `json:"tokens,omitempty"`
 }
 
 func dir() string { return filepath.Join(paths.RuntimeDir(), "sessions") }

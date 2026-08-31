@@ -544,3 +544,64 @@ func TestNoSabotageIsInTheTreeRightNow(t *testing.T) {
 			"Wait for it to finish, or delete %s if nothing is running.", marker)
 	}
 }
+
+// The sabotage manifest is well-formed, and its size is a fact rather
+// than a number somebody remembered.
+//
+// Added after a Phase 10 report said "130 total, 127 caught, 2
+// survived, 0 inconclusive" -- figures that do not sum, from a
+// manifest of 129. The runner's own numbers were right; the total was
+// written from memory. An audit whose headline is hand-arithmetic can
+// be wrong about the only thing it reports.
+func TestTheSabotageManifestIsWellFormed(t *testing.T) {
+	root := repoRoot(t)
+	b, err := os.ReadFile(filepath.Join(root, "scripts", "sabotage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Sabotages []struct {
+			ID       string   `json:"id"`
+			Property string   `json:"property"`
+			File     string   `json:"file"`
+			Old      string   `json:"old"`
+			New      string   `json:"new"`
+			Packages []string `json:"packages"`
+		} `json:"sabotages"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Sabotages) == 0 {
+		t.Fatal("the manifest is empty")
+	}
+
+	seen := map[string]bool{}
+	for i, s := range m.Sabotages {
+		switch {
+		case s.ID == "":
+			t.Errorf("sabotage %d has no id", i)
+		case seen[s.ID]:
+			t.Errorf("%s appears twice; a duplicate id means one of them is never reported under its own name", s.ID)
+		}
+		seen[s.ID] = true
+
+		if s.Property == "" {
+			t.Errorf("%s states no property; a sabotage nobody can name is a sabotage nobody can judge", s.ID)
+		}
+		if s.File == "" || s.Old == "" || len(s.Packages) == 0 {
+			t.Errorf("%s is incomplete: file=%q old=%d bytes packages=%d", s.ID, s.File, len(s.Old), len(s.Packages))
+		}
+		if s.Old == s.New {
+			t.Errorf("%s changes nothing; a sabotage that edits no behaviour is decoration", s.ID)
+		}
+		// The file it edits must exist, or the sabotage is inconclusive
+		// before it starts and proves nothing.
+		if s.File != "" {
+			if _, err := os.Stat(filepath.Join(root, s.File)); err != nil {
+				t.Errorf("%s edits %s, which is not there: %v", s.ID, s.File, err)
+			}
+		}
+	}
+	t.Logf("manifest holds %d sabotages", len(m.Sabotages))
+}

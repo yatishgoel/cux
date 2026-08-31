@@ -155,8 +155,29 @@ func main() {
 		fmt.Println(line)
 	}
 
-	fmt.Printf("\n%d caught, %d survived, %d inconclusive\n",
-		counts[caught], counts[survived], counts[inconclusive])
+	// The three outcomes must account for every sabotage that ran.
+	//
+	// Printed as an equation rather than three numbers a reader adds up
+	// themselves, because that addition went wrong once: a Phase 10
+	// report said "130 total, 127 caught, 2 survived, 0 inconclusive"
+	// -- numbers that do not sum, from a manifest of 129, because the
+	// total was written from memory instead of counted. An audit whose
+	// headline figure is hand-arithmetic is an audit that can be wrong
+	// about the only thing it reports.
+	ran := counts[caught] + counts[survived] + counts[inconclusive]
+	fmt.Printf("\n%d sabotages ran: %d caught + %d survived + %d inconclusive\n",
+		ran, counts[caught], counts[survived], counts[inconclusive])
+	if len(only) == 0 {
+		fmt.Printf("manifest holds %d sabotages\n", len(m.Sabotages))
+		if ran != len(m.Sabotages) {
+			// Not a warning. A sweep that skipped a sabotage silently
+			// is a sweep whose green result means less than it says.
+			fmt.Fprintf(os.Stderr,
+				"sabotage: %d of %d manifest entries produced no outcome; the sweep is incomplete\n",
+				len(m.Sabotages)-ran, len(m.Sabotages))
+			exit(1)
+		}
+	}
 	if counts[survived] > 0 || counts[inconclusive] > 0 {
 		fmt.Println("\nA survivor means the property is not covered by a test.")
 		fmt.Println("An inconclusive means the sabotage did not compile and proved nothing.")

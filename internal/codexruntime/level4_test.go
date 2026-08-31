@@ -155,17 +155,14 @@ func TestTheFirstAuthenticatedManagedTurn(t *testing.T) {
 	threadID := thread.Thread.ID
 	t.Logf("thread %s", threadID)
 
-	// TurnStartResponse is {turn: Turn}, so the id is at turn.id.
-	// The first real run read "turnId", got an empty string, matched
-	// no terminal event and waited out the deadline -- while the turn
-	// itself completed perfectly. The observation was right and the
-	// plumbing was wrong.
-	var startRes struct {
-		Turn struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
-		} `json:"turn"`
-	}
+	// The SHARED response type, not an inline struct.
+	//
+	// The first real run had its own inline struct here reading
+	// "turnId", got an empty string, matched no terminal event and
+	// waited out the deadline -- while the turn completed perfectly. A
+	// shape used in two places gets misread in one of them, so there is
+	// one now, and codexevents' fixture test decodes the same type.
+	var startRes codexevents.TurnStartResponse
 	turnErr := rt.Client().CallRuntime(ctx, appserver.RuntimeRequest{
 		Op: appserver.OpTurnStart, ForAccount: sl.AccountID, ForSlot: slot,
 		Params: map[string]any{

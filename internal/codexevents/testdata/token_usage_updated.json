@@ -1,0 +1,23 @@
+{
+  "threadId": "01a05643-0000-7000-8000-00000000h999",
+  "turnId": "01a05643-0000-7000-8000-00000000t111",
+  "tokenUsage": {
+    "total": {
+      "totalTokens": 168,
+      "inputTokens": 123,
+      "cachedInputTokens": 64,
+      "cacheWriteInputTokens": 11,
+      "outputTokens": 45,
+      "reasoningOutputTokens": 29
+    },
+    "last": {
+      "totalTokens": 25,
+      "inputTokens": 17,
+      "cachedInputTokens": 5,
+      "cacheWriteInputTokens": 3,
+      "outputTokens": 8,
+      "reasoningOutputTokens": 6
+    },
+    "modelContextWindow": 258000
+  }
+}

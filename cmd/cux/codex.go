@@ -8,9 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 	"unicode"
@@ -19,6 +21,7 @@ import (
 	"github.com/yatishgoel/cux/internal/codexcapture"
 	"github.com/yatishgoel/cux/internal/codexslots"
 	"github.com/yatishgoel/cux/internal/codexstore"
+	"github.com/yatishgoel/cux/internal/codexsupervisor"
 	"github.com/yatishgoel/cux/internal/codexthreads"
 	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/provider"
@@ -52,6 +55,8 @@ func cmdCodex(args []string) {
 		cmdCodexRemove(rest)
 	case "login":
 		cmdCodexLogin(args[1:])
+	case "watch":
+		cmdCodexWatch(args[1:])
 	case "sessions":
 		cmdCodexSessions(args[1:])
 	case "ownership":
@@ -71,6 +76,7 @@ const codexUsage = `usage: cux codex <command>
   alias <slot> [name]  name a slot, or clear its name when name is omitted
   remove <slot>        delete cux's copy of a slot's login
   login --slot <n>     run the official Codex login into a slot's own home
+  watch --slot <n>     run an app-server against an active slot and publish its state
   sessions --slot <n>  list the Codex sessions written under a slot's home
   ownership [--json]   show which cux installation owns each account
   ownership --release <account-id>
@@ -80,6 +86,9 @@ add HOLDS a copy of your native login: useful for inspection, never used to
 authenticate, because the native ~/.codex still owns that rotating token.
 login makes a slot ACTIVE by having Codex issue a new grant into the slot's
 own home; Codex owns it from then on and cux never holds a refresh token.
+
+watch starts a Codex app-server against an active slot so cux sessions can
+show what it is doing. It sends no prompt and starts no turn.
 
 sessions reads the rollout files Codex wrote; it starts nothing and sends
 nothing. There is no command that makes Codex take a turn.
@@ -739,5 +748,77 @@ func describeSlot(s codexstore.Slot) string {
 		return s.Email
 	default:
 		return s.AccountID
+	}
+}
+
+// cmdCodexWatch runs a cux-owned Codex app-server against an active
+// slot and publishes what it is doing.
+//
+// # Why this exists and status does not do it
+//
+// Phase 10 needed a real production consumer of the event and watchdog
+// state, and the registry is one: `cux sessions` reads it, and so does
+// `cux attach`. But something has to CREATE the runtime whose state
+// gets published, and it must not be a read command — a status that
+// silently started a process, authenticated, or spent quota would be a
+// status nobody could trust to be free.
+//
+// So the operation is explicit and it is the one the user asked for.
+// It starts the runtime, observes it, and stops on interrupt. It sends
+// no turn: there is no `cux codex run`, and this is not one.
+func cmdCodexWatch(args []string) {
+	fs := flag.NewFlagSet("cux codex watch", flag.ExitOnError)
+	slot := fs.Int("slot", 0, "which active slot to run")
+	_ = fs.Parse(args)
+
+	if *slot <= 0 {
+		fmt.Fprint(os.Stderr, "usage: cux codex watch --slot <n>\n\n"+
+			"Runs a Codex app-server against that slot's own home and publishes what it\n"+
+			"is doing to the session list. It sends no prompt and starts no turn.\n"+
+			"There is no default slot.\n")
+		os.Exit(2)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	sup, err := codexsupervisor.Start(ctx, codexsupervisor.Options{Slot: *slot})
+	switch {
+	case errors.Is(err, codexsupervisor.ErrSlotNotActive):
+		fmt.Fprintf(os.Stderr, "cux codex watch: %v\n\n"+
+			"Only a slot Codex logged into may run authenticated work. Make one with\n"+
+			"`cux codex login --slot %d`.\n", err, *slot)
+		os.Exit(1)
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "cux codex watch: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Watching slot %d (%s). It appears in `cux sessions` while this runs.\n",
+		sup.Slot().Slot, safe(describeSlot(sup.Slot())))
+	fmt.Print("Nothing is sent to the model. Press Ctrl-C to stop.\n\n")
+
+	// A slow tick, because nothing here needs to be quick: the
+	// supervisor publishes on its own, and this loop exists to show the
+	// user that something is happening.
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("\nStopping.")
+			if err := sup.Stop(); err != nil {
+				fmt.Fprintf(os.Stderr, "cux codex watch: stopping: %v\n", err)
+				os.Exit(1)
+			}
+			return
+		case <-tick.C:
+			h := sup.Health()
+			line := string(h.Health)
+			if h.Reason != "" {
+				line += " — " + h.Reason
+			}
+			fmt.Printf("%s\n", safe(line))
+		}
 	}
 }

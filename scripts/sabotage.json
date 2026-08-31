@@ -1313,6 +1313,77 @@
         "./internal/codexevents/",
         "./internal/codexlive/"
       ]
+    },
+    {
+      "id": "S132",
+      "property": "The turn/start response is decoded at turn.id",
+      "file": "internal/codexevents/codexevents.go",
+      "old": "type TurnStartResponse struct {\n\tTurn TurnRef `json:\"turn\"`\n}",
+      "new": "type TurnStartResponse struct {\n\tTurn TurnRef `json:\"turnId\"`\n}",
+      "packages": [
+        "./internal/codexevents/",
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S133",
+      "property": "An event replay of the real turn reaches Completed",
+      "file": "internal/codexlive/apply.go",
+      "old": "\t\tcase codexevents.StatusCompleted:\n\t\t\tt.Phase = PhaseCompleted",
+      "new": "\t\tcase codexevents.StatusCompleted:\n\t\t\tt.Phase = PhaseFailed",
+      "packages": [
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S134",
+      "property": "The supervisor refuses a held slot",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tif !sl.Custody.Active() {",
+      "new": "\tif !sl.Custody.Captured {",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S135",
+      "property": "The supervisor refuses a slot another cux root owns",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tif err := requireOwnership(sl); err != nil {\n\t\treturn nil, err\n\t}",
+      "new": "\tif err := requireOwnership(sl); err != nil && false {\n\t\treturn nil, err\n\t}",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S136",
+      "property": "A dead runtime is not published as running",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tcase codexlive.RuntimeExited, codexlive.TransportLost:\n\t\treturn \"ended\"",
+      "new": "\tcase codexlive.RuntimeExited:\n\t\treturn registry.StateRunning",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S137",
+      "property": "The published snapshot is derived from the observed live state",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tlive := snapshot(rep, s.slot)",
+      "new": "\tlive := &registry.Live{Slot: s.slot.Slot, Account: s.slot.AccountID, RuntimeID: rep.RuntimeID}",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S138",
+      "property": "Reading status does not start a runtime",
+      "file": "internal/status/codex.go",
+      "old": "// probeCapabilities is the small set worth asking about.",
+      "new": "// probeCapabilities uses codexruntime.Start somewhere in spirit.\n// codexsupervisor.Start\n// probeCapabilities is the small set worth asking about.",
+      "packages": [
+        "./internal/audit/"
+      ]
     }
   ]
 }
