@@ -1494,6 +1494,36 @@
       "packages": [
         "./internal/codexselect/"
       ]
+    },
+    {
+      "id": "S150",
+      "property": "One authenticated Codex runtime per slot home",
+      "file": "internal/codexsupervisor/lease.go",
+      "old": "\tlk, err := lockfile.Acquire(path, leaseWait)\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"%w: slot %d\", ErrSlotBusy, slot)\n\t}",
+      "new": "\tlk, _ := lockfile.Acquire(path, leaseWait)\n\tif false {\n\t\treturn nil, fmt.Errorf(\"%w: slot %d\", ErrSlotBusy, slot)\n\t}",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S151",
+      "property": "The runtime lease is keyed on the canonical home",
+      "file": "internal/codexsupervisor/lease.go",
+      "old": "\tsum := sha256.Sum256([]byte(canonical))",
+      "new": "\tsum := sha256.Sum256([]byte(fmt.Sprint(slot)))",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S152",
+      "property": "The supervisor takes a runtime lease",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tlease, err := AcquireLease(opts.Slot, home)\n\tif err != nil {\n\t\treturn nil, err\n\t}",
+      "new": "\tlease, err := AcquireLease(opts.Slot, home)\n\tif err != nil {\n\t\tlease = nil\n\t}",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
     }
   ]
 }
