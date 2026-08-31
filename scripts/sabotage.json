@@ -1487,10 +1487,10 @@
     },
     {
       "id": "S149",
-      "property": "Selection is deterministic",
+      "property": "Selection is deterministic (both ordering guards)",
       "file": "internal/codexselect/select.go",
-      "old": "\tsorted := append([]Candidate(nil), candidates...)\n\tsort.Slice(sorted, func(i, j int) bool { return sorted[i].Slot.Slot < sorted[j].Slot.Slot })",
-      "new": "\tsorted := append([]Candidate(nil), candidates...)",
+      "old": "\tsort.Slice(eligible, func(i, j int) bool {\n\t\ta, b := eligible[i], eligible[j]\n\t\tif a.Usage.Headroom != b.Usage.Headroom {\n\t\t\treturn a.Usage.Headroom > b.Usage.Headroom\n\t\t}\n\t\tif a.Pool.Key() != b.Pool.Key() {\n\t\t\treturn a.Pool.Key() < b.Pool.Key()\n\t\t}\n\t\treturn a.Slot.Slot < b.Slot.Slot\n\t})\n\tbest := eligible[0]",
+      "new": "\tsort.Slice(eligible, func(i, j int) bool {\n\t\treturn eligible[i].Usage.Headroom > eligible[j].Usage.Headroom\n\t})\n\tbest := eligible[len(eligible)-1]",
       "packages": [
         "./internal/codexselect/"
       ]
