@@ -1795,8 +1795,8 @@
       "id": "S179",
       "property": "One workspace cannot see another workspace's memory",
       "file": "internal/paths/memory.go",
-      "old": "\treturn filepath.Join(MemoryRoot(), workspaceID), nil",
-      "new": "\t_ = workspaceID\n\treturn filepath.Join(MemoryRoot(), \"shared\"), nil",
+      "old": "\treturn filepath.Join(MemoryRoot(), project.String()), nil",
+      "new": "\t_ = project\n\treturn filepath.Join(MemoryRoot(), \"shared\"), nil",
       "packages": [
         "./internal/memory/",
         "./internal/paths/"
@@ -1806,7 +1806,7 @@
       "id": "S180",
       "property": "A workspace id cannot escape the memory root",
       "file": "internal/paths/memory.go",
-      "old": "\tif err := checkWorkspaceID(workspaceID); err != nil {\n\t\treturn \"\", err\n\t}",
+      "old": "\tif err := checkWorkspaceID(project); err != nil {\n\t\treturn \"\", err\n\t}",
       "new": "\tif false {\n\t\treturn \"\", nil\n\t}",
       "packages": [
         "./internal/memory/",
@@ -2018,8 +2018,8 @@
       "id": "S201",
       "property": "Two worktrees of one repository share the project's decisions",
       "file": "internal/work/workspace.go",
-      "old": "func ProjectID(w WorkspaceRef) string {\n\tif w.Git && w.Remote != \"\" {\n\t\treturn hash(\"repo\", w.Remote)\n\t}\n\treturn w.ID\n}",
-      "new": "func ProjectID(w WorkspaceRef) string {\n\treturn w.ID\n}",
+      "old": "func ProjectID(w WorkspaceRef) ProjectKey {\n\tif w.Git && w.Remote != \"\" {\n\t\treturn ProjectKey(hash(\"repo\", w.Remote))\n\t}\n\treturn ProjectKey(w.ID)\n}",
+      "new": "func ProjectID(w WorkspaceRef) ProjectKey {\n\treturn ProjectKey(w.ID)\n}",
       "packages": [
         "./internal/memory/"
       ]
