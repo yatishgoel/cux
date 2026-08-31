@@ -1986,10 +1986,10 @@
     },
     {
       "id": "S198",
-      "property": "The memory store is reachable from a command, not only from tests",
-      "file": "cmd/cux/memory.go",
-      "old": "\ts, err := memory.OpenFor(cwd)\n\tif err != nil {\n\t\tfail(err)\n\t}\n\te := memory.Entry{",
-      "new": "\ts, err := memory.OpenFor(cwd)\n\tif err != nil {\n\t\tfail(err)\n\t}\n\t_ = s\n\te := memory.Entry{",
+      "property": "`cux memory` is dispatched rather than falling through to the wrapper",
+      "file": "cmd/cux/main.go",
+      "old": "\t\"memory\":          true,",
+      "new": "",
       "packages": [
         "./cmd/cux/"
       ]
