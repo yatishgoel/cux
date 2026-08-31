@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 10,
   "counts": {
-    "INTENDED": 646,
+    "INTENDED": 659,
     "UNRESOLVED": 7,
     "LEGACY-CONTRACT": 8
   },
@@ -5358,6 +5358,110 @@
       "classification": "INTENDED",
       "test": "internal/codexruntime.TestTheFirstAuthenticatedManagedTurn",
       "source": "docs/codex-events-0.146.md",
+      "future_phase": 10
+    },
+    {
+      "id": "AUDIT-003",
+      "area": "scripts",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestTheSabotageManifestIsWellFormed",
+      "source": "scripts/sabotage.markerFile",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-011",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestTheRealTurnStartResponseDecodes",
+      "source": "codexevents.TurnStartResponse",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-012",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestTheRealTokenUsageShapeDecodes",
+      "source": "codexevents.TokenUsage",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXEVENT-013",
+      "area": "codexevents",
+      "classification": "INTENDED",
+      "test": "internal/codexevents.TestEveryFixtureHasProvenance",
+      "source": "internal/codexevents/testdata/README.md",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-008",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestReplayingTheRecordedTurnReachesCompleted",
+      "source": "codexlive.State.Apply",
+      "future_phase": 10
+    },
+    {
+      "id": "CODEXLIVE-009",
+      "area": "codexlive",
+      "classification": "INTENDED",
+      "test": "internal/codexlive.TestTheRecordedSequenceOrdersTheLifecycle",
+      "source": "codexlive.State.Apply",
+      "future_phase": 10
+    },
+    {
+      "id": "SUPERVISOR-001",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheCodexRuntimeStackHasProductionCallers",
+      "source": "codexsupervisor.Supervisor",
+      "future_phase": 10
+    },
+    {
+      "id": "SUPERVISOR-002",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestASupervisorRefusesAHeldSlot",
+      "source": "codexsupervisor.Start",
+      "future_phase": 10
+    },
+    {
+      "id": "SUPERVISOR-003",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestASupervisorRefusesASlotAnotherRootOwns",
+      "source": "codexsupervisor.requireOwnership",
+      "future_phase": 10
+    },
+    {
+      "id": "SUPERVISOR-004",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestPublishWritesTheDerivedSnapshot",
+      "source": "codexsupervisor.snapshot",
+      "future_phase": 10
+    },
+    {
+      "id": "SUPERVISOR-005",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestADeadRuntimeIsNotPublishedAsRunning",
+      "source": "codexsupervisor.registryState",
+      "future_phase": 10
+    },
+    {
+      "id": "SUPERVISOR-006",
+      "area": "codexsupervisor",
+      "classification": "INTENDED",
+      "test": "internal/codexsupervisor.TestASupervisorPublishesAndThenLeavesNoStaleEntry",
+      "source": "codexsupervisor.shortSocketRoot",
+      "future_phase": 10
+    },
+    {
+      "id": "STATUS-019",
+      "area": "status",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestStatusStartsNothing",
+      "source": "internal/status",
       "future_phase": 10
     }
   ]
