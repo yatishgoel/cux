@@ -123,3 +123,42 @@ This harness has now damaged or nearly damaged development state twice:
 Two incidents from one root property — *the harness mutates the tree people work
 in*. Removing that property is the only response that makes the third one
 impossible.
+
+---
+
+## What the marker means now
+
+Before isolation it meant *"this tree is sabotaged"*, and
+`TestNoSabotageIsInTheTreeRightNow` failing while it existed was exactly right —
+that is what caught the Phase 7 commit.
+
+It cannot mean that any more. The tree is never sabotaged, so failing every test
+run during a sweep would be crying wolf, and a check that cries wolf is one people
+learn to skip on the day it is right. This repository deletes checks for that
+reason elsewhere; the honest move here is to narrow rather than delete.
+
+So the marker records **the pid of the run that owns it**, and the guard fails only
+when nothing owns it:
+
+| Marker | Guard |
+|---|---|
+| absent | quiet |
+| names a live process | logs that a sweep is running, and passes |
+| names a dead process | **fails** — a run died and the next sweep will refuse to start |
+| names no pid at all | **fails** — written by an older cux, indistinguishable from a corpse |
+
+A stale marker is the case that still needs a human, because `assertNoMarker`
+refuses to start a sweep while one exists and cannot tell a corpse from a
+concurrent run.
+
+## What was verified live
+
+While the first isolated sweep was running against this repository:
+
+- `git status --porcelain` on the working tree stayed **empty** throughout
+- the worktree was at `/private/var/folders/.../cux-sabotage-*/tree`, detached at HEAD
+- a tracked file was edited and a new file created mid-sweep — **both survived**, across five further sabotages
+- five more files were then edited over the rest of the run, all intact
+- the run was killed with SIGTERM: marker removed, worktree removed and pruned
+
+The tracked-file edit is the exact operation that lost work in Phase 13.

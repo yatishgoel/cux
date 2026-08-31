@@ -15,11 +15,13 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -539,10 +541,115 @@ func sortedNames(m map[string]bool) []string {
 // commit made in that window cannot pass.
 func TestNoSabotageIsInTheTreeRightNow(t *testing.T) {
 	marker := filepath.Join(repoRoot(t), "SABOTAGE-IN-PROGRESS")
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatalf("a sabotage run is in progress: the working tree is not the code.\n"+
-			"Wait for it to finish, or delete %s if nothing is running.", marker)
+	b, err := os.ReadFile(marker)
+	if err != nil {
+		return // no marker: nothing to say
 	}
+
+	// A LIVE run is not a problem any more, and saying it is would be
+	// the wolf-crying this suite is careful about elsewhere.
+	//
+	// This check was written when the runner mutated the working tree,
+	// where the marker meant "the tree is not the code" and failing was
+	// exactly right -- it caught a commit that swept a sabotage into
+	// the repository. Sabotage now runs in a disposable worktree, so a
+	// live run leaves this tree untouched and failing the whole suite
+	// for it would train people to skip the check.
+	//
+	// What still needs a person is a STALE marker: the run died, the
+	// file remains, and the next sweep will refuse to start because it
+	// cannot tell that from a concurrent run. So the check narrowed
+	// rather than being deleted.
+	if pid, ok := markerPID(b); ok && processAlive(pid) {
+		t.Logf("a sabotage sweep is running (pid %d) in a temporary worktree; "+
+			"this tree is not being modified", pid)
+		return
+	}
+	t.Fatalf("%s is stale: no sabotage run owns it.\n"+
+		"A sweep died and left it behind, and the next one will refuse to start.\n"+
+		"Delete it if nothing is running.\n%s", marker, b)
+}
+
+// markerPID reads the pid the marker's first line records.
+//
+// Returns false for a marker with no pid, which is how one written by
+// an older cux reads -- and an unreadable marker is treated as stale,
+// because the alternative is staying quiet about a file that will block
+// the next sweep.
+func markerPID(b []byte) (int, bool) {
+	line := strings.SplitN(strings.TrimSpace(string(b)), "\n", 2)[0]
+	var pid int
+	if _, err := fmt.Sscanf(line, "pid %d", &pid); err != nil || pid <= 0 {
+		return 0, false
+	}
+	return pid, true
+}
+
+// processAlive reports whether a pid is a live process.
+//
+// Signal 0 performs the permission and existence checks without
+// delivering anything, which is the portable POSIX way to ask.
+func processAlive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return p.Signal(syscall.Signal(0)) == nil
+}
+
+// The narrowed marker check, exercised directly.
+//
+// TestNoSabotageIsInTheTreeRightNow can only ever observe whatever
+// marker happens to exist while the suite runs, which is usually none.
+// These cover the three cases it has to get right.
+func TestAMarkerIsJudgedStaleOnlyWhenNothingOwnsIt(t *testing.T) {
+	t.Run("a live run is not a problem", func(t *testing.T) {
+		pid, ok := markerPID([]byte(fmt.Sprintf("pid %d\nsome explanation\n", os.Getpid())))
+		if !ok {
+			t.Fatal("the pid line was not read")
+		}
+		if pid != os.Getpid() {
+			t.Errorf("pid = %d, want %d", pid, os.Getpid())
+		}
+		if !processAlive(pid) {
+			t.Error("this process reports itself dead")
+		}
+	})
+
+	t.Run("a dead owner is stale", func(t *testing.T) {
+		// A pid that cannot be running: reap a real child so the number
+		// is one the OS has genuinely finished with, rather than a
+		// guess like 999999 that might belong to somebody.
+		cmd := exec.Command("true")
+		if err := cmd.Run(); err != nil {
+			t.Skipf("cannot spawn a throwaway process: %v", err)
+		}
+		dead := cmd.Process.Pid
+		if processAlive(dead) {
+			t.Skip("the pid was reused between exit and check; not a failure of the guard")
+		}
+		pid, ok := markerPID([]byte(fmt.Sprintf("pid %d\n", dead)))
+		if !ok || pid != dead {
+			t.Fatalf("markerPID = %d, %v", pid, ok)
+		}
+	})
+
+	t.Run("a marker with no pid is stale", func(t *testing.T) {
+		// What an older cux wrote. Indistinguishable from a corpse, and
+		// treated as one: staying quiet about a file that will block
+		// the next sweep is the worse error.
+		for _, b := range []string{
+			"A sabotage run is in progress.\n",
+			"",
+			"pid nonsense\n",
+			"pid 0\n",
+			"pid -1\n",
+		} {
+			if _, ok := markerPID([]byte(b)); ok {
+				t.Errorf("markerPID accepted %q", b)
+			}
+		}
+	})
 }
 
 // The sabotage manifest is well-formed, and its size is a fact rather

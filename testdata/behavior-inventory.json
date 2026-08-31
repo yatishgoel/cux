@@ -3,7 +3,7 @@
   "baseline_commit": "105ca68",
   "phase": 13,
   "counts": {
-    "INTENDED": 735,
+    "INTENDED": 749,
     "LEGACY-CONTRACT": 8,
     "UNRESOLVED": 7
   },
@@ -6070,6 +6070,118 @@
       "classification": "INTENDED",
       "test": "internal/memory.TestStalenessIsNotAssertedWhenItCannotBeAnswered",
       "source": "work.ChangedSince",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-001",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestTheDevelopersTreeIsPristineWhileASabotageIsApplied",
+      "source": "main.isolate",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-002",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestWorkCreatedDuringARunSurvivesIt",
+      "source": "main.isolate",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-003",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestARunAgainstADirtyTreeRefusesAndChangesNothing",
+      "source": "main.assertClean",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-004",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestARunAgainstADirtyTreeRefusesAndChangesNothing",
+      "source": "main.assertClean",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-005",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestARunAgainstADirtyTreeRefusesAndChangesNothing",
+      "source": "main.main",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-006",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestTheMarkerIsGoneOnEveryOutcome",
+      "source": "main.exit",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-007",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestAnExistingMarkerStopsASecondRun",
+      "source": "main.assertNoMarker",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-008",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestARepositoryThatIsNotThisOneIsRefused",
+      "source": "main.validateRepository",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-009",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestTheTemporaryWorktreeIsGoneAfterwards",
+      "source": "main.isolate",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-010",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestSelectingASubsetDoesNotClaimTheManifestRan",
+      "source": "main.main",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-030",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestOnlyWorkMintsAProjectKey",
+      "source": "work.ProjectKey",
+      "future_phase": 13
+    },
+    {
+      "id": "MEM-031",
+      "area": "memory",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheMemoryPathDerivationNamesNoAccountOrProvider",
+      "source": "paths.WorkspaceMemoryDir",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-011",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "scripts/sabotage.TestTheMarkerNamesTheRunThatOwnsIt",
+      "source": "main.markerContent",
+      "future_phase": 13
+    },
+    {
+      "id": "SAB-012",
+      "area": "sabotage",
+      "classification": "INTENDED",
+      "test": "internal/inventory.TestAMarkerIsJudgedStaleOnlyWhenNothingOwnsIt",
+      "source": "inventory.TestNoSabotageIsInTheTreeRightNow",
       "future_phase": 13
     }
   ]

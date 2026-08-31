@@ -151,7 +151,7 @@ func main() {
 	// It is deliberately NOT copied into the worktree: every sabotage
 	// runs `go test` in there, and a marker in the tree under test
 	// would fail the inventory package for every single one.
-	if err := os.WriteFile(filepath.Join(dev, markerFile), []byte(markerText), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dev, markerFile), []byte(markerContent(os.Getpid())), 0o600); err != nil {
 		fail(err)
 	}
 	clearMarker := func() { _ = os.Remove(filepath.Join(dev, markerFile)) }
@@ -230,10 +230,25 @@ func main() {
 	}
 }
 
-// markerText is what a human finds if they look.
-const markerText = "A sabotage run is in progress, in a temporary worktree.\n" +
-	"Your working tree is NOT being modified.\n" +
-	"Delete this file only if no sabotage run is going.\n"
+// markerContent is what a human finds if they look, and what a tool
+// needs to tell a live run from a corpse.
+//
+// The PID is the point. Before isolation the marker meant "this tree is
+// sabotaged", and failing every test run while it existed was right.
+// Now the tree is never sabotaged, so failing on a LIVE run would be
+// crying wolf -- and a check that cries wolf gets ignored on the day it
+// is right.
+//
+// What still needs a human is a STALE marker: a run that died leaves
+// one behind, and the next sweep then refuses to start. Recording the
+// pid lets the inventory guard fail for exactly that and stay quiet
+// otherwise.
+func markerContent(pid int) string {
+	return fmt.Sprintf("pid %d\n"+
+		"A sabotage run is in progress, in a temporary worktree.\n"+
+		"Your working tree is NOT being modified.\n"+
+		"If that process is gone, this file is stale and can be deleted.\n", pid)
+}
 
 // validateRepository refuses anything that is not this repository.
 //

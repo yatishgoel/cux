@@ -462,6 +462,69 @@ func TestTheTemporaryWorktreeIsGoneAfterwards(t *testing.T) {
 	}
 }
 
+// The marker names the run that owns it.
+//
+// Read while a sabotage is applied, via the same handshake the
+// isolation test uses -- afterwards the marker is gone, which is the
+// point of it.
+//
+// Without the pid, a marker left by a dead run is indistinguishable
+// from one belonging to a live sweep, and the inventory guard has to
+// treat every marker as an emergency. That is the cry-wolf shape this
+// project deletes checks for, so the pid is what lets the guard stay
+// quiet during a normal run and speak up for a corpse.
+func TestTheMarkerNamesTheRunThatOwnsIt(t *testing.T) {
+	bin := binary(t)
+	f := newFixture(t, []sabotage{theWorkingSabotage()})
+
+	sync := t.TempDir()
+	inflight := filepath.Join(sync, "inflight")
+	proceed := filepath.Join(sync, "proceed")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = f.runEnv(t, bin, []string{
+			"HARNESS_REPORT=" + filepath.Join(sync, "seen"),
+			"HARNESS_DEVFILE=" + filepath.Join(f.dir, "guard", "guard.go"),
+			"HARNESS_INFLIGHT=" + inflight,
+			"HARNESS_PROCEED=" + proceed,
+		})
+	}()
+
+	var reached bool
+	for i := 0; i < 600; i++ {
+		if _, err := os.Stat(inflight); err == nil {
+			reached = true
+			break
+		}
+		select {
+		case <-done:
+			t.Fatal("the run finished before a sabotage was applied")
+		default:
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !reached {
+		t.Fatal("the fixture never signalled")
+	}
+
+	b, err := os.ReadFile(filepath.Join(f.dir, markerFile))
+	if err != nil {
+		_ = os.WriteFile(proceed, []byte("go"), 0o644)
+		<-done
+		t.Fatalf("no marker while a sabotage was applied: %v", err)
+	}
+	_ = os.WriteFile(proceed, []byte("go"), 0o644)
+	<-done
+
+	var pid int
+	if _, err := fmt.Sscanf(strings.SplitN(strings.TrimSpace(string(b)), "\n", 2)[0], "pid %d", &pid); err != nil || pid <= 0 {
+		t.Fatalf("the marker does not name the run that owns it, so a stale one "+
+			"cannot be told from a live one:\n%s", b)
+	}
+}
+
 // --- Marker lifecycle --------------------------------------------------
 
 func TestTheMarkerIsGoneOnEveryOutcome(t *testing.T) {

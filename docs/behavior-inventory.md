@@ -800,6 +800,20 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | REDACT-002 | redact | Ordinary project knowledge is not touched | INTENDED | `redact.Scan` | `internal/redact.TestOrdinaryProjectKnowledgeIsNotTouched` | 13 | Patterns are anchored on structural markers, never entropy: a commit sha, a UUID and "the refresh token rotates" must survive. A scanner that cries wolf gets turned off. |
 | REDACT-003 | redact | Scan and Clean never disagree | INTENDED | `redact.Scan` | `internal/redact.TestScanAndCleanNeverDisagree` | 13 | Two entry points over one rule set is where a divergence hides: memory refuses on Scan, handoff filters on Clean, and if one misses what the other catches the store's bar is quietly lower than the envelope's. |
 | WORK-007 | work | ChangedSince distinguishes cannot-tell from nothing-moved | INTENDED | `work.ChangedSince` | `internal/memory.TestStalenessIsNotAssertedWhenItCannotBeAnswered` | 13 | nil for no git or an unknown commit, empty for answered. Collapsing them marks knowledge doubtful because a lookup failed. |
+| SAB-001 | sabotage | Every sabotage is applied in a disposable worktree, never the developer's tree | INTENDED | `main.isolate` | `scripts/sabotage.TestTheDevelopersTreeIsPristineWhileASabotageIsApplied` | 13 | Checked from INSIDE a running sabotage. Checking afterwards passes with isolation removed, because the restore makes the before and after snapshots match -- which is how a sabotage of the isolation survived the first version of the test. |
+| SAB-002 | sabotage | Work created or edited DURING a run survives it | INTENDED | `main.isolate` | `scripts/sabotage.TestWorkCreatedDuringARunSurvivesIt` | 13 | The Phase 13 incident, reproduced. The tree was clean when the run started, so no preflight could have covered it. Deterministic by handshake: the fixture announces a sabotage is applied and blocks, rather than racing. |
+| SAB-003 | sabotage | A dirty repository is refused before anything is written | INTENDED | `main.assertClean` | `scripts/sabotage.TestARunAgainstADirtyTreeRefusesAndChangesNothing` | 13 | Unstaged, staged, untracked, untracked-in-a-new-directory, and mixed. The promise has narrowed: it no longer says your files will survive -- the worktree says that -- it says the sweep tested the commit you think it did. |
+| SAB-004 | sabotage | An untracked file in a new directory is seen by the cleanliness check | INTENDED | `main.assertClean` | `scripts/sabotage.TestARunAgainstADirtyTreeRefusesAndChangesNothing` | 13 | --porcelain alone collapses an untracked directory to one entry and names no file; -uall is what makes it visible. |
+| SAB-005 | sabotage | The marker is written only after every refusal check has passed | INTENDED | `main.main` | `scripts/sabotage.TestARunAgainstADirtyTreeRefusesAndChangesNothing` | 13 | resolve -> validate -> assert clean -> marker -> isolate -> mutate. The previous design created the marker and began mutating, then discovered problems, at which point its only recourse was the repository-wide restore that destroyed work. |
+| SAB-006 | sabotage | The marker is removed on every outcome including survivor and inconclusive | INTENDED | `main.exit` | `scripts/sabotage.TestTheMarkerIsGoneOnEveryOutcome` | 13 | os.Exit does not run defers. A marker left behind fails every later test run in the tree. |
+| SAB-007 | sabotage | A second concurrent sweep is refused | INTENDED | `main.assertNoMarker` | `scripts/sabotage.TestAnExistingMarkerStopsASecondRun` | 13 | Two sweeps would each create a worktree and each remove one, and the loser's removal would run while the winner was still using it. A refused run also leaves the other run's marker alone. |
+| SAB-008 | sabotage | A repository that is not cux is refused before a marker is written | INTENDED | `main.validateRepository` | `scripts/sabotage.TestARepositoryThatIsNotThisOneIsRefused` | 13 | The runner deletes a worktree and runs git checkout inside it; being wrong about where it is has no recovery. |
+| SAB-009 | sabotage | The temporary worktree is destroyed when the run ends | INTENDED | `main.isolate` | `scripts/sabotage.TestTheTemporaryWorktreeIsGoneAfterwards` | 13 | --force because an interrupted run leaves it dirty, and prune afterwards so no administrative record points at a deleted directory. |
+| SAB-010 | sabotage | A subset run does not claim the manifest ran | INTENDED | `main.main` | `scripts/sabotage.TestSelectingASubsetDoesNotClaimTheManifestRan` | 13 | ran == manifest == caught + survived + inconclusive, and the equation is printed rather than three numbers a reader adds up. |
+| MEM-030 | memory | The memory path is a function of the project key and nothing else | INTENDED | `work.ProjectKey` | `internal/audit.TestOnlyWorkMintsAProjectKey` | 13 | Compiler-enforced: an AccountRef key, a provider id and a slot number are not a ProjectKey. Making a memory path account-dependent now needs an explicit conversion, which this test refuses outside internal/work. |
+| MEM-031 | memory | The memory path derivation names no account or provider | INTENDED | `paths.WorkspaceMemoryDir` | `internal/audit.TestTheMemoryPathDerivationNamesNoAccountOrProvider` | 13 | If the words never appear, the path cannot depend on them. Cheaper to reason about than the type check and complementary to it. |
+| SAB-011 | sabotage | The marker names the run that owns it | INTENDED | `main.markerContent` | `scripts/sabotage.TestTheMarkerNamesTheRunThatOwnsIt` | 13 | Without the pid, a marker left by a dead run is indistinguishable from one belonging to a live sweep, and the inventory guard has to treat every marker as an emergency. |
+| SAB-012 | sabotage | A live sweep does not fail the suite; a stale marker does | INTENDED | `inventory.TestNoSabotageIsInTheTreeRightNow` | `internal/inventory.TestAMarkerIsJudgedStaleOnlyWhenNothingOwnsIt` | 13 | The check was written when the runner mutated the working tree, where failing was exactly right. With isolation a live run leaves the tree untouched, so failing for it would train people to skip the check. It narrowed rather than being deleted: what still needs a person is a marker no process owns, because the next sweep will refuse to start. |
 
 ---
 
@@ -807,10 +821,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 735 |
+| INTENDED | 749 |
 | LEGACY-CONTRACT | 8 |
 | UNRESOLVED | 7 |
-| **Total** | **750** |
+| **Total** | **764** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and

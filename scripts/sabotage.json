@@ -2093,7 +2093,7 @@
       "property": "The marker is written only after every refusal check has passed",
       "file": "scripts/sabotage/main.go",
       "old": "\tif err := assertClean(dev); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertNoMarker(dev); err != nil {\n\t\tfail(err)\n\t}",
-      "new": "\tif err := os.WriteFile(filepath.Join(dev, markerFile), []byte(markerText), 0o600); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertClean(dev); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertNoMarker(dev); err != nil {\n\t\tfail(err)\n\t}",
+      "new": "\tif err := os.WriteFile(filepath.Join(dev, markerFile), []byte(markerContent(os.Getpid())), 0o600); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertClean(dev); err != nil {\n\t\tfail(err)\n\t}\n\tif err := assertNoMarker(dev); err != nil {\n\t\tfail(err)\n\t}",
       "packages": [
         "./scripts/sabotage/"
       ]
@@ -2166,6 +2166,16 @@
       "new": "func ProjectID(w WorkspaceRef) ProjectKey {\n\tif w.Git && w.Remote != \"\" {\n\t\treturn ProjectKey(hash(\"repo\", w.Remote, w.Root))\n\t}\n\treturn ProjectKey(w.ID)\n}",
       "packages": [
         "./internal/memory/"
+      ]
+    },
+    {
+      "id": "S216",
+      "property": "The marker names the run that owns it, so a stale one is distinguishable",
+      "file": "scripts/sabotage/main.go",
+      "old": "\treturn fmt.Sprintf(\"pid %d\\n\"+",
+      "new": "\t_ = pid\n\treturn fmt.Sprintf(\"running\\n\"+",
+      "packages": [
+        "./scripts/sabotage/"
       ]
     }
   ]
