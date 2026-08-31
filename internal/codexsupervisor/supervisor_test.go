@@ -13,6 +13,7 @@ import (
 	"github.com/yatishgoel/cux/internal/codexstore"
 	"github.com/yatishgoel/cux/internal/ownership"
 	"github.com/yatishgoel/cux/internal/provider"
+	"github.com/yatishgoel/cux/internal/registry"
 )
 
 func isolate(t *testing.T) string {
@@ -197,4 +198,47 @@ func TestThePublishedSnapshotComesFromTheLiveState(t *testing.T) {
 	if got.HealthReason == "" {
 		t.Error("no reason published; a bare classification is unarguable")
 	}
+}
+
+// publish() writes what the live state says, not a placeholder.
+//
+// The binding between the state and the registry is one line, and a
+// one-line binding is exactly what somebody replaces with a literal
+// while the import survives and the architecture audit stays green.
+// Sabotage did that; this is what catches it without a binary.
+func TestPublishWritesTheDerivedSnapshot(t *testing.T) {
+	isolate(t)
+	sl := addSlot(t, 1, activeCustody())
+
+	live := codexlive.New(provider.Codex, "rt-7")
+	now := time.Now()
+	live.Apply(codexevents.Parse("turn/started", []byte(
+		`{"threadId":"th-9","turn":{"id":"tu-9","status":"inProgress"}}`)), now)
+	live.Apply(codexevents.Parse("thread/tokenUsage/updated", []byte(
+		`{"threadId":"th-9","turnId":"tu-9","tokenUsage":{"total":{"totalTokens":123},"last":{"totalTokens":4}}}`)), now)
+
+	// A supervisor with no runtime: transport reports it gone, which is
+	// the safe answer and is enough to exercise the publish path.
+	s := &Supervisor{slot: sl, live: live, limits: codexlive.DefaultLimits()}
+	s.publish()
+
+	var found *registry.Live
+	for _, e := range registry.List() {
+		if e.Live != nil && e.Live.RuntimeID == "rt-7" {
+			found = e.Live
+		}
+	}
+	if found == nil {
+		t.Fatal("publish wrote nothing the session list can see")
+	}
+	if found.Session != "th-9" {
+		t.Errorf("session = %q, want th-9; the snapshot is not coming from the live state", found.Session)
+	}
+	if found.Tokens != 123 {
+		t.Errorf("tokens = %d, want 123", found.Tokens)
+	}
+	if found.Slot != 1 || found.Account != "acct-1" {
+		t.Errorf("slot/account = %d/%q", found.Slot, found.Account)
+	}
+	registry.RemoveSelf()
 }

@@ -233,6 +233,14 @@ func (s *Supervisor) transport() codexlive.Transport {
 	if ended {
 		return codexlive.Transport{Connected: false, ProcessAlive: false}
 	}
+	if s.runtime == nil {
+		// A supervisor with no runtime knows nothing about a process.
+		// Reported as gone rather than alive: the failure of an
+		// incompletely built supervisor should be the safe one, and
+		// "alive" is the answer that would have a reader believe in a
+		// runtime that does not exist.
+		return codexlive.Transport{Connected: false, ProcessAlive: false}
+	}
 	select {
 	case <-s.runtime.Done():
 		return codexlive.Transport{Connected: false, ProcessAlive: false}
