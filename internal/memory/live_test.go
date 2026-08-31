@@ -15,6 +15,7 @@ import (
 	"github.com/yatishgoel/cux/internal/codexevents"
 	"github.com/yatishgoel/cux/internal/codexsupervisor"
 	"github.com/yatishgoel/cux/internal/memory"
+	"github.com/yatishgoel/cux/internal/paths"
 	"github.com/yatishgoel/cux/internal/provider"
 	"github.com/yatishgoel/cux/internal/work"
 )
@@ -85,11 +86,21 @@ func TestBothProvidersConsumeTheSameMemoryPack(t *testing.T) {
 		claudeBin = "claude"
 	}
 
-	// --- An isolated cux root, so no real workspace memory is touched ----
-	root := t.TempDir()
-	t.Setenv("HOME", root)
-	t.Setenv("USERPROFILE", root)
-	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "share"))
+	// --- The REAL cux root, and a throwaway project inside it ------------
+	//
+	// The first version pointed $HOME at a temp directory so no real
+	// memory could be touched. That also hid the Codex slot store, and
+	// the test could not find the account it was told to use -- an
+	// isolation that isolated the wrong thing.
+	//
+	// So the store is the real one, and safety comes from the workspace
+	// instead: a throwaway git repository with no remote keys on its own
+	// path, so work.ProjectID gives it an id nothing else can collide
+	// with. It gets its own directory under the memory root and is
+	// removed on the way out.
+	//
+	// This is the better test anyway. It exercises the path a user's
+	// `cux remember` takes rather than a redirected copy of it.
 
 	// --- A synthetic workspace -------------------------------------------
 	ws := t.TempDir()
@@ -116,6 +127,17 @@ func TestBothProvidersConsumeTheSameMemoryPack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenFor: %v", err)
 	}
+	// The throwaway project's memory does not outlive the test.
+	dir, err := paths.WorkspaceMemoryDir(store.Project())
+	if err != nil {
+		t.Fatalf("WorkspaceMemoryDir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatalf("%s already exists; this test refuses to write into an existing "+
+			"project's memory", dir)
+	}
+	t.Logf("synthetic project %s at %s", store.Project(), dir)
 	for _, e := range []memory.Entry{
 		{Kind: memory.KindDecision, Text: synthDecision,
 			Because:    "One file, no server, and every other store in cux is already a plain file.",
@@ -262,7 +284,22 @@ func runCodex(t *testing.T, exe string, slot int, ws, prompt string) (answer, th
 			ID string `json:"id"`
 		} `json:"thread"`
 	}
-	if err := sup.Client().Call(ctx, "thread/start", map[string]any{}, &started); err != nil {
+	// An approval policy that matches what the prompt asks for.
+	//
+	// The first run of this test hung for its whole eight-minute
+	// deadline after the model had already answered: the deltas
+	// arrived, then thread/status/changed, then nothing. A turn that
+	// stops for an approval nobody is there to give never reaches
+	// turn/completed, and the harness could not say so because it
+	// logged only method names.
+	//
+	// cux does not model Codex's approval or sandbox systems and does
+	// not want to -- these go through as raw values, exactly as
+	// codexthreads treats them.
+	if err := sup.Client().Call(ctx, "thread/start", map[string]any{
+		"approvalPolicy": "never",
+		"sandbox":        "read-only",
+	}, &started); err != nil {
 		t.Fatalf("thread/start: %v", err)
 	}
 	threadID = started.Thread.ID
@@ -285,9 +322,19 @@ func runCodex(t *testing.T, exe string, slot int, ws, prompt string) (answer, th
 			if e.Status != "" {
 				line += " status=" + string(e.Status)
 			}
+			if e.AwaitingHuman {
+				line += " awaiting=" + e.HumanReason
+			}
 			sequence = append(sequence, line)
 			if e.Method == "account/chatgptAuthTokens/refresh" {
 				t.Errorf("the server asked cux to refresh; cux refuses that by design")
+			}
+			if e.AwaitingHuman {
+				// Fail now rather than at the deadline. Nobody is going
+				// to answer, and eight minutes of waiting to say so
+				// costs a turn AND hides the reason.
+				t.Fatalf("the turn stopped for %s and there is no human here to answer. sequence:\n%s",
+					e.HumanReason, strings.Join(sequence, "\n"))
 			}
 			if e.Terminal && (e.TurnID == turnID || (e.TurnID == "" && e.ThreadID == threadID)) {
 				if e.Status != codexevents.StatusCompleted {
