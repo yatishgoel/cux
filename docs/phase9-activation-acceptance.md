@@ -1,11 +1,48 @@
 # Phase 9 manual acceptance: activating a real slot
 
-**Not performed.** This is the plan for the first real
+**Performed 2026-08-31 — passed, on the second attempt. The first attempt broke
+the machine's native Codex login; see "What actually happened" below.** This is the plan for the first real
 `cux codex login --slot`, written so it can be reviewed *before* it is run. It
 requires explicit user approval: it is the first Level 2 operation in the
 project — an interactive login against a real OpenAI account.
 
 Everything below Level 1 has been done; see `docs/phase9-audit.md`.
+
+## Result
+
+| Check | Outcome |
+|---|---|
+| Native `auth.json` before | `0be7a799…` |
+| Native `auth.json` after | `0be7a799…` — **byte-identical** |
+| Slot `auth.json` after | `d83eed6f…` — **its own, different credential** |
+| Slot identity | `user-aePFl1WcudS0eYa3GtzgaB0Y` / workspace `fd99b165…` — unchanged |
+| Slot custody | `loginOrigin: logged-in-slot`, `refreshAuthority: codex-in-slot`, `active: true` |
+| Native credential still usable | **yes** — authenticated `account/rateLimits/read` succeeded |
+| Slot credential usable | **yes** — same read succeeded with `CODEX_HOME` = the slot |
+| Both live at once | **yes** — native read succeeded again immediately after |
+
+Other native files changed (`goals_1.sqlite`, `logs_2.sqlite`, `memories_1.sqlite`,
+`models_cache.json`) — attributable to a native-home app-server probe run
+between the baseline and the login, not to the slot login. Recorded rather than
+waved away.
+
+**Level 4 was not run.** No model turn has been sent from a managed slot.
+
+## What actually happened on the first attempt
+
+The first run activated a slot that still held the copy `cux codex add` had
+made. `codex login` calls `logout_with_revoke` on its target home *before*
+starting, so it revoked that copy — which is byte-identical to the native
+credential — and the native Codex login died. The login itself then timed out
+and never completed, so nothing was even gained for it.
+
+**Step 7 of this plan passed while that was true.** `auth.json` was
+byte-identical, because revocation is server-side. The plan's own step 8 is what
+caught it. That ordering is now the lesson: a fingerprint proves a file was not
+rewritten and proves nothing about whether the credential still works.
+
+Fixed in `codexactivate.quarantine` — the login never runs against a home
+holding credential material.
 
 ## What is being risked
 

@@ -117,13 +117,22 @@ else, in exchange for nothing that Codex-owned auth does not already give.
 **Implement OAuth inside cux.** Same objection, plus a second implementation of
 a protocol whose failure mode is silent permanent lockout.
 
-## What this does NOT establish
+## Established by experiment, not by source (2026-08-31)
 
-- **That the OpenAI authorization server keeps two grants for one account alive
-  simultaneously.** The source proves each login *obtains* an independent
-  refresh token; whether the issuer revokes a prior grant on a new login is a
-  server-side policy no client source can show. This is why activation is
-  user-driven and why the native home is fingerprinted around it.
+**The OpenAI authorization server keeps independently issued grants alive.**
+Source could only show that each login *obtains* its own refresh token; whether
+the issuer revokes a prior grant was a server-side policy no client source can
+show. A real activation settled it:
+
+- native `~/.codex/auth.json` `0be7a799…`, slot `d83eed6f…` — different tokens;
+- after the slot login, native `auth.json` **byte-identical**;
+- an authenticated `account/rateLimits/read` succeeds **from the slot home**;
+- the same read succeeds from the native home immediately afterwards.
+
+Two logins, one ChatGPT account, both live at once. This is the fact the whole
+per-slot architecture needed and could not get from reading code.
+
+## What this does NOT establish
 - **That a running Codex never refreshes on startup.** cux still does not start
   an app-server against a `Held` slot, because a held slot's token is a copy and
   a rotation there kills the native one.
@@ -138,6 +147,34 @@ The three facts to re-read when Codex changes version:
 2. `set_external_auth` still has exactly one non-test caller, still behind
    `account/login/start`.
 3. `persist_tokens` still writes through a `codex_home`-scoped storage.
+
+## Addendum: `codex login` REVOKES what it finds (Phase 9, learned the hard way)
+
+`codex login` is destructive to its target home before it does anything else.
+`cli/src/login.rs` calls `clear_existing_auth_before_login`, which is
+`logout_with_revoke` — it POSTs whatever refresh token is already there to
+`/oauth/revoke`, and it does so **whether or not the login then succeeds**.
+
+The first real activation attempt ran into a slot still holding the copy that
+`cux codex add` had made. That copy is byte-identical to the native credential,
+so the revoke killed the token string the machine's own `~/.codex` holds. The
+login then timed out without ever completing. Native Codex answered:
+
+```
+401 — "Your authentication token has been invalidated. Please try signing in
+again."   code: token_invalidated
+```
+
+Two things this teaches, and the second is the more general one:
+
+1. **A login must never run against a home holding credential material.**
+   `codexactivate.quarantine` moves it out first — moved, not deleted, so a
+   failed login can put it back; and a retired copy is DELETED, never logged
+   out, because revoking a copy revokes the original.
+2. **A filesystem fingerprint cannot detect this class of damage.** Revocation
+   is server-side and no file changes. The acceptance plan's `auth.json` hash
+   check passed while the credential was already dead. The only real check is
+   *using* the credential, and it has to come before anything is called a pass.
 
 ## Addendum: removing an active slot (Phase 9, §25)
 
