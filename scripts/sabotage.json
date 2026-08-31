@@ -1524,6 +1524,146 @@
       "packages": [
         "./internal/codexsupervisor/"
       ]
+    },
+    {
+      "id": "S153",
+      "property": "A handoff never claims native continuity",
+      "file": "internal/work/work.go",
+      "old": "\treturn k == ContinueNative || k == SwitchAccount",
+      "new": "\treturn k != KindUnknown",
+      "packages": [
+        "./internal/work/"
+      ]
+    },
+    {
+      "id": "S154",
+      "property": "A Codex item with a live thread is pinned",
+      "file": "internal/work/work.go",
+      "old": "\tit.Pinned = it.Provider == provider.Codex && it.Session.ID != \"\"",
+      "new": "\tit.Pinned = false",
+      "packages": [
+        "./internal/work/"
+      ]
+    },
+    {
+      "id": "S155",
+      "property": "A work record is an index, not a document",
+      "file": "internal/work/work.go",
+      "old": "\tif len(objective) > MaxObjective {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/work/"
+      ]
+    },
+    {
+      "id": "S156",
+      "property": "Two worktrees of one repository are two workspaces",
+      "file": "internal/work/workspace.go",
+      "old": "\t\tw.ID = hash(\"worktree\", w.Remote, w.Worktree)",
+      "new": "\t\tw.ID = hash(\"repo\", w.Remote)",
+      "packages": [
+        "./internal/work/"
+      ]
+    },
+    {
+      "id": "S157",
+      "property": "A credential in a remote URL never reaches the workspace identity",
+      "file": "internal/work/workspace.go",
+      "old": "\t\tif at := strings.Index(r, \"@\"); at >= 0 && at < strings.Index(r+\"/\", \"/\") {\n\t\t\tr = r[at+1:] // strip any userinfo, which is sometimes a token\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tr = r[at+1:]\n\t\t}",
+      "packages": [
+        "./internal/work/"
+      ]
+    },
+    {
+      "id": "S158",
+      "property": "The verified half must be machine-captured",
+      "file": "internal/handoff/envelope.go",
+      "old": "\tif v.CapturedAt.IsZero() {\n\t\treturn Envelope{}, errors.New(\"handoff: the verified half was not machine-captured\")\n\t}",
+      "new": "\tif false {\n\t\treturn Envelope{}, errors.New(\"handoff: the verified half was not machine-captured\")\n\t}",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S159",
+      "property": "Secrets never reach a handoff envelope",
+      "file": "internal/handoff/envelope.go",
+      "old": "\tclean, removed := redactAsserted(a)",
+      "new": "\tclean, removed := a, 0",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S160",
+      "property": "The envelope id binds a preview to an execution",
+      "file": "internal/handoff/envelope.go",
+      "old": "func (e Envelope) Matches() bool {\n\tgot, err := e.contentID()\n\treturn err == nil && got == e.ID\n}",
+      "new": "func (e Envelope) Matches() bool {\n\treturn e.ID != \"\"\n}",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S161",
+      "property": "An envelope is bounded",
+      "file": "internal/handoff/envelope.go",
+      "old": "\tif err := checkBounds(clean); err != nil {\n\t\treturn Envelope{}, err\n\t}",
+      "new": "\tif err := checkBounds(clean); false {\n\t\treturn Envelope{}, err\n\t}",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S162",
+      "property": "Only file paths leave, never contents",
+      "file": "internal/handoff/capture.go",
+      "old": "\t\t\tpath := strings.TrimSpace(line[3:])",
+      "new": "\t\t\tpath := strings.TrimSpace(line)",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S163",
+      "property": "A moved HEAD is a material divergence",
+      "file": "internal/handoff/capture.go",
+      "old": "\treturn d == Moved || d == DifferentWorkspace",
+      "new": "\treturn d == DifferentWorkspace",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S164",
+      "property": "The receiver detects a different workspace",
+      "file": "internal/handoff/capture.go",
+      "old": "\tcase e.Verified.Workspace.ID != now.Workspace.ID:\n\t\treturn DifferentWorkspace",
+      "new": "\tcase false:\n\t\treturn DifferentWorkspace",
+      "packages": [
+        "./internal/handoff/"
+      ]
+    },
+    {
+      "id": "S165",
+      "property": "An idle slot's expired access token is not a broken credential",
+      "file": "internal/codexselect/eligibility.go",
+      "old": "\tcase c.Usage.AuthRejected && !c.Usage.StaleAccessToken:\n\t\treturn ReasonAuthBroken",
+      "new": "\tcase c.Usage.AuthRejected:\n\t\treturn ReasonAuthBroken",
+      "packages": [
+        "./internal/codexselect/"
+      ]
+    },
+    {
+      "id": "S166",
+      "property": "The Codex access token stays inside one package",
+      "file": "internal/providers/codex/usage.go",
+      "old": "\ttoken, login, err := bearerIn(ctx, home)",
+      "new": "\ttoken, login, err := bearerIn(ctx, home)\n\t_ = token",
+      "packages": [
+        "./internal/audit/"
+      ]
     }
   ]
 }
