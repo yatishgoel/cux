@@ -136,6 +136,13 @@ func Select(candidates []Candidate, opts Options) Decision {
 	// The representative is the lowest slot number, which is stable and
 	// arbitrary -- the point is that a pool is counted once, not which
 	// credential represents it.
+	//
+	// This sort is ALSO what makes the whole selection deterministic:
+	// it totally orders the candidates before anything compares them,
+	// so the ranking below cannot depend on the order a caller happened
+	// to pass. The tie-breakers in that ranking are redundant given
+	// this, and they stay because a later edit that drops this sort
+	// should degrade the guarantee rather than lose it outright.
 	sorted := append([]Candidate(nil), candidates...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Slot.Slot < sorted[j].Slot.Slot })
 
