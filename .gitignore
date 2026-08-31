@@ -4,6 +4,12 @@
 *.exe
 *.sha256
 
+# `go build ./scripts/...` drops its binaries in the repository root, and a
+# stray one there now blocks every sabotage run: the sweep refuses to start
+# against a tree with uncommitted work, and an untracked binary is exactly
+# that. One was committed by accident before this line existed.
+/sabotage
+
 # editor
 .vscode/
 .idea/

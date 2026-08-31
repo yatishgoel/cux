@@ -1,4 +1,4 @@
-// Command sabotage runs the Phase 7G safety audit (#117).
+// Command sabotage runs the safety audit (#117).
 //
 // Each entry in scripts/sabotage.json breaks one safety property on
 // purpose and then runs the tests that are supposed to notice. The
@@ -14,8 +14,26 @@
 //   - A sabotage that SURVIVES is a finding. The honest response is to
 //     record the gap, not to weaken the claim it was meant to support.
 //
-// Every edit is reverted before the next one runs, and the working tree
-// is restored on any exit path including a signal.
+// # The developer's working tree is never modified
+//
+// Every sabotage is applied inside a DISPOSABLE GIT WORKTREE created
+// from HEAD, and destroyed when the run ends. Nothing here writes to
+// the tree you are working in except the marker file.
+//
+// That is the second design. The first mutated the working tree
+// directly and restored it with `git checkout -- .` after every
+// sabotage, and it twice damaged development state: once by having a
+// commit sweep a sabotage into the repository, and once by reverting
+// three files that were being written while a sweep ran in the
+// background. docs/sabotage-harness-incident.md is the post-mortem.
+//
+// The lesson there is worth keeping next to the code. A preflight
+// cleanliness check answers a question about ONE MOMENT; a forty-minute
+// run then treats that answer as a guarantee for its whole length. No
+// amount of re-checking fixes that, because the repository-wide restore
+// destroys the evidence before the next check can see it. The only fix
+// that removes the class rather than the instance is to not write there
+// at all.
 //
 // Usage:
 //
@@ -83,12 +101,15 @@ func (o outcome) String() string {
 const markerFile = "SABOTAGE-IN-PROGRESS"
 
 func main() {
-	root, err := repoRoot()
+	dev, err := repoRoot()
 	if err != nil {
 		fail(err)
 	}
+	if err := validateRepository(dev); err != nil {
+		fail(err)
+	}
 	var m manifest
-	b, err := os.ReadFile(filepath.Join(root, "scripts", "sabotage.json"))
+	b, err := os.ReadFile(filepath.Join(dev, "scripts", "sabotage.json"))
 	if err != nil {
 		fail(err)
 	}
@@ -101,57 +122,81 @@ func main() {
 		only[strings.ToUpper(a)] = true
 	}
 
-	// The tree must be clean, or a restore cannot be trusted to have
-	// put back what was there.
-	if out, err := run(root, "git", "status", "--porcelain"); err != nil {
+	// ORDER MATTERS, and this is the order:
+	//
+	//	resolve  ->  validate  ->  assert clean  ->  marker  ->  isolate  ->  mutate
+	//
+	// Every check that can refuse runs before anything is created or
+	// written. The previous design created the marker and began
+	// mutating, and discovered problems afterwards -- at which point
+	// its only recourse was a repository-wide restore, which is what
+	// destroyed uncommitted work.
+	if err := assertClean(dev); err != nil {
 		fail(err)
-	} else if strings.TrimSpace(out) != "" {
-		fail(fmt.Errorf("working tree is dirty; refusing to edit files it would then restore:\n%s", out))
 	}
-
-	// A marker, for the whole length of the run.
-	//
-	// The tree is deliberately mutated between the apply and the
-	// restore, and anything that reads the tree in that window sees a
-	// sabotage as though it were the code. That is not hypothetical: a
-	// commit made while this was running in the background swept
-	// `_ = sess.Reserve` into the repository, disabling the ownership
-	// reservation that stops two cux roots capturing one credential.
-	// The suite caught it, but only because CI ran later.
-	//
-	// TestNoSabotageIsInTheTreeRightNow fails while this file exists,
-	// so any test run -- and so any commit whose suite is run -- in that
-	// window fails loudly instead of passing on sabotaged code.
-	markerText := "A sabotage run is in progress. The working tree is not the code.\n" +
-		"Delete this file only if no sabotage run is going.\n"
-	if err := os.WriteFile(filepath.Join(root, markerFile), []byte(markerText), 0o600); err != nil {
+	if err := assertNoMarker(dev); err != nil {
 		fail(err)
 	}
 
-	// Restore on any exit path, including Ctrl-C. A sabotage left in
-	// the tree is a booby trap for whoever runs the next command.
-	restore := func() { _, _ = run(root, "git", "checkout", "--", ".") }
-	clearMarker := func() { _ = os.Remove(filepath.Join(root, markerFile)) }
-	cleanup = func() { restore(); clearMarker() }
+	// The marker goes in the DEVELOPER's tree, not the worktree.
+	//
+	// Its job is to tell a human that a sweep is running, and the human
+	// is here. It no longer means "this tree is sabotaged" -- with
+	// isolation that is never true -- so its meaning has narrowed to
+	// "a sweep is in flight; results you see may be confusing and the
+	// machine is busy". TestNoSabotageIsInTheTreeRightNow still fails
+	// while it exists, which is the behaviour the inventory audit
+	// depends on and which stopped a mid-sweep commit once already.
+	//
+	// It is deliberately NOT copied into the worktree: every sabotage
+	// runs `go test` in there, and a marker in the tree under test
+	// would fail the inventory package for every single one.
+	if err := os.WriteFile(filepath.Join(dev, markerFile), []byte(markerContent(os.Getpid())), 0o600); err != nil {
+		fail(err)
+	}
+	clearMarker := func() { _ = os.Remove(filepath.Join(dev, markerFile)) }
+	cleanup = clearMarker
+
+	// Now, and only now, somewhere disposable.
+	work, removeWork, err := isolate(dev)
+	if err != nil {
+		clearMarker()
+		fail(err)
+	}
+	cleanup = func() { removeWork(); clearMarker() }
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	go func() { <-sig; cleanup(); os.Exit(130) }()
 	defer cleanup()
 
-	var results []string
-	counts := map[outcome]int{}
+	// restore undoes one sabotage before the next is applied.
+	//
+	// Still repository-wide, and now harmless: it runs inside a
+	// worktree this process created from HEAD and will delete, where
+	// there is nothing to lose. The error is checked rather than
+	// discarded -- a restore that silently failed would leave the next
+	// sabotage stacked on this one, and every result after it would be
+	// about a tree nobody described.
+	restore := func() {
+		if out, err := run(work, "git", "checkout", "--", "."); err != nil {
+			cleanup()
+			fail(fmt.Errorf("could not undo a sabotage in the worktree: %v\n%s", err, out))
+		}
+	}
+
+	var counts = map[outcome]int{}
 	for _, s := range m.Sabotages {
 		if len(only) > 0 && !only[s.ID] {
 			continue
 		}
-		o, detail := apply(root, s)
+		o, detail := apply(work, s)
 		restore()
 		counts[o]++
 		line := fmt.Sprintf("%-4s %-12s %s", s.ID, o, s.Property)
 		if detail != "" {
 			line += "\n         " + detail
 		}
-		results = append(results, line)
 		fmt.Println(line)
 	}
 
@@ -183,6 +228,113 @@ func main() {
 		fmt.Println("An inconclusive means the sabotage did not compile and proved nothing.")
 		exit(1)
 	}
+}
+
+// markerContent is what a human finds if they look, and what a tool
+// needs to tell a live run from a corpse.
+//
+// The PID is the point. Before isolation the marker meant "this tree is
+// sabotaged", and failing every test run while it existed was right.
+// Now the tree is never sabotaged, so failing on a LIVE run would be
+// crying wolf -- and a check that cries wolf gets ignored on the day it
+// is right.
+//
+// What still needs a human is a STALE marker: a run that died leaves
+// one behind, and the next sweep then refuses to start. Recording the
+// pid lets the inventory guard fail for exactly that and stay quiet
+// otherwise.
+func markerContent(pid int) string {
+	return fmt.Sprintf("pid %d\n"+
+		"A sabotage run is in progress, in a temporary worktree.\n"+
+		"Your working tree is NOT being modified.\n"+
+		"If that process is gone, this file is stale and can be deleted.\n", pid)
+}
+
+// validateRepository refuses anything that is not this repository.
+//
+// The runner deletes a worktree and runs `git checkout` inside it. Both
+// are safe only if it has correctly identified where it is, so being
+// wrong about that is the one mistake with no recovery.
+func validateRepository(root string) error {
+	for _, want := range []string{"go.mod", filepath.Join("scripts", "sabotage.json")} {
+		if _, err := os.Stat(filepath.Join(root, want)); err != nil {
+			return fmt.Errorf("%s does not look like the cux repository: no %s", root, want)
+		}
+	}
+	return nil
+}
+
+// assertClean refuses to run against a repository with work in it.
+//
+// # What this does and does not promise, now
+//
+// It no longer promises that your files will survive -- the worktree
+// does that, structurally, and does it for edits made DURING the run
+// which no check could cover. What it promises is that the sweep tested
+// the commit you think it did: the worktree is built from HEAD, so
+// uncommitted work is not in it, and a green result on a dirty tree
+// would describe code you are not looking at.
+//
+// -uall rather than the default, and the reason is not hypothetical:
+// an untracked file can be a new package a sabotage's anchor lives in,
+// and `--porcelain` alone collapses an untracked DIRECTORY to one entry
+// while `-uall` names the files. Unmerged paths appear in the same
+// output and are refused with everything else -- a sweep during a
+// conflicted merge would be reporting on a tree that does not build.
+func assertClean(root string) error {
+	out, err := run(root, "git", "status", "--porcelain=v1", "-uall")
+	if err != nil {
+		return fmt.Errorf("cannot read the repository status: %v\n%s", err, out)
+	}
+	if strings.TrimSpace(out) == "" {
+		return nil
+	}
+	return fmt.Errorf("the repository has uncommitted work, so a sweep would report on "+
+		"a commit you are not looking at. Commit or stash first:\n%s", out)
+}
+
+// assertNoMarker refuses to start on top of another run.
+//
+// Two concurrent sweeps would each create a worktree and each remove
+// one on the way out, and the loser's `git worktree remove` would run
+// while the winner was still using it.
+func assertNoMarker(root string) error {
+	p := filepath.Join(root, markerFile)
+	if _, err := os.Stat(p); err == nil {
+		return fmt.Errorf("%s exists: another sweep is running, or one died. "+
+			"Delete it if nothing is going", p)
+	}
+	return nil
+}
+
+// isolate creates the disposable worktree every sabotage is applied in.
+//
+// Detached at HEAD, so it holds exactly the committed state assertClean
+// just vouched for and no branch can be moved by anything that happens
+// inside it.
+//
+// Under the OS temp directory rather than beside the repository: a
+// worktree inside the repository would appear in `git status -uall`,
+// which would make the very check that guards this refuse the next run.
+func isolate(dev string) (string, func(), error) {
+	tmp, err := os.MkdirTemp("", "cux-sabotage-")
+	if err != nil {
+		return "", nil, fmt.Errorf("cannot create a temporary directory: %w", err)
+	}
+	work := filepath.Join(tmp, "tree")
+	if out, err := run(dev, "git", "worktree", "add", "--detach", "--quiet", work, "HEAD"); err != nil {
+		_ = os.RemoveAll(tmp)
+		return "", nil, fmt.Errorf("cannot create the sabotage worktree: %v\n%s", err, out)
+	}
+	remove := func() {
+		// --force because the worktree is deliberately dirty when a run
+		// is interrupted, and prune afterwards so an administrative
+		// record is not left behind pointing at a deleted directory.
+		_, _ = run(dev, "git", "worktree", "remove", "--force", work)
+		_ = os.RemoveAll(tmp)
+		_, _ = run(dev, "git", "worktree", "prune")
+	}
+	return work, remove, nil
 }
 
 func apply(root string, s sabotage) (outcome, string) {

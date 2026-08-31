@@ -58,7 +58,7 @@ type Doc struct {
 
 	// Project is the key this file is filed under: the repository
 	// rather than the checkout.
-	Project string `json:"project"`
+	Project work.ProjectKey `json:"project"`
 
 	// Workspace is written INTO the file, not merely used as the
 	// directory name.
@@ -81,7 +81,11 @@ type Store struct {
 
 	// project is the key this store is filed under: the repository,
 	// not the checkout. See work.ProjectID.
-	project string
+	//
+	// A work.ProjectKey rather than a string, so the storage path
+	// cannot be made to depend on an account or a provider without an
+	// explicit conversion the architecture tests refuse.
+	project work.ProjectKey
 
 	// worktree is which checkout this Store is being used from, "" for
 	// the main one. Stamped onto what it writes, and used to decide
@@ -124,7 +128,7 @@ func Open(ws work.WorkspaceRef) (*Store, error) {
 }
 
 // Project is the key this store is filed under.
-func (s *Store) Project() string { return s.project }
+func (s *Store) Project() work.ProjectKey { return s.project }
 
 // OpenFor prepares access to the memory of the workspace containing dir.
 func OpenFor(dir string) (*Store, error) { return Open(work.Workspace(dir)) }

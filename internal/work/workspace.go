@@ -215,9 +215,35 @@ func hash(kind string, parts ...string) string {
 // local-only repository or a bare directory has no project identity
 // beyond where it sits, and inventing one would merge two unrelated
 // directories that happen to share a name.
-func ProjectID(w WorkspaceRef) string {
+func ProjectID(w WorkspaceRef) ProjectKey {
 	if w.Git && w.Remote != "" {
-		return hash("repo", w.Remote)
+		return ProjectKey(hash("repo", w.Remote))
 	}
-	return w.ID
+	return ProjectKey(w.ID)
 }
+
+// ProjectKey is a project identity, and a type rather than a string on
+// purpose.
+//
+// # What the type buys
+//
+// Durable project knowledge must not fork when somebody switches Claude
+// account or Codex slot. Phase 13 established that structurally --
+// account and provider simply do not appear anywhere in the memory path
+// -- but "does not appear" is a property of today's code that any future
+// caller could quietly change, since every identifier in cux is a
+// string and one string goes where another does.
+//
+// So the storage functions take THIS type and nothing else. An
+// AccountRef key, a provider id, a slot number: none of them are a
+// ProjectKey, and the compiler says so at the call site rather than a
+// reviewer noticing later. Making a memory path account-dependent now
+// requires writing an explicit ProjectKey(...) conversion, which is
+// greppable, and which TestOnlyWorkMintsAProjectKey refuses.
+//
+// The one function that may produce one is ProjectID, immediately
+// above, whose whole input is a WorkspaceRef.
+type ProjectKey string
+
+// String renders the key. Only for paths and display.
+func (k ProjectKey) String() string { return string(k) }
