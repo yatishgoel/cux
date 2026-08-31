@@ -47,6 +47,10 @@ var ErrIdentityChanged = errors.New("codexactivate: the login is for a different
 // ErrLoginFailed means the official login did not complete.
 var ErrLoginFailed = errors.New("codexactivate: the Codex login did not complete")
 
+// ErrCannotQuarantine means cux could not move an existing credential
+// out of the way, so the login was not run.
+var ErrCannotQuarantine = errors.New("codexactivate: could not move the held credential out of the way")
+
 // ErrNoSuchSlot means the slot is not in the store.
 var ErrNoSuchSlot = errors.New("codexactivate: no such slot")
 
@@ -178,6 +182,41 @@ func Activate(ctx context.Context, opts Options) (Result, error) {
 
 	before := sl.Ref()
 
+	// --- QuarantineHeldCredential ---------------------------------------
+	//
+	// `codex login` calls clear_existing_auth_before_login, which is
+	// logout_with_revoke: it POSTs whatever refresh token is already in
+	// the target home to /oauth/revoke BEFORE starting.
+	//
+	// A slot created by `cux codex add` holds a byte-identical COPY of
+	// the native refresh token. Running the login there therefore
+	// revokes the token string the user's own ~/.codex holds -- and it
+	// happens whether or not the login then succeeds. This is not
+	// theoretical: the first real activation attempt did exactly that,
+	// timed out, and left the machine's native Codex answering
+	// "token_invalidated". No file changed, because revocation is
+	// server-side; a fingerprint cannot see it.
+	//
+	// So the login never runs against a home that holds credential
+	// material. What is there is MOVED first -- moved, not deleted, so
+	// a failed login leaves the held copy recoverable, and never
+	// revoked, because revoking a copy revokes the original.
+	q, err := quarantine(home)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: %v", ErrCannotQuarantine, err)
+	}
+	committed := false
+	defer func() {
+		if committed {
+			// The login succeeded and the slot has its own credential
+			// now. The quarantined copy is a dead copy of somebody
+			// else's token: deleted, never revoked.
+			q.discard()
+			return
+		}
+		q.restore()
+	}()
+
 	// --- RunOfficialLogin -----------------------------------------------
 	// Under the slot's ownership claim, so a second cux root cannot be
 	// logging the same account in at the same time.
@@ -240,7 +279,84 @@ func Activate(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	committed = true
 	return Result{Slot: out, Account: after.Account}, nil
+}
+
+// credentialFiles are the names a Codex home stores credentials under.
+//
+// Both, because config decides which: auth.json is the default
+// (AuthCredentialsStoreMode::File) and .credentials.json is what the
+// secrets backend writes. A home could hold either, and leaving one
+// behind means leaving something for `codex login` to revoke.
+var credentialFiles = []string{"auth.json", ".credentials.json"}
+
+// heldAside remembers what was moved so it can be put back.
+type heldAside struct {
+	dir   string
+	moved map[string]string // original path -> quarantined path
+}
+
+// quarantine moves every credential file out of home.
+//
+// Into a sibling directory rather than a subdirectory of the home:
+// Codex walks its own home, and a credential parked inside it is a
+// credential something might still find.
+func quarantine(home string) (*heldAside, error) {
+	q := &heldAside{moved: map[string]string{}}
+	var present []string
+	for _, name := range credentialFiles {
+		if _, err := os.Lstat(filepath.Join(home, name)); err == nil {
+			present = append(present, name)
+		}
+	}
+	if len(present) == 0 {
+		return q, nil
+	}
+	dir, err := os.MkdirTemp(filepath.Dir(home), ".quarantine-")
+	if err != nil {
+		return nil, err
+	}
+	q.dir = dir
+	for _, name := range present {
+		from := filepath.Join(home, name)
+		to := filepath.Join(dir, name)
+		if err := os.Rename(from, to); err != nil {
+			// Put back whatever already moved, so a partial failure
+			// does not leave the home half-stripped.
+			q.restore()
+			return nil, err
+		}
+		q.moved[from] = to
+	}
+	return q, nil
+}
+
+// restore puts the held credential back. Best effort by necessity --
+// there is nothing useful to do about a failure here except leave the
+// files where they are, which quarantine's own naming makes findable.
+func (q *heldAside) restore() {
+	for from, to := range q.moved {
+		_ = os.Rename(to, from)
+	}
+	if q.dir != "" {
+		_ = os.Remove(q.dir)
+	}
+}
+
+// discard deletes the quarantined copy.
+//
+// DELETES. It must never call `codex logout`, whose revoke variant is
+// the whole reason this quarantine exists: the copy holds the same
+// token string as the home it was copied from, and revoking it revokes
+// that one too.
+func (q *heldAside) discard() {
+	for _, to := range q.moved {
+		_ = os.Remove(to)
+	}
+	if q.dir != "" {
+		_ = os.Remove(q.dir)
+	}
 }
 
 // sameAccount refuses a login that produced a different account.

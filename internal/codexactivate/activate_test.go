@@ -562,3 +562,112 @@ func TestASlotWithADeadCredentialCanStillBeActivated(t *testing.T) {
 		t.Error("the slot did not become active")
 	}
 }
+
+// The login never runs against a home that holds a credential.
+//
+// `codex login` calls clear_existing_auth_before_login, which is
+// logout_with_revoke: it POSTs whatever refresh token it finds to
+// /oauth/revoke BEFORE starting. A slot created by `cux codex add`
+// holds a byte-identical COPY of the native refresh token, so running
+// the login there revokes the token the user's own ~/.codex holds.
+//
+// This is not theoretical. The first real activation attempt did
+// exactly that, timed out without ever logging in, and left the
+// machine's native Codex answering "token_invalidated". No file
+// changed, because revocation is server-side and a fingerprint cannot
+// see it.
+func TestTheLoginNeverRunsAgainstAHeldCredential(t *testing.T) {
+	isolate(t)
+	sl := heldSlot(t, "acct-1", "ws-1")
+	home, err := sl.HomePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range credentialFiles {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(`{"copied":"native"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	origLogin, origRead := runLogin, readIdentity
+	t.Cleanup(func() { runLogin, readIdentity = origLogin, origRead })
+	var sawAtLoginTime []string
+	runLogin = func(_ context.Context, _, h string, _ Options) error {
+		for _, name := range credentialFiles {
+			if _, err := os.Stat(filepath.Join(h, name)); err == nil {
+				sawAtLoginTime = append(sawAtLoginTime, name)
+			}
+		}
+		return os.WriteFile(filepath.Join(h, "auth.json"), []byte(`{"fresh":true}`), 0o600)
+	}
+	readIdentity = func(context.Context, string) (codex.Login, error) {
+		return codex.Login{Account: ref("acct-1", "ws-1")}, nil
+	}
+
+	if _, err := Activate(context.Background(), Options{Slot: 1, Exe: "fake"}); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+	if len(sawAtLoginTime) > 0 {
+		t.Fatalf("the login ran with %v still in the home; Codex would have revoked them", sawAtLoginTime)
+	}
+	// The fresh credential is there and the quarantined copy is gone.
+	if _, err := os.Stat(filepath.Join(home, "auth.json")); err != nil {
+		t.Errorf("the slot has no credential after a successful login: %v", err)
+	}
+	assertNoQuarantineLeft(t, home)
+}
+
+// A failed login puts the held credential back.
+//
+// "Do not lose a valid held credential on failed login." Moved, not
+// deleted, and never logged out -- revoking a copy revokes the original.
+func TestAFailedLoginRestoresTheHeldCredential(t *testing.T) {
+	isolate(t)
+	sl := heldSlot(t, "acct-1", "ws-1")
+	home, err := sl.HomePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte(`{"copied":"native","tokens":{"refresh_token":"the-only-copy"}}`)
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	orig := runLogin
+	t.Cleanup(func() { runLogin = orig })
+	runLogin = func(context.Context, string, string, Options) error {
+		return errors.New("device auth timed out after 15 minutes")
+	}
+
+	if _, err := Activate(context.Background(), Options{Slot: 1, Exe: "fake"}); !errors.Is(err, ErrLoginFailed) {
+		t.Fatalf("Activate = %v, want ErrLoginFailed", err)
+	}
+	got, err := os.ReadFile(filepath.Join(home, "auth.json"))
+	if err != nil {
+		t.Fatalf("the held credential was lost by a failed login: %v", err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("the restored credential differs:\n got %s\nwant %s", got, want)
+	}
+	assertNoQuarantineLeft(t, home)
+	assertStillHeld(t)
+}
+
+func assertNoQuarantineLeft(t *testing.T, home string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Dir(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".quarantine-") {
+			t.Errorf("a quarantine directory was left behind: %s", e.Name())
+		}
+	}
+}

@@ -1100,6 +1100,36 @@
       "packages": [
         "./cmd/cux/"
       ]
+    },
+    {
+      "id": "S110",
+      "property": "The login never runs against a home holding a credential",
+      "file": "internal/codexactivate/activate.go",
+      "old": "\tq, err := quarantine(home)\n\tif err != nil {\n\t\treturn Result{}, fmt.Errorf(\"%w: %v\", ErrCannotQuarantine, err)\n\t}",
+      "new": "\tq := &heldAside{moved: map[string]string{}}\n\tvar err error\n\t_ = err",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
+    },
+    {
+      "id": "S111",
+      "property": "A failed login restores the held credential",
+      "file": "internal/codexactivate/activate.go",
+      "old": "\t\tq.restore()\n\t}()",
+      "new": "\t}()",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
+    },
+    {
+      "id": "S112",
+      "property": "A retired credential copy is deleted, never revoked",
+      "file": "internal/codexactivate/activate.go",
+      "old": "func (q *heldAside) discard() {\n\tfor _, to := range q.moved {\n\t\t_ = os.Remove(to)\n\t}",
+      "new": "func (q *heldAside) discard() {\n\tfor _, to := range q.moved {\n\t\t_ = os.Rename(to, to+\".retired\")\n\t}",
+      "packages": [
+        "./internal/codexactivate/"
+      ]
     }
   ]
 }
