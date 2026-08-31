@@ -19,6 +19,7 @@ import (
 
 	"github.com/yatishgoel/cux/internal/codexactivate"
 	"github.com/yatishgoel/cux/internal/codexcapture"
+	"github.com/yatishgoel/cux/internal/codexselect"
 	"github.com/yatishgoel/cux/internal/codexslots"
 	"github.com/yatishgoel/cux/internal/codexstore"
 	"github.com/yatishgoel/cux/internal/codexsupervisor"
@@ -76,7 +77,9 @@ const codexUsage = `usage: cux codex <command>
   alias <slot> [name]  name a slot, or clear its name when name is omitted
   remove <slot>        delete cux's copy of a slot's login
   login --slot <n>     run the official Codex login into a slot's own home
-  watch --slot <n>     run an app-server against an active slot and publish its state
+  watch [--slot <n>]   run an app-server against an active slot and publish its
+                       state; without --slot, cux picks the slot with the most
+                       quota headroom
   sessions --slot <n>  list the Codex sessions written under a slot's home
   ownership [--json]   show which cux installation owns each account
   ownership --release <account-id>
@@ -751,6 +754,17 @@ func describeSlot(s codexstore.Slot) string {
 	}
 }
 
+// reasonText renders why a candidate was not selected.
+func reasonText(c codexselect.Considered) string {
+	if c.CollapsedInto != 0 {
+		return fmt.Sprintf("same account as slot %d, so the same quota", c.CollapsedInto)
+	}
+	if c.Eligible == codexselect.EligibleYes {
+		return "eligible"
+	}
+	return string(c.Eligible)
+}
+
 // cmdCodexWatch runs a cux-owned Codex app-server against an active
 // slot and publishes what it is doing.
 //
@@ -768,26 +782,47 @@ func describeSlot(s codexstore.Slot) string {
 // no turn: there is no `cux codex run`, and this is not one.
 func cmdCodexWatch(args []string) {
 	fs := flag.NewFlagSet("cux codex watch", flag.ExitOnError)
-	slot := fs.Int("slot", 0, "which active slot to run")
+	slot := fs.Int("slot", 0, "which active slot to run; omitted means cux chooses")
 	_ = fs.Parse(args)
 
-	if *slot <= 0 {
-		fmt.Fprint(os.Stderr, "usage: cux codex watch --slot <n>\n\n"+
-			"Runs a Codex app-server against that slot's own home and publishes what it\n"+
-			"is doing to the session list. It sends no prompt and starts no turn.\n"+
-			"There is no default slot.\n")
-		os.Exit(2)
+	// No --slot means cux chooses. This is the production consumer of
+	// the selector: the decision is made here, printed, and acted on.
+	chosen := *slot
+	if chosen <= 0 {
+		cands, err := codexsupervisor.Candidates()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cux codex watch: %v\n", err)
+			os.Exit(1)
+		}
+		d := codexselect.Select(cands, codexselect.Options{})
+		if d.Selected == 0 {
+			fmt.Fprintf(os.Stderr, "cux codex watch: %v\n\n", d.Err)
+			// Every candidate and why, because "no eligible slot" on
+			// its own is unactionable and the reasons differ per slot.
+			for _, c := range d.Considered {
+				fmt.Fprintf(os.Stderr, "  slot %d: %s\n", c.Slot, safe(reasonText(c)))
+			}
+			fmt.Fprint(os.Stderr, "\nName one explicitly with --slot <n>.\n")
+			os.Exit(1)
+		}
+		chosen = d.Selected
+		fmt.Printf("Selected slot %d (%s): %s.\n", d.Selected, safe(d.Pool.String()), d.Reason)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	sup, err := codexsupervisor.Start(ctx, codexsupervisor.Options{Slot: *slot})
+	sup, err := codexsupervisor.Start(ctx, codexsupervisor.Options{Slot: chosen})
 	switch {
 	case errors.Is(err, codexsupervisor.ErrSlotNotActive):
 		fmt.Fprintf(os.Stderr, "cux codex watch: %v\n\n"+
 			"Only a slot Codex logged into may run authenticated work. Make one with\n"+
-			"`cux codex login --slot %d`.\n", err, *slot)
+			"`cux codex login --slot %d`.\n", err, chosen)
+		os.Exit(1)
+	case errors.Is(err, codexsupervisor.ErrSlotBusy):
+		fmt.Fprintf(os.Stderr, "cux codex watch: %v\n\n"+
+			"One authenticated Codex per slot: two would be two writers of one rotating\n"+
+			"credential. Stop the other one, or watch a different slot.\n", err)
 		os.Exit(1)
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "cux codex watch: %v\n", err)
