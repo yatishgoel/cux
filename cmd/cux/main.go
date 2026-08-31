@@ -97,6 +97,8 @@ var knownSubcommands = map[string]bool{
 	"help":            true,
 	"--help":          true,
 	"-h":              true,
+	"memory":          true,
+	"remember":        true,
 	"version":         true,
 	"--version":       true,
 	"__slash-switch":  true,
@@ -156,6 +158,10 @@ func main() {
 		cmdHook(rest)
 	case "history":
 		cmdHistory(rest)
+	case "memory":
+		cmdMemory(rest)
+	case "remember":
+		cmdRemember(rest)
 	case "config":
 		cmdConfig(rest)
 	case "usage":
@@ -2232,6 +2238,9 @@ USAGE
   cux uninstall-hooks                     remove cux's entries from settings.json
   cux history [-n N] [--json]             show recent account swaps
   cux history --clear                     delete the swap history
+  cux remember "..." [--kind K]           record something about this project
+  cux memory                              what cux remembers about this workspace
+  cux memory pack                         what a new session would be told
   cux config show                         print current configuration
   cux config keys                         list every settable key
   cux config edit                         interactive settings editor

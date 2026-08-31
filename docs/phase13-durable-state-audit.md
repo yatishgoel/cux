@@ -96,6 +96,17 @@ letting it pass: `audit.TestThreadMigrationHasNoProductionCallerYet` asserts the
 absence deliberately, so the gap is a recorded fact instead of an oversight. The
 same honesty is owed here.
 
+### Update, 13D
+
+`internal/work` now has a production caller: `cux memory` and `cux remember` use
+`work.Workspace` for identity and `work.Head` / `work.ChangedSince` to judge
+staleness. The audit test was narrowed to `internal/handoff` accordingly — which
+is still imported by nothing but its own live test, and stays named until 13G
+wires it.
+
+What did **not** change is the conclusion below. There is still no work store, and
+memory still anchors on `WorkspaceRef` rather than on a `work.Item`.
+
 ### Consequence for Phase 13
 
 §26 says *connect memory to Phase 12 work lineage*. Taken literally that would hang

@@ -399,8 +399,7 @@ func (p Pack) Render() string {
 		for _, n := range p.Omitted {
 			total += n
 		}
-		fmt.Fprintf(&b, "\n%d further entr%s were not included, to keep this bounded.\n",
-			total, plural(total))
+		fmt.Fprintf(&b, "\n%s not included, to keep this bounded.\n", countEntries(total))
 	}
 	return b.String()
 }
@@ -437,9 +436,16 @@ func (it PackItem) label() string {
 	}
 }
 
-func plural(n int) string {
+// countEntries renders "1 further entry was" / "3 further entries were".
+//
+// Both halves agree because both come from one place. The first version
+// pluralised the noun and hardcoded the verb, and printed "1 further
+// entry were not included" the first time it was run against a real
+// repository -- the kind of thing that is invisible while reading and
+// obvious while using.
+func countEntries(n int) string {
 	if n == 1 {
-		return "y"
+		return "1 further entry was"
 	}
-	return "ies"
+	return fmt.Sprintf("%d further entries were", n)
 }
