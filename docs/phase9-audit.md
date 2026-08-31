@@ -11,6 +11,7 @@ The claim under audit:
 ## Outcome
 
 **Both of Phase 9's permitted outcomes, and they turned out not to conflict.**
+Confirmed by a real activation on 2026-08-31, not only by argument.
 
 - cux **never owns a Codex refresh token** — the `SUCCESS-B` discipline, taken
   as a positive architectural decision rather than as a deferral.
@@ -82,15 +83,52 @@ exactly the part that decides where the child writes.
   `tornReadError` — never `ErrNotLoggedIn`, which is an *answer* cux would act
   on.
 
+## Established by experiment
+
+The Level 2 acceptance ran on 2026-08-31 and settled the one question source
+could not (`docs/phase9-activation-acceptance.md` has the table):
+
+- **The issuer keeps independently issued grants alive.** Native `auth.json`
+  `0be7a799…`, slot `d83eed6f…`, both authenticating a `account/rateLimits/read`
+  minutes apart, native byte-identical throughout.
+- **An active slot works.** Slot 1 is `loginOrigin: logged-in-slot`,
+  `refreshAuthority: codex-in-slot`, `active: true`, with its own credential.
+
+It also cost the machine's native login once, and that is the more useful
+finding — see below.
+
+## What the first attempt broke, and what it taught
+
+The first activation ran against a slot still holding the copy `cux codex add`
+had made. `codex login` calls `clear_existing_auth_before_login`, which is
+`logout_with_revoke`: it POSTs whatever refresh token is in the target home to
+`/oauth/revoke` **before** starting, and does so whether or not the login then
+succeeds. The copy is byte-identical to the native credential, so the native
+Codex login died — `token_invalidated` — and the login itself then timed out
+without completing.
+
+Two lessons, and the second generalises past Codex:
+
+1. **A login must never run against a home holding credential material.** Fixed
+   in `codexactivate.quarantine`: moved out first, restored on failure, deleted
+   (never logged out) on success.
+2. **A filesystem fingerprint cannot detect this class of damage.** Revocation
+   is server-side; no file changes. This plan's own `auth.json` hash check
+   passed while the credential was already dead, and only the "does it still
+   work" step caught it. Any acceptance that matters has to *use* the
+   credential, and that step has to come before anything is called a pass.
+
+The brief called this in §8 — *"do not let the official login overwrite it
+blindly"*, *"do not lose a valid held credential on failed login"* — and
+prescribed the candidate-home transaction. I implemented the login directly into
+the slot home instead. The fix is the brief's design, arrived at the expensive
+way.
+
 ## Not established
 
-- **Whether the OpenAI authorization server keeps a previously issued grant
-  alive when a second is issued for the same account.** No client source can
-  say. It is the entire risk of the first real activation, it lands at the
-  moment of login, and it is why that step needs explicit approval
-  (`docs/phase9-activation-acceptance.md`).
-- **That an active slot works.** No active slot has ever existed on any machine.
-  The runtime gate is implemented and unexercised.
+- **`turn/start` from a managed slot.** Never run; Level 4 was not performed.
+  The runtime gate is implemented and exercised only as far as an authenticated
+  READ.
 - **`turn/start` remains locked.** Unlocking a path for a state that has never
   existed would be the dangerous partial solution the brief warns against.
 - **#19 remains unrun.**
@@ -106,8 +144,9 @@ initially survived or proved nothing, each for a reason worth recording:
 | S104, S105 | Two sabotages did not compile, so they proved nothing. An inconclusive is not a pass. |
 | S108 | The abandoned-refresh test cancelled *before* the call, which the pre-lock check catches; the guard inside the account loop was untested. |
 | S109 | The usage test banned words but never asserted what `login` **does** — "mark a slot as active" would describe a promotion, the one thing the architecture forbids. |
+| S110–S112 | Added after the live failure: the quarantine, its restore-on-failure, and that a retired copy is deleted rather than logged out. |
 
-Full sweep: **108 sabotages, 106 caught, 2 survived, 0 inconclusive.** Both
+Full sweep: **111 sabotages, 109 caught, 2 survived, 0 inconclusive.** Both
 survivors are Phase 7's, documented there as defence in depth. Three older
 sabotages went inconclusive on anchors Phase 9 moved and were repointed --
 an inconclusive is not a pass.
