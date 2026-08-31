@@ -10,9 +10,9 @@ import (
 // fakeGit replaces the git seam with scripted answers.
 func fakeGit(t *testing.T, answers map[string]string) {
 	t.Helper()
-	orig := runGit
-	t.Cleanup(func() { runGit = orig })
-	runGit = func(dir string, args ...string) (string, error) {
+	orig := RunGitForTest
+	t.Cleanup(func() { RunGitForTest = orig })
+	RunGitForTest = func(dir string, args ...string) (string, error) {
 		key := strings.Join(args, " ")
 		if v, ok := answers[key]; ok {
 			if v == "" {

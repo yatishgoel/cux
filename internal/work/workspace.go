@@ -77,8 +77,14 @@ func (w WorkspaceRef) Describe() string {
 	return filepath.Base(w.Root)
 }
 
-// runGit is the seam a test replaces.
-var runGit = func(dir string, args ...string) (string, error) {
+// RunGitForTest is the seam a test replaces.
+//
+// Exported because handoff's own tests need one workspace answer to
+// agree with the git answers they script; two independent fakes would
+// let a test pass with the two halves describing different
+// repositories, which is precisely the confusion this package exists
+// to prevent.
+var RunGitForTest = func(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
@@ -97,7 +103,7 @@ func Workspace(dir string) WorkspaceRef {
 	}
 	w := WorkspaceRef{Root: resolved}
 
-	top, err := runGit(resolved, "rev-parse", "--show-toplevel")
+	top, err := RunGitForTest(resolved, "rev-parse", "--show-toplevel")
 	if err != nil || top == "" {
 		// No git. The canonical path is the whole identity, which is
 		// weaker but honest -- and stated as weaker by Git being false.
@@ -113,14 +119,14 @@ func Workspace(dir string) WorkspaceRef {
 	// The COMMON directory distinguishes a linked worktree from the
 	// main one: they share it, so a worktree's own path is what makes
 	// it a separate place.
-	if common, cerr := runGit(top, "rev-parse", "--git-common-dir"); cerr == nil {
-		if gitDir, gerr := runGit(top, "rev-parse", "--absolute-git-dir"); gerr == nil {
+	if common, cerr := RunGitForTest(top, "rev-parse", "--git-common-dir"); cerr == nil {
+		if gitDir, gerr := RunGitForTest(top, "rev-parse", "--absolute-git-dir"); gerr == nil {
 			if !sameDir(common, gitDir) {
 				w.Worktree = top
 			}
 		}
 	}
-	remote, rerr := runGit(top, "remote", "get-url", "origin")
+	remote, rerr := RunGitForTest(top, "remote", "get-url", "origin")
 	if rerr == nil {
 		w.Remote = normaliseRemote(remote)
 	}
