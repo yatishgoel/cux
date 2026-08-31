@@ -229,3 +229,29 @@ type TokenBreakdown struct {
 	Output          int64 `json:"outputTokens"`
 	ReasoningOutput int64 `json:"reasoningOutputTokens"`
 }
+
+// TurnStartResponse is what turn/start returns.
+//
+// `TurnStartResponse{turn: Turn}` in the schema, so the id is at
+// `turn.id`. Named and exported so there is ONE decoding path: the
+// Level-4 harness had its own inline struct reading `turnId`, got an
+// empty string, matched no terminal event and waited out an
+// eight-minute deadline while the turn completed perfectly.
+//
+// A shape used in two places gets misread in one of them.
+type TurnStartResponse struct {
+	Turn TurnRef `json:"turn"`
+}
+
+// TurnRef is the subset of the protocol's Turn that cux reads.
+//
+// Deliberately partial: cux wants the identity and the outcome, not
+// the items, which are the conversation. Unknown fields are ignored by
+// encoding/json, so a future Turn gains fields without breaking this.
+type TurnRef struct {
+	ID          string     `json:"id"`
+	Status      TurnStatus `json:"status"`
+	StartedAt   *int64     `json:"startedAt"`
+	CompletedAt *int64     `json:"completedAt"`
+	DurationMs  *int64     `json:"durationMs"`
+}

@@ -1313,6 +1313,27 @@
         "./internal/codexevents/",
         "./internal/codexlive/"
       ]
+    },
+    {
+      "id": "S132",
+      "property": "The turn/start response is decoded at turn.id",
+      "file": "internal/codexevents/codexevents.go",
+      "old": "type TurnStartResponse struct {\n\tTurn TurnRef `json:\"turn\"`\n}",
+      "new": "type TurnStartResponse struct {\n\tTurn TurnRef `json:\"turnId\"`\n}",
+      "packages": [
+        "./internal/codexevents/",
+        "./internal/codexlive/"
+      ]
+    },
+    {
+      "id": "S133",
+      "property": "An event replay of the real turn reaches Completed",
+      "file": "internal/codexlive/apply.go",
+      "old": "\t\tcase codexevents.StatusCompleted:\n\t\t\tt.Phase = PhaseCompleted",
+      "new": "\t\tcase codexevents.StatusCompleted:\n\t\t\tt.Phase = PhaseFailed",
+      "packages": [
+        "./internal/codexlive/"
+      ]
     }
   ]
 }

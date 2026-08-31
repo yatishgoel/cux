@@ -1,0 +1,234 @@
+{
+  "_provenance": "Notification sequence observed during the Codex 0.146.0 Level-4 acceptance run on 2026-08-31. Order is exact. Content is redacted, identifiers are synthetic, payload SHAPES are the wire's and were cross-checked against rust-v0.146.0 (e363b08).",
+  "notifications": [
+    {
+      "method": "remoteControl/status/changed",
+      "params": {
+        "status": "disabled"
+      }
+    },
+    {
+      "method": "thread/started",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999"
+      }
+    },
+    {
+      "method": "mcpServer/startupStatus/updated",
+      "params": {
+        "serverName": "redacted",
+        "status": "ready"
+      }
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        }
+      }
+    },
+    {
+      "method": "turn/started",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turn": {
+          "id": "01a05643-0000-7000-8000-00000000t111",
+          "items": [],
+          "itemsView": "full",
+          "status": "inProgress",
+          "error": null,
+          "startedAt": 1788200000,
+          "completedAt": null,
+          "durationMs": null
+        }
+      }
+    },
+    {
+      "method": "mcpServer/startupStatus/updated",
+      "params": {
+        "serverName": "redacted",
+        "status": "ready"
+      }
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "item": {
+          "id": "item-1",
+          "type": "reasoning"
+        }
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "item": {
+          "id": "item-1",
+          "type": "reasoning"
+        }
+      }
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "item": {
+          "id": "item-2",
+          "type": "agentMessage"
+        }
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "itemId": "item-2",
+        "delta": "[redacted]"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "itemId": "item-2",
+        "delta": "[redacted]"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "itemId": "item-2",
+        "delta": "[redacted]"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "itemId": "item-2",
+        "delta": "[redacted]"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "itemId": "item-2",
+        "delta": "[redacted]"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "itemId": "item-2",
+        "delta": "[redacted]"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "itemId": "item-2",
+        "delta": "[redacted]"
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "item": {
+          "id": "item-2",
+          "type": "agentMessage"
+        }
+      }
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turnId": "01a05643-0000-7000-8000-00000000t111",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 168,
+            "inputTokens": 123,
+            "cachedInputTokens": 64,
+            "cacheWriteInputTokens": 11,
+            "outputTokens": 45,
+            "reasoningOutputTokens": 29
+          },
+          "last": {
+            "totalTokens": 25,
+            "inputTokens": 17,
+            "cachedInputTokens": 5,
+            "cacheWriteInputTokens": 3,
+            "outputTokens": 8,
+            "reasoningOutputTokens": 6
+          },
+          "modelContextWindow": 258000
+        }
+      }
+    },
+    {
+      "method": "account/rateLimits/updated",
+      "params": {
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": {
+            "usedPercent": 0,
+            "windowDurationMins": 300
+          }
+        }
+      }
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "status": {
+          "type": "idle"
+        }
+      }
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "01a05643-0000-7000-8000-00000000h999",
+        "turn": {
+          "id": "01a05643-0000-7000-8000-00000000t111",
+          "items": [],
+          "itemsView": "full",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1788200000,
+          "completedAt": 1788200012,
+          "durationMs": 12000
+        }
+      }
+    },
+    {
+      "method": "mcpServer/startupStatus/updated",
+      "params": {
+        "serverName": "redacted",
+        "status": "ready"
+      }
+    }
+  ]
+}
