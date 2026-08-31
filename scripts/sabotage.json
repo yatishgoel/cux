@@ -1334,6 +1334,56 @@
       "packages": [
         "./internal/codexlive/"
       ]
+    },
+    {
+      "id": "S134",
+      "property": "The supervisor refuses a held slot",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tif !sl.Custody.Active() {",
+      "new": "\tif !sl.Custody.Captured {",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S135",
+      "property": "The supervisor refuses a slot another cux root owns",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tif err := requireOwnership(sl); err != nil {\n\t\treturn nil, err\n\t}",
+      "new": "\tif err := requireOwnership(sl); err != nil && false {\n\t\treturn nil, err\n\t}",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S136",
+      "property": "A dead runtime is not published as running",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\tcase codexlive.RuntimeExited, codexlive.TransportLost:\n\t\treturn \"ended\"",
+      "new": "\tcase codexlive.RuntimeExited:\n\t\treturn registry.StateRunning",
+      "packages": [
+        "./internal/codexsupervisor/"
+      ]
+    },
+    {
+      "id": "S137",
+      "property": "codexlive has a production consumer",
+      "file": "internal/codexsupervisor/supervisor.go",
+      "old": "\trep := s.live.Report(s.transport(), s.limits, time.Now())",
+      "new": "\trep := codexlive.Report{RuntimeID: \"x\"}\n\t_ = s.live",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S138",
+      "property": "Reading status does not start a runtime",
+      "file": "internal/status/codex.go",
+      "old": "// probeCapabilities is the small set worth asking about.",
+      "new": "// probeCapabilities uses codexruntime.Start somewhere in spirit.\n// codexsupervisor.Start\n// probeCapabilities is the small set worth asking about.",
+      "packages": [
+        "./internal/audit/"
+      ]
     }
   ]
 }
