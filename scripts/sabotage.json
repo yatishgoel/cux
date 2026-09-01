@@ -2916,10 +2916,10 @@
       "id": "S290",
       "property": "A force push is never bare",
       "file": "internal/remote/gh.go",
-      "old": "\tif p.ExpectedOld != \"\" {\n\t\targs = append(args, \"--force-with-lease=refs/heads/\"+p.Branch+\":\"+p.ExpectedOld)\n\t}",
+      "old": "\tif p.ExpectedOld != \"\" {\n\t\t// A lease, never a bare force. \u00a74: force-with-lease must not\n\t\t// become casual history rewriting, and the lease is what keeps\n\t\t// it from being one.\n\t\targs = append(args, \"--force-with-lease=refs/heads/\"+p.Branch+\":\"+p.ExpectedOld)\n\t}",
       "new": "\targs = append(args, \"--force\")",
       "packages": [
-        "./internal/audit/"
+        "./internal/remote/"
       ]
     },
     {
