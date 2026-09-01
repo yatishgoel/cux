@@ -2861,6 +2861,360 @@
       "packages": [
         "./cmd/cux/"
       ]
+    },
+    {
+      "id": "S285",
+      "property": "cux never pushes to the integration target",
+      "file": "internal/remote/capability.go",
+      "old": "\tfor _, b := range protected {\n\t\tif strings.EqualFold(strings.TrimSpace(b), p.Branch) {",
+      "new": "\tfor _, b := range protected {\n\t\tif false && strings.EqualFold(strings.TrimSpace(b), p.Branch) {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S286",
+      "property": "An existing remote branch is not overwritten",
+      "file": "internal/remote/capability.go",
+      "old": "\tcase before.Exists() && p.ExpectedOld == \"\":",
+      "new": "\tcase false:",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S287",
+      "property": "A push requires the expected old SHA to match",
+      "file": "internal/remote/capability.go",
+      "old": "\tcase before.Exists() && before.SHA != p.ExpectedOld:",
+      "new": "\tcase false:",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S288",
+      "property": "A push is verified by reading the ref back",
+      "file": "internal/remote/capability.go",
+      "old": "\tif after.SHA != p.SHA {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S289",
+      "property": "A push must name an exact commit, not a branch",
+      "file": "internal/remote/capability.go",
+      "old": "\tif len(p.SHA) < 7 || strings.ContainsAny(p.SHA, \"/ \\t\") {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S290",
+      "property": "A force push is never bare",
+      "file": "internal/remote/gh.go",
+      "old": "\tif p.ExpectedOld != \"\" {\n\t\targs = append(args, \"--force-with-lease=refs/heads/\"+p.Branch+\":\"+p.ExpectedOld)\n\t}",
+      "new": "\targs = append(args, \"--force\")",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S291",
+      "property": "CI from one commit cannot satisfy another",
+      "file": "internal/remote/remote.go",
+      "old": "\tif sha == \"\" || c.SHA != sha {\n\t\treturn false\n\t}",
+      "new": "\tif sha == \"\" {\n\t\treturn false\n\t}",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S292",
+      "property": "Check runs about another commit are not fresh",
+      "file": "internal/remote/remote.go",
+      "old": "\tfor _, r := range c.Runs {\n\t\tif r.SHA != \"\" && r.SHA != sha {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true",
+      "new": "\treturn true",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S293",
+      "property": "An unfamiliar CI conclusion is not a pass",
+      "file": "internal/remote/gh.go",
+      "old": "\t// A future GitHub adding one must not silently satisfy a merge gate.\n\treturn CheckPending",
+      "new": "\treturn CheckSuccess",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S294",
+      "property": "A cancelled check blocks",
+      "file": "internal/remote/remote.go",
+      "old": "func (c CheckConclusion) Blocking() bool {\n\treturn c == CheckFailure || c == CheckCancelled\n}",
+      "new": "func (c CheckConclusion) Blocking() bool { return c == CheckFailure }",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S295",
+      "property": "Unknown required checks are not treated as satisfied",
+      "file": "internal/remote/remote.go",
+      "old": "\tRequirementsKnown bool `json:\"requirementsKnown\"`",
+      "new": "\tRequirementsKnown bool `json:\"requirementsKnown\"`\n\n\t// alwaysKnown makes the unknown case invisible.\n\talwaysKnown bool",
+      "also": {
+        "old": "\tif !c.RequirementsKnown {\n\t\ts += \" (which of these are REQUIRED is unknown)\"\n\t}",
+        "new": "\tif false {\n\t\ts += \" (which of these are REQUIRED is unknown)\"\n\t}"
+      },
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S296",
+      "property": "An approval is invalidated when the PR head moves",
+      "file": "internal/remote/merge.go",
+      "old": "\t\tp.Repo, p.Number, p.Method, p.HeadSHA, p.BaseRef, p.BaseSHA,\n\t\tp.RequirementsKnown, p.DeleteBranch)",
+      "new": "\t\tp.Repo, p.Number, p.Method, \"\", p.BaseRef, p.BaseSHA,\n\t\tp.RequirementsKnown, p.DeleteBranch)",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S297",
+      "property": "An approval is invalidated when the target moves",
+      "file": "internal/remote/merge.go",
+      "old": "\t\tp.Repo, p.Number, p.Method, p.HeadSHA, p.BaseRef, p.BaseSHA,",
+      "new": "\t\tp.Repo, p.Number, p.Method, p.HeadSHA, p.BaseRef, \"\",",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S298",
+      "property": "An approval is invalidated when the checks change",
+      "file": "internal/remote/merge.go",
+      "old": "\tfmt.Fprintf(h, \"%s\\x00\", p.CheckState)",
+      "new": "\t_ = p.CheckState",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S299",
+      "property": "The remote is re-read before merging",
+      "file": "internal/remote/merge.go",
+      "old": "\tif now.Fingerprint != approved.Fingerprint {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S300",
+      "property": "A merge requires an approved preview",
+      "file": "internal/remote/merge.go",
+      "old": "\tif approved.Fingerprint == \"\" {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S301",
+      "property": "A tampered preview is refused",
+      "file": "internal/remote/merge.go",
+      "old": "\tif !approved.Matches() {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S302",
+      "property": "A closed pull request is not merged",
+      "file": "internal/remote/merge.go",
+      "old": "\tif !pr.State.Open() {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S303",
+      "property": "A head that moves at the last instant is caught",
+      "file": "internal/remote/merge.go",
+      "old": "\tif pr.HeadSHA != approved.HeadSHA {\n\t\treturn MergeOutcome{}, fmt.Errorf(\"%w: #%d now proposes %s, not the %s you approved\",",
+      "new": "\tif false {\n\t\treturn MergeOutcome{}, fmt.Errorf(\"%w: #%d now proposes %s, not the %s you approved\",",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S304",
+      "property": "An API result does not count as a merge",
+      "file": "internal/remote/merge.go",
+      "old": "\tif !pr.Merged && pr.State != PRMerged {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S305",
+      "property": "A target that did not move is not an integration",
+      "file": "internal/remote/merge.go",
+      "old": "\tif target.SHA == approved.BaseSHA {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S306",
+      "property": "A squash is verified by its merge commit, not SHA equality",
+      "file": "internal/remote/merge.go",
+      "old": "\tif pr.MergeCommitSHA != target.SHA {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S307",
+      "property": "Squash and rebase are known not to preserve the head SHA",
+      "file": "internal/remote/remote.go",
+      "old": "func (m MergeMethod) PreservesHeadSHA() bool { return m == MergeCommit }",
+      "new": "func (m MergeMethod) PreservesHeadSHA() bool { return true }",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S308",
+      "property": "A remote error body never reaches an error string",
+      "file": "internal/remote/gh.go",
+      "old": "\tvar ee *exec.ExitError\n\tif errors.As(err, &ee) {\n\t\treturn fmt.Errorf(\"remote: gh exited %d\", ee.ExitCode())\n\t}",
+      "new": "\treturn fmt.Errorf(\"remote: gh failed: %s\", stderr)",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S309",
+      "property": "Remote failures are classified, not collapsed",
+      "file": "internal/remote/gh.go",
+      "old": "\tcase strings.Contains(s, \"403\") || strings.Contains(s, \"forbidden\") ||",
+      "new": "\tcase false || strings.Contains(s, \"never-matches-anything\") ||",
+      "packages": [
+        "./internal/remote/"
+      ]
+    },
+    {
+      "id": "S310",
+      "property": "A locally blocked candidate gets no remote steps",
+      "file": "internal/propose/propose.go",
+      "old": "\tfor _, b := range d.Blockers {\n\t\tpl.Blockers = append(pl.Blockers, b.Detail)\n\t}",
+      "new": "\t_ = d",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S311",
+      "property": "A PR proposing another commit is not adopted",
+      "file": "internal/propose/propose.go",
+      "old": "\t\tif pr.HeadSHA != c.Facts.Head {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S312",
+      "property": "A PR targeting another branch is not adopted",
+      "file": "internal/propose/propose.go",
+      "old": "\t\tif pr.BaseRef != c.Facts.Target {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S313",
+      "property": "A branch holding another commit blocks",
+      "file": "internal/propose/propose.go",
+      "old": "\tif br.Exists() && br.SHA != c.Facts.Head {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S314",
+      "property": "Pending or absent CI does not reach merge",
+      "file": "internal/propose/propose.go",
+      "old": "\tif !checks.FreshFor(c.Facts.Head) || len(checks.Runs) == 0 || checks.Pending() {\n\t\treturn StepAwaitCI\n\t}",
+      "new": "\tif false {\n\t\treturn StepAwaitCI\n\t}",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S315",
+      "property": "Failing CI does not reach merge",
+      "file": "internal/propose/propose.go",
+      "old": "\tif len(checks.Failed()) > 0 {\n\t\treturn StepNothing\n\t}",
+      "new": "\tif false {\n\t\treturn StepNothing\n\t}",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S316",
+      "property": "cux does not claim ownership of branches it did not create",
+      "file": "internal/propose/propose.go",
+      "old": "func OwnedByCux(branch string) bool { return strings.HasPrefix(branch, BranchPrefix) }",
+      "new": "func OwnedByCux(branch string) bool { return true }",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S317",
+      "property": "The PR body carries no asserted author summary",
+      "file": "internal/propose/propose.go",
+      "old": "\tfmt.Fprintf(&b, \"## What cux verified\\n\\n\")",
+      "new": "\tfmt.Fprintf(&b, \"## What cux verified\\n\\n%s\\n\", c.Summary)",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S318",
+      "property": "The PR title is derived, not unbounded",
+      "file": "internal/propose/propose.go",
+      "old": "\tif len(t) > 72 {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/propose/"
+      ]
+    },
+    {
+      "id": "S319",
+      "property": "`cux integrate` is dispatched rather than falling through to the wrapper",
+      "file": "cmd/cux/main.go",
+      "old": "\t\"integrate\":       true,",
+      "new": "",
+      "packages": [
+        "./cmd/cux/"
+      ]
     }
   ]
 }
