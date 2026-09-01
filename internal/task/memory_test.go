@@ -94,8 +94,12 @@ func TestCompletionClosesOnlyTheLinkedEntry(t *testing.T) {
 func TestATaskWithNoMemoryLinkClosesNothing(t *testing.T) {
 	isolate(t)
 	ts, ms := stores(t)
-	orphan := nextAction(t, ms, "something nobody promoted")
-	tk := mustCreate(t, ts, "an unrelated task")
+	// Deliberately the same words. A task nobody promoted, finishing,
+	// must not close a next action that merely reads like it -- and a
+	// test whose titles happen not to collide proves nothing, which is
+	// how a text-matching fallback survived this check once.
+	orphan := nextAction(t, ms, "Verify the cache schema.")
+	tk := mustCreate(t, ts, "Verify the cache schema.")
 
 	me := sess(provider.Claude, "c1")
 	held, _ := ts.Claim(tk.ID, tk.Version, Owner{Session: me})
@@ -104,7 +108,9 @@ func TestATaskWithNoMemoryLinkClosesNothing(t *testing.T) {
 	}
 	got, _ := ms.Get(orphan.ID)
 	if !got.Status.Current() {
-		t.Error("a task with no recorded link closed a next action anyway")
+		t.Error("a task with no recorded link closed an identically-worded next action. " +
+			"Linkage is by id: two next actions can say the same thing, and the one " +
+			"that gets closed must be the one somebody promoted.")
 	}
 }
 
