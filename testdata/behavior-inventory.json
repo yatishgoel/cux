@@ -6004,7 +6004,7 @@
       "id": "MEM-028",
       "area": "memory",
       "classification": "INTENDED",
-      "test": "internal/audit.TestNoProductionCodeInjectsMemoryIntoAProvider",
+      "test": "internal/audit.TestNoProductionCodeSendsAPackToARuntime",
       "source": "memory.Pack.Render",
       "future_phase": 14
     },

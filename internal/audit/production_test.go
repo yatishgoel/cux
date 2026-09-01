@@ -480,65 +480,60 @@ func TestNoCallerCanMakeAModelProposalActive(t *testing.T) {
 	}
 }
 
-// No production path sends project memory to a provider.
+// No production path sends a context pack to a provider runtime.
 //
-// # §52, asserted rather than intended
+// # §52, and why this is not a grep any more
 //
-// Durable memory introduces an egress cux did not have: the same stored
+// Durable memory introduced an egress cux did not have: the same stored
 // knowledge can be injected into two vendors, repeatedly, from a store
 // that outlives every session. §51 requires explicit approval before
-// the first such injection and §52 requires Phase 13 to stay
-// conservative -- newly stored human or project knowledge must not
-// reach a different vendor silently.
+// the first such injection and §52 requires this phase to stay
+// conservative.
 //
-// Today it cannot, and the reason is structural: `cux memory pack`
-// PRINTS a pack, and the only code that hands one to a runtime is a
-// test behind CUX_TEST_MEMORY_I_APPROVE. There is no automatic
-// injection anywhere.
+// The first version grepped for `.Render()` outside a list of exempt
+// files. It had to be exempted three times in two phases -- handoff
+// embedding a pack in an envelope, integrate embedding one in a review
+// pack, a command printing one to the terminal -- and every one of
+// those was legitimate code. A guard whose exemption list grows each
+// time somebody writes something correct is matching the wrong thing,
+// and the next exemption is the one that should have failed.
 //
-// That is worth an assertion rather than a comment, because the change
-// that would break it is small and looks like a feature: one call in a
-// session-start path, and every `cux` invocation starts shipping the
-// project's decisions to a vendor with nobody having chosen it.
-//
-// This test fails the day such a caller appears, which is when §52's
-// LocalOnly / ProviderAllowed / CrossProviderAllowed policy has to
-// exist -- rather than after.
-func TestNoProductionCodeInjectsMemoryIntoAProvider(t *testing.T) {
+// So it matches the actual shape: a file that BUILDS a context pack and
+// also STARTS a provider runtime. Building is fine, printing is fine,
+// previewing is fine. Handing one to a runtime is the egress, and no
+// file has a legitimate reason to do both today.
+func TestNoProductionCodeSendsAPackToARuntime(t *testing.T) {
 	root := repoRootFor(t)
-	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
-		"RecordInjection\\|\\.Render()", "--", "*.go", ":!*_test.go").Output()
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line == "" {
-			continue
-		}
-		file := line[:strings.Index(line, ":")]
-		switch {
-		// The package that defines them, and the command that prints a
-		// pack for a human to read. Printing is not injecting: it goes
-		// to the user's terminal, not to a vendor.
-		case strings.HasPrefix(file, "internal/memory/"),
-			file == "cmd/cux/memory.go":
-			continue
-		// The two packages that EMBED a pack in something reviewable.
-		//
-		// handoff puts one in an envelope; integrate puts one in a
-		// review pack. Both only BUILD, and both are read by a human in
-		// a preview before anything is sent -- neither has a caller
-		// that hands the result to a runtime, which is what
-		// TestNoCommandHandsAPackToARuntime below is for.
-		//
-		// Listed rather than dropped from the check, because a guard
-		// whose exemptions grow silently is one that eventually exempts
-		// the thing it was written to catch.
-		case strings.HasPrefix(file, "internal/handoff/"),
-			strings.HasPrefix(file, "internal/integrate/"):
-			continue
-		}
-		t.Errorf("%s hands a memory pack to something. Phase 13 has no approved "+
-			"automatic injection path: §52's LocalOnly / ProviderAllowed / "+
-			"CrossProviderAllowed policy must exist before one does.\n  %s", file, line)
+	out, err := exec.Command("git", "-C", root, "grep", "--untracked", "-l", "-e",
+		"BuildPack(", "-e", "BuildReviewPack(", "--", "*.go", ":!*_test.go").Output()
+	if err != nil && len(out) == 0 {
+		t.Fatal("no pack builders found; this guard is matching nothing and would not " +
+			"notice a new egress path")
 	}
+	var checked int
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f == "" {
+			continue
+		}
+		b, rerr := os.ReadFile(filepath.Join(root, f))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		src := string(b)
+		checked++
+		for _, starter := range []string{"codexsupervisor.Start(", ".StartTurn(", "turn/start"} {
+			if strings.Contains(src, starter) {
+				t.Errorf("%s builds a context pack and also starts a provider runtime "+
+					"(%s). That is an automatic egress path, and §52's LocalOnly / "+
+					"ProviderAllowed / CrossProviderAllowed policy has to exist first.",
+					f, starter)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no file was inspected")
+	}
+	t.Logf("%d pack-building file(s) inspected", checked)
 }
 
 // The memory path is a function of the PROJECT and of nothing else.
@@ -849,43 +844,4 @@ func namesSomebodyAccountable(ft *ast.FuncType) bool {
 		}
 	}
 	return false
-}
-
-// No command hands pack content to a provider runtime.
-//
-// The tightening that pays for the exemptions above. internal/handoff
-// and internal/integrate legitimately embed a memory pack in something
-// a human previews; what must not exist is a COMMAND that builds one
-// and passes it to a runtime, because that is an egress path nobody
-// approved.
-//
-// The check is narrow on purpose: a cmd/ file that imports both a pack
-// builder and a runtime starter is the shape of an automatic injection,
-// and there is no legitimate reason for one today.
-func TestNoCommandHandsAPackToARuntime(t *testing.T) {
-	root := repoRootFor(t)
-	cmdDir := filepath.Join(root, "cmd", "cux")
-	entries, err := os.ReadDir(cmdDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(cmdDir, e.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		src := string(b)
-		buildsPack := strings.Contains(src, "BuildPack(") || strings.Contains(src, "BuildReviewPack(")
-		startsRuntime := strings.Contains(src, "codexsupervisor.Start(") ||
-			strings.Contains(src, "StartTurn(")
-		if buildsPack && startsRuntime {
-			t.Errorf("cmd/cux/%s both builds a context pack and starts a runtime. "+
-				"That is the shape of an automatic injection, and §52's LocalOnly / "+
-				"ProviderAllowed / CrossProviderAllowed policy has to exist before one does.",
-				e.Name())
-		}
-	}
 }
