@@ -31,6 +31,16 @@ func fakeCodex(t *testing.T, script string) string {
 
 func detectWith(t *testing.T, path string) Installation {
 	t.Helper()
+	// Every caller spawns a fake binary, so every caller needs the
+	// stretch. Applied HERE rather than at each call site, because the
+	// comment on stretchProbeTimeout says "every test that spawns one
+	// uses this, so the next one added does too" -- and then
+	// TestTwoVersionsOnOneLine was added without it and failed under a
+	// full parallel run while passing alone.
+	//
+	// A convention that depends on the next author remembering is not a
+	// convention; putting it in the shared helper makes it structural.
+	stretchProbeTimeout(t)
 	t.Setenv(EnvBin, path)
 	return Detect(context.Background())
 }

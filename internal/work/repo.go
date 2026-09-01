@@ -73,3 +73,126 @@ func ChangedSince(dir, since string, paths []string) []string {
 	}
 	return out2
 }
+
+// The verbs Phase 15 needs, on the same seam.
+//
+// Here rather than in a new package for the reason repo.go's header
+// already gives: a second git seam lets two halves of cux describe
+// different repositories. There are already two (this and
+// handoff.runGit); a third would be worse, and every one of these is a
+// question about the repository work.WorkspaceRef already identifies.
+
+// MergeBase returns the common ancestor of two revisions.
+//
+// Empty when there is none, or when either revision is unknown to this
+// clone -- which happens routinely after a rebase or on a shallow
+// clone, and is not the same as "they have diverged".
+func MergeBase(dir, a, b string) string {
+	out, err := RunGitForTest(dir, "merge-base", a, b)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// RevParse resolves a revision to a full SHA. Empty when unknown.
+func RevParse(dir, rev string) string {
+	out, err := RunGitForTest(dir, "rev-parse", "--verify", rev+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// HasCommit reports whether this clone holds a commit.
+//
+// Distinct from RevParse returning empty for a malformed revision: the
+// caller usually wants to tell "you gave me nonsense" from "your
+// history does not contain that", and only the second is recoverable
+// by fetching.
+func HasCommit(dir, sha string) bool {
+	if sha == "" {
+		return false
+	}
+	_, err := RunGitForTest(dir, "cat-file", "-e", sha+"^{commit}")
+	return err == nil
+}
+
+// ChangedBetween returns the paths that differ between two commits.
+//
+// nil when the question cannot be answered -- the same distinction
+// ChangedSince draws, and for the same reason: treating "cannot tell"
+// as "nothing changed" would make an empty candidate look complete.
+func ChangedBetween(dir, from, to string) []string {
+	if from == "" || to == "" {
+		return nil
+	}
+	out, err := RunGitForTest(dir, "diff", "--name-only", from, to)
+	if err != nil {
+		return nil
+	}
+	return splitLines(out)
+}
+
+// CommitsBetween returns the commit SHAs in to that are not in from,
+// oldest last (git's own order).
+func CommitsBetween(dir, from, to string) []string {
+	if from == "" || to == "" {
+		return nil
+	}
+	out, err := RunGitForTest(dir, "rev-list", from+".."+to)
+	if err != nil {
+		return nil
+	}
+	return splitLines(out)
+}
+
+// StatusLines returns the porcelain status lines, or nil when git
+// cannot answer.
+//
+// Not "Status": work.Status is already the work-item lifecycle enum,
+// and one of the two would have had to be renamed for a shorter name
+// nobody needed.
+//
+// -uall so an untracked file in a new directory is named rather than
+// collapsed to its directory. The sabotage harness learned that one the
+// hard way, and a candidate built from a tree with unlisted untracked
+// files would claim to be clean.
+func StatusLines(dir string) []string {
+	out, err := RunGitForTest(dir, "status", "--porcelain=v1", "-uall")
+	if err != nil {
+		return nil
+	}
+	return splitLines(out)
+}
+
+// Diff returns the textual diff between two commits, bounded by the
+// caller.
+//
+// Returns the diff and whether it was TRUNCATED, rather than silently
+// cutting: a reviewer handed a truncated diff with no indication would
+// approve code it never saw, and that is the failure this whole phase
+// is arranged around.
+func Diff(dir, from, to string, maxBytes int) (text string, truncated bool) {
+	if from == "" || to == "" {
+		return "", false
+	}
+	out, err := RunGitForTest(dir, "diff", from, to)
+	if err != nil {
+		return "", false
+	}
+	if maxBytes > 0 && len(out) > maxBytes {
+		return out[:maxBytes], true
+	}
+	return out, false
+}
+
+func splitLines(out string) []string {
+	var res []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			res = append(res, l)
+		}
+	}
+	return res
+}

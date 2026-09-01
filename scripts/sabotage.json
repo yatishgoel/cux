@@ -2517,6 +2517,350 @@
       "packages": [
         "./internal/audit/"
       ]
+    },
+    {
+      "id": "S251",
+      "property": "A task being done does not make it ready to merge",
+      "file": "internal/integrate/decide.go",
+      "old": "\td.Ready = len(d.Blockers) == 0\n\treturn d",
+      "new": "\td.Ready = true\n\treturn d",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S252",
+      "property": "A model's claim that tests passed is not verification",
+      "file": "internal/integrate/store.go",
+      "old": "\t\tSummary:   opt.Summary,\n\t\tStage:     StageCaptured,",
+      "new": "\t\tSummary:   opt.Summary,\n\t\tStage:     StageVerified,",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S253",
+      "property": "Verification from one commit cannot be reused for another",
+      "file": "internal/integrate/ops.go",
+      "old": "\t\tif v.Head != c.Facts.Head {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S254",
+      "property": "Verification goes stale when the commit changes",
+      "file": "internal/integrate/verify.go",
+      "old": "\t\tif v.Head == c.Facts.Head && v.Head != \"\" {",
+      "new": "\t\tif true {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S255",
+      "property": "A review of one commit cannot be reused for another",
+      "file": "internal/integrate/ops.go",
+      "old": "\t\tif r.Head != c.Facts.Head {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S256",
+      "property": "A review goes stale when the commit changes",
+      "file": "internal/integrate/review.go",
+      "old": "\t\tif r.Head != c.Facts.Head || r.Head == \"\" {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S257",
+      "property": "The author session cannot satisfy the independent-review rule",
+      "file": "internal/integrate/review.go",
+      "old": "\tif r.Reviewer.Kind == ReviewerModel && authorSession.ID != \"\" &&\n\t\tr.Reviewer.Session == authorSession {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S258",
+      "property": "The author does not count as an independent approval",
+      "file": "internal/integrate/review.go",
+      "old": "\treturn r.Reviewer.Session != author",
+      "new": "\treturn true",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S259",
+      "property": "A failing required check cannot be overridden by approval",
+      "file": "internal/integrate/verify.go",
+      "old": "\t\tif !v.Passed {\n\t\t\tst.FailedRequired = append(st.FailedRequired, c.Name)\n\t\t}",
+      "new": "\t\t_ = v",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S260",
+      "property": "A recorded failure blocks even when the policy does not name it",
+      "file": "internal/integrate/verify.go",
+      "old": "\t\tif named[name] || v.Passed || v.Importance != Required {\n\t\t\tcontinue\n\t\t}\n\t\tst.FailedRequired = append(st.FailedRequired, name)",
+      "new": "\t\t_, _ = name, v",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S261",
+      "property": "The summary counts passes rather than results",
+      "file": "internal/integrate/verify.go",
+      "old": "func (s VerificationState) Passed() int {\n\tn := 0\n\tfor _, v := range s.Fresh {\n\t\tif v.Passed {\n\t\t\tn++\n\t\t}\n\t}\n\treturn n\n}",
+      "new": "func (s VerificationState) Passed() int { return len(s.Fresh) }",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S262",
+      "property": "A missing required check blocks",
+      "file": "internal/integrate/verify.go",
+      "old": "\t\tif !ok {\n\t\t\tst.MissingRequired = append(st.MissingRequired, c.Name)\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif !ok {\n\t\t\tcontinue\n\t\t}",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S263",
+      "property": "Base drift with overlapping files blocks",
+      "file": "internal/integrate/decide.go",
+      "old": "\t\tif len(drift.OverlappingPaths) > 0 {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S264",
+      "property": "A conflict blocks",
+      "file": "internal/integrate/decide.go",
+      "old": "\tcase DriftConflict:\n\t\tadd(BlockConflict, \"the candidate no longer merges into %s cleanly\", c.Facts.Target)",
+      "new": "\tcase DriftConflict:",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S265",
+      "property": "Unanswerable drift blocks rather than passing",
+      "file": "internal/integrate/decide.go",
+      "old": "\tcase DriftUnknown:\n\t\tadd(BlockDrift, \"cux cannot tell whether %s has moved since capture\", c.Facts.Target)",
+      "new": "\tcase DriftUnknown:",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S266",
+      "property": "A conflict is detected rather than assumed away",
+      "file": "internal/integrate/drift.go",
+      "old": "\tcase *mergeable:\n\t\tr.Drift = DriftAhead\n\tdefault:\n\t\tr.Drift = DriftConflict",
+      "new": "\tdefault:\n\t\tr.Drift = DriftAhead",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S267",
+      "property": "Testing mergeability does not touch the developer's tree",
+      "file": "internal/integrate/isolate.go",
+      "old": "\tco, err := CheckoutAt(repo, target)\n\tif err != nil {\n\t\treturn nil\n\t}\n\tdefer co.Close()",
+      "new": "\tco := &Checkout{Dir: repo, Head: target, repo: repo}\n\tvar err error\n\tdefer func() { _ = co }()",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S268",
+      "property": "A reviewer cannot edit the author's worktree",
+      "file": "internal/integrate/isolate.go",
+      "old": "\ttmp, err := os.MkdirTemp(\"\", \"cux-review-\")\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"integrate: temporary directory: %w\", err)\n\t}",
+      "new": "\treturn &Checkout{Dir: repo, Head: sha, repo: repo}, nil\n\ttmp, err := os.MkdirTemp(\"\", \"cux-review-\")\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"integrate: temporary directory: %w\", err)\n\t}",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S269",
+      "property": "The review worktree is removed afterwards",
+      "file": "internal/integrate/isolate.go",
+      "old": "\t_ = os.RemoveAll(c.tmp)",
+      "new": "\t_ = c.tmp",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S270",
+      "property": "A candidate's identity is the commit, not the branch",
+      "file": "internal/integrate/candidate.go",
+      "old": "\tfmt.Fprintf(h, \"candidate\\x00%s\\x00%s\\x00%s\\x00%s\\x00%s\\x00\",\n\t\tproject, taskID, f.Base, f.Head, f.Target)",
+      "new": "\tfmt.Fprintf(h, \"candidate\\x00%s\\x00%s\\x00%s\\x00\",\n\t\tproject, taskID, f.Branch)",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S271",
+      "property": "An edited candidate fails its own identity check",
+      "file": "internal/integrate/candidate.go",
+      "old": "func (c Candidate) Matches() bool {\n\treturn c.ID == computeID(c.Project, c.TaskID, c.Facts)\n}",
+      "new": "func (c Candidate) Matches() bool { return c.ID != \"\" }",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S272",
+      "property": "A rejected candidate is versioned rather than overwritten",
+      "file": "internal/integrate/store.go",
+      "old": "\t\t\tif latest == nil || d.Candidates[i].Generation > latest.Generation {\n\t\t\t\tlatest = &d.Candidates[i]\n\t\t\t}",
+      "new": "\t\t\tif d.Candidates[i].TaskID == opt.TaskID {\n\t\t\t\td.Candidates = append(d.Candidates[:i], d.Candidates[i+1:]...)\n\t\t\t\tbreak\n\t\t\t}",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S273",
+      "property": "A dirty worktree is not integration-ready",
+      "file": "internal/integrate/decide.go",
+      "old": "\tif p.RequireCleanWorktree && c.Facts.Dirty {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S274",
+      "property": "A candidate must name a target that resolves",
+      "file": "internal/integrate/store.go",
+      "old": "\tif facts.Head != \"\" && facts.TargetAt == \"\" {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S275",
+      "property": "A PR head that differs from the reviewed commit blocks",
+      "file": "internal/integrate/decide.go",
+      "old": "\t\tif !c.Remote.HeadMatches(c.Facts.Head) {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S276",
+      "property": "CI from an older commit is not accepted",
+      "file": "internal/integrate/remote.go",
+      "old": "func (r *RemoteState) CIFreshFor(head string) bool {\n\treturn r != nil && r.CISHA != \"\" && r.CISHA == head\n}",
+      "new": "func (r *RemoteState) CIFreshFor(head string) bool { return r != nil }",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S277",
+      "property": "An API result does not mark a candidate integrated",
+      "file": "internal/integrate/ops.go",
+      "old": "\tif !contains {\n\t\treturn Candidate{}, fmt.Errorf(\"integrate: %s does not contain the candidate's \"+\n\t\t\t\"work; an API result is not integration\", short(observedTarget))\n\t}",
+      "new": "\t_ = contains",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S278",
+      "property": "A credential cannot be stored in a candidate summary",
+      "file": "internal/integrate/store.go",
+      "old": "\tif found := redact.ScanJoin(opt.Summary); found != \"\" {",
+      "new": "\tif found := redact.ScanJoin(opt.Summary); false && found != \"\" {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S279",
+      "property": "A credential cannot be stored in a review",
+      "file": "internal/integrate/review.go",
+      "old": "\tif found := redact.ScanJoin(r.Summary); found != \"\" {",
+      "new": "\tif found := redact.ScanJoin(r.Summary); false && found != \"\" {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S280",
+      "property": "A truncated diff is reported to the reviewer",
+      "file": "internal/integrate/pack.go",
+      "old": "\t\tif p.DiffTruncated {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S281",
+      "property": "The candidate store is not world-readable",
+      "file": "internal/integrate/store.go",
+      "old": "\treturn atomicfile.Write(s.file, append(data, '\\n'), 0o600)",
+      "new": "\treturn atomicfile.Write(s.file, append(data, '\\n'), 0o644)",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S282",
+      "property": "A corrupt candidate store is refused rather than reset",
+      "file": "internal/integrate/store.go",
+      "old": "\tif probe.Version != StoreVersion {\n\t\treturn Doc{}, fmt.Errorf(\"%w: %s is version %d, this cux understands %d (left alone)\",\n\t\t\tErrVersion, path, probe.Version, StoreVersion)\n\t}",
+      "new": "\tif false {\n\t\treturn Doc{}, nil\n\t}",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S283",
+      "property": "No production code sends a context pack to a runtime",
+      "file": "cmd/cux/review.go",
+      "old": "\tdrift := integrate.CheckDrift(cwd, c, integrate.Mergeable(cwd, c))",
+      "new": "\t_, _ = codexsupervisor.Start(context.Background(), codexsupervisor.Options{Slot: 1})\n\tdrift := integrate.CheckDrift(cwd, c, integrate.Mergeable(cwd, c))",
+      "packages": [
+        "./internal/audit/"
+      ],
+      "also": {
+        "old": "\t\"github.com/yatishgoel/cux/internal/integrate\"",
+        "new": "\t\"github.com/yatishgoel/cux/internal/codexsupervisor\"\n\t\"github.com/yatishgoel/cux/internal/integrate\""
+      }
+    },
+    {
+      "id": "S284",
+      "property": "`cux review` is dispatched rather than falling through to the wrapper",
+      "file": "cmd/cux/main.go",
+      "old": "\t\"review\":          true,",
+      "new": "",
+      "packages": [
+        "./cmd/cux/"
+      ]
     }
   ]
 }

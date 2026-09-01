@@ -43,3 +43,18 @@ func WorkspaceTaskFile(project work.ProjectKey) (string, error) {
 	}
 	return filepath.Join(dir, "tasks.json"), nil
 }
+
+// WorkspaceCandidateFile returns the integration store for one project.
+//
+// A third file in the same directory, under the same lock, for the same
+// two reasons: §41's deletion path stays `os.RemoveAll` of one
+// directory, and a candidate's stage and its task's state change
+// together -- a task moving to done and its candidate being captured is
+// one event, and two locks would make it two.
+func WorkspaceCandidateFile(project work.ProjectKey) (string, error) {
+	dir, err := WorkspaceMemoryDir(project)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "candidates.json"), nil
+}
