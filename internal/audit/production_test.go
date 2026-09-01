@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+// A note on the git-grep guards below.
+//
+// Every one passes --untracked, and that is not a detail. `git grep`
+// searches TRACKED files by default, so a guard without it answers
+// differently before and after `git add` -- a new file that violates
+// the rule is invisible to a pre-commit run and fails in CI once
+// committed.
+//
+// That is not hypothetical: internal/task/memory_test.go was written,
+// the full suite was run and passed, and the same suite failed on the
+// next commit because the file had become tracked in between. A check
+// whose answer depends on the index is a check that reports green on
+// exactly the change it exists to catch.
+
 // Packages that exist for production, not only for their own tests.
 //
 // # Why this is an audit and not a style rule
@@ -407,7 +421,7 @@ func TestOnlyTheMemoryPackageOpensTheMemoryStore(t *testing.T) {
 	// Non-test files only. A test naming the symbol proves nothing
 	// about what ships -- and this very file names it, in the message
 	// below, which is how the first version failed on itself.
-	out, err := exec.Command("git", "-C", root, "grep", "-l", "-e",
+	out, err := exec.Command("git", "-C", root, "grep", "--untracked", "-l", "-e",
 		"WorkspaceMemoryFile", "--", "*.go", ":!*_test.go").Output()
 	if err != nil && len(out) == 0 {
 		t.Fatalf("git grep: %v", err)
@@ -446,8 +460,12 @@ func TestOnlyTheMemoryPackageOpensTheMemoryStore(t *testing.T) {
 // matches the QUALIFIED name, which can only be this package's.
 func TestNoCallerCanMakeAModelProposalActive(t *testing.T) {
 	root := repoRootFor(t)
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
-		"memory\\.Status", "--", "*.go", ":!internal/memory/*").Output()
+	// Non-test files only, like every other guard here. A test that
+	// ASSERTS an entry came back proposed is doing the opposite of
+	// setting a status, and failing on it is the cry-wolf shape this
+	// file is careful about elsewhere.
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
+		"memory\\.Status", "--", "*.go", ":!internal/memory/*", ":!*_test.go").Output()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" || strings.Contains(line, "memory.Status()") {
 			continue
@@ -485,7 +503,7 @@ func TestNoCallerCanMakeAModelProposalActive(t *testing.T) {
 // exist -- rather than after.
 func TestNoProductionCodeInjectsMemoryIntoAProvider(t *testing.T) {
 	root := repoRootFor(t)
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
 		"RecordInjection\\|\\.Render()", "--", "*.go", ":!*_test.go").Output()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
@@ -533,7 +551,7 @@ func TestOnlyWorkMintsAProjectKey(t *testing.T) {
 	// Non-test files only: a test naming the type proves nothing about
 	// what ships, and this very file names it twice in the message
 	// below -- which is how the first version failed on itself.
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
 		"ProjectKey(", "--", "*.go", ":!*_test.go").Output()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
@@ -611,7 +629,7 @@ func TestTheTaskChainReachesACommand(t *testing.T) {
 // would bypass every one.
 func TestOnlyTheTaskPackageOpensTheTaskStore(t *testing.T) {
 	root := repoRootFor(t)
-	out, err := exec.Command("git", "-C", root, "grep", "-l", "-e",
+	out, err := exec.Command("git", "-C", root, "grep", "--untracked", "-l", "-e",
 		"WorkspaceTaskFile", "--", "*.go", ":!*_test.go").Output()
 	if err != nil && len(out) == 0 {
 		t.Fatalf("git grep: %v", err)
@@ -638,7 +656,7 @@ func TestNoCallerOutsideTaskAssignsAnOwner(t *testing.T) {
 	root := repoRootFor(t)
 	// Non-test files only: this file names the pattern in its own
 	// query, which is how the first version failed on itself.
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
 		"\\.Owner = ", "--", "*.go", ":!internal/task/*", ":!*_test.go").Output()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
@@ -659,7 +677,7 @@ func TestNoCallerOutsideTaskAssignsAnOwner(t *testing.T) {
 // every other fact in the store.
 func TestOwnershipIsNotWrittenIntoMemory(t *testing.T) {
 	root := repoRootFor(t)
-	out, _ := exec.Command("git", "-C", root, "grep", "-ln", "-e",
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-ln", "-e",
 		"internal/memory", "--", "internal/task/*.go", ":!*_test.go").Output()
 	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if f == "" {

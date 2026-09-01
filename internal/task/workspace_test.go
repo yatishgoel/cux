@@ -131,7 +131,20 @@ func TestATaskThatDidNotDeclareIntentIsTreatedAsAWriter(t *testing.T) {
 	}
 }
 
-// Releasing gives the workspace back.
+// Releasing gives the workspace back, and removes the lease.
+//
+// # Why both halves are asserted
+//
+// The first version only checked that another writer could then claim,
+// and a sabotage that deleted the lease revocation SURVIVED it: the
+// holder check treats a lease whose task is no longer owned as vacant,
+// so the next claim succeeds either way. That is defence in depth doing
+// its job, and it also meant the revocation itself was untested --
+// leases would accumulate forever, one per released task, in a file
+// that is rewritten on every write.
+//
+// So the lease table is inspected directly. Both the behaviour and the
+// bookkeeping are properties worth having.
 func TestReleasingATaskFreesItsWorktree(t *testing.T) {
 	isolate(t)
 	s := openStore(t, projA)
@@ -140,11 +153,44 @@ func TestReleasingATaskFreesItsWorktree(t *testing.T) {
 	me := sess(provider.Claude, "c1")
 
 	held, _ := s.Claim(a.ID, a.Version, Owner{Session: me})
+	assertLeased(t, s, "/repo/main", a.ID)
+
 	if _, err := s.Release(a.ID, held.Version, me, "changed my mind"); err != nil {
 		t.Fatal(err)
 	}
+	assertNoLease(t, s, a.ID)
+
 	if _, err := s.Claim(b.ID, b.Version, owner(provider.Codex, "x1")); err != nil {
 		t.Errorf("a released task kept its checkout, blocking every future writer: %v", err)
+	}
+	assertLeased(t, s, "/repo/main", b.ID)
+}
+
+func assertLeased(t *testing.T, s *Store, path, taskID string) {
+	t.Helper()
+	d, err := s.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range d.Workspaces {
+		if l.Path == path && l.TaskID == taskID {
+			return
+		}
+	}
+	t.Fatalf("%s does not hold a lease on %s: %+v", taskID, path, d.Workspaces)
+}
+
+func assertNoLease(t *testing.T, s *Store, taskID string) {
+	t.Helper()
+	d, err := s.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range d.Workspaces {
+		if l.TaskID == taskID {
+			t.Fatalf("%s still holds a lease on %s; leases would accumulate one per "+
+				"released task, forever", taskID, l.Path)
+		}
 	}
 }
 
@@ -159,6 +205,7 @@ func TestFinishingATaskFreesItsWorktree(t *testing.T) {
 	if _, err := s.Finish(a.ID, held.Version, me, true, Result{}); err != nil {
 		t.Fatal(err)
 	}
+	assertNoLease(t, s, a.ID)
 	if _, err := s.Claim(b.ID, b.Version, owner(provider.Codex, "x1")); err != nil {
 		t.Errorf("a finished task kept its checkout: %v", err)
 	}
@@ -174,6 +221,7 @@ func TestCancellingATaskFreesItsWorktree(t *testing.T) {
 	if _, err := s.Cancel(a.ID, held.Version, "abandoned"); err != nil {
 		t.Fatal(err)
 	}
+	assertNoLease(t, s, a.ID)
 	if _, err := s.Claim(b.ID, b.Version, owner(provider.Codex, "x1")); err != nil {
 		t.Errorf("a cancelled task kept its checkout: %v", err)
 	}
