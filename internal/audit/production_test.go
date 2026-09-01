@@ -578,3 +578,99 @@ func TestTheMemoryPathDerivationNamesNoAccountOrProvider(t *testing.T) {
 		}
 	}
 }
+
+// The task chain is reachable from a command.
+//
+// §63's bar includes "production orchestration consumes task state",
+// and the failure mode is the one Phase 10 ended NOT READY for: a
+// complete, tested package nothing calls.
+func TestTheTaskChainReachesACommand(t *testing.T) {
+	root := repoRootFor(t)
+	importers := productionImporters(t, root, "github.com/yatishgoel/cux/internal/task", "internal/task")
+	if len(importers) == 0 {
+		t.Fatal("internal/task has no production importer: coordination only a test can " +
+			"reach does not coordinate anything")
+	}
+	var fromCmd bool
+	for _, p := range importers {
+		if strings.HasPrefix(p, "cmd/") {
+			fromCmd = true
+		}
+	}
+	if !fromCmd {
+		t.Errorf("no command imports internal/task; it is reachable from %v", importers)
+	}
+	t.Logf("internal/task ← %s", strings.Join(importers, ", "))
+}
+
+// Only internal/task names the task store file.
+//
+// The compare-and-swap, the credential screen, the bounds, the
+// workspace lease and the lock all live in one package, and none of
+// them are enforced by the file format. A second writer of tasks.json
+// would bypass every one.
+func TestOnlyTheTaskPackageOpensTheTaskStore(t *testing.T) {
+	root := repoRootFor(t)
+	out, err := exec.Command("git", "-C", root, "grep", "-l", "-e",
+		"WorkspaceTaskFile", "--", "*.go", ":!*_test.go").Output()
+	if err != nil && len(out) == 0 {
+		t.Fatalf("git grep: %v", err)
+	}
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f == "" {
+			continue
+		}
+		if strings.HasPrefix(f, "internal/task/") || strings.HasPrefix(f, "internal/paths/") {
+			continue
+		}
+		t.Errorf("%s names the task store file directly, bypassing the compare-and-swap "+
+			"claim, the credential screen and the workspace lease", f)
+	}
+}
+
+// Nothing outside internal/task writes an owner.
+//
+// The rule the whole phase rests on: ownership is taken by Claim, which
+// is a compare-and-swap. A caller that could construct a Task with an
+// Owner and store it would have last-write-wins ownership with extra
+// steps, which is what every duplicated-owner bug looks like.
+func TestNoCallerOutsideTaskAssignsAnOwner(t *testing.T) {
+	root := repoRootFor(t)
+	// Non-test files only: this file names the pattern in its own
+	// query, which is how the first version failed on itself.
+	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+		"\\.Owner = ", "--", "*.go", ":!internal/task/*", ":!*_test.go").Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		t.Errorf("an owner is assigned outside internal/task: %s\n"+
+			"Ownership is taken by Claim, Transfer or Reclaim, each of which is a "+
+			"compare-and-swap inside the project lock. Anything else is "+
+			"last-write-wins, which resolves a race by giving the task to everybody.", line)
+	}
+}
+
+// Task ownership is not stored as remembered knowledge.
+//
+// §13. A memory entry saying "Claude owns task X" is something anything
+// may write, with no compare-and-swap behind it and no way to fail a
+// racing writer -- and it would be believed, because it looks like
+// every other fact in the store.
+func TestOwnershipIsNotWrittenIntoMemory(t *testing.T) {
+	root := repoRootFor(t)
+	out, _ := exec.Command("git", "-C", root, "grep", "-ln", "-e",
+		"internal/memory", "--", "internal/task/*.go", ":!*_test.go").Output()
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f == "" {
+			continue
+		}
+		// One file may bridge them, and only for promotion and context.
+		if f == "internal/task/memory.go" {
+			continue
+		}
+		t.Errorf("%s reaches into internal/memory. Ownership is operational truth and "+
+			"lives in the task store; only internal/task/memory.go bridges the two, "+
+			"and it moves next actions and context, never owners.", f)
+	}
+}
