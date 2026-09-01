@@ -283,3 +283,85 @@ func TestTheFingerprintIgnoresWhenItWasBuilt(t *testing.T) {
 			"an approval could never survive the time it takes to read it")
 	}
 }
+
+// The window the fingerprint cannot cover.
+//
+// BuildMergePreview reads the pull request, and Merge reads it again
+// just before writing. Between those two reads the head can move, and
+// the recomputed fingerprint -- built from the FIRST read -- would still
+// match. The second read is the only thing that sees it.
+type headMovesAfterPreview struct {
+	*fakeRemote
+	reads int
+	moved string
+}
+
+func (h *headMovesAfterPreview) PullRequest(ctx context.Context, slug string, n int) (PullRequest, error) {
+	pr, err := h.fakeRemote.PullRequest(ctx, slug, n)
+	if err != nil {
+		return pr, err
+	}
+	h.reads++
+	// The first read inside Merge is BuildMergePreview's. The second is
+	// the pre-write check.
+	if h.reads > 1 {
+		pr.HeadSHA = h.moved
+	}
+	return pr, nil
+}
+
+func TestAHeadThatMovesBetweenTheFingerprintAndTheWriteIsCaught(t *testing.T) {
+	base, pr := openPR(t)
+	h := &headMovesAfterPreview{fakeRemote: base, moved: otherSHA}
+	approved := preview(t, base, pr.Number)
+	h.reads = 0
+
+	_, err := Merge(context.Background(), h, h, approved)
+	if err == nil {
+		t.Fatal("the head moved between the fingerprint check and the write, and the " +
+			"merge went ahead. Everything reviewed was about a different commit.")
+	}
+	if !errors.Is(err, ErrMoved) {
+		t.Errorf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), "you approved") {
+		t.Errorf("the refusal does not say what was approved: %v", err)
+	}
+	if w := base.wrote(); len(w) != 0 {
+		t.Errorf("it merged anyway: %v", w)
+	}
+}
+
+// A merge the remote accepts that leaves the target where it was.
+type inertRemote struct{ *fakeRemote }
+
+func (i *inertRemote) Merge(ctx context.Context, m MergeRequest) (PullRequest, error) {
+	i.mu.Lock()
+	before := i.branches["main"]
+	i.mu.Unlock()
+	pr, err := i.fakeRemote.Merge(ctx, m)
+	if err != nil {
+		return pr, err
+	}
+	// The API reports a merge; the branch did not move.
+	i.setBranch("main", before)
+	return pr, nil
+}
+
+func TestATargetThatDidNotMoveIsNotAnIntegration(t *testing.T) {
+	base, pr := openPR(t)
+	i := &inertRemote{fakeRemote: base}
+	approved := preview(t, base, pr.Number)
+
+	out, err := Merge(context.Background(), i, i, approved)
+	if err == nil {
+		t.Fatal("the pull request reported itself merged, the target never moved, and " +
+			"cux called it integrated")
+	}
+	if out.Verified {
+		t.Error("it was marked verified")
+	}
+	if !strings.Contains(err.Error(), "nothing landed") {
+		t.Errorf("the refusal does not say what is wrong: %v", err)
+	}
+}
