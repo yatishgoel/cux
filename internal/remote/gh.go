@@ -103,7 +103,11 @@ func classify(stderr string, err error) error {
 		strings.Contains(s, "review required"):
 		return fmt.Errorf("%w: the remote refused it", ErrProtected)
 	case strings.Contains(s, "404") || strings.Contains(s, "not found") ||
-		strings.Contains(s, "could not resolve"):
+		strings.Contains(s, "could not resolve") ||
+		// 422 "No commit found for SHA" -- the ordinary answer for a
+		// commit that has not been pushed yet, which is exactly when a
+		// dry run is most useful. Absence, not a failure.
+		strings.Contains(s, "no commit found for sha"):
 		return fmt.Errorf("%w", ErrNotFound)
 	case strings.Contains(s, "non-fast-forward") || strings.Contains(s, "stale info") ||
 		strings.Contains(s, "rejected"):
@@ -252,6 +256,17 @@ func (g *GH) ChecksFor(ctx context.Context, slug, sha string) (Checks, error) {
 	out, err := g.run(ctx, "api", fmt.Sprintf("repos/%s/commits/%s/check-runs", slug, sha),
 		"--paginate")
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			// The remote does not have this commit. That is the normal
+			// state before a push, and "no checks" is the honest
+			// answer -- reporting an error here would make the dry run
+			// impossible at the one moment somebody most wants it.
+			//
+			// Not the same as "the checks passed": Checks with no runs
+			// never reaches merge, because propose.nextStep requires
+			// at least one.
+			return c, nil
+		}
 		return Checks{}, err
 	}
 	var runs struct {

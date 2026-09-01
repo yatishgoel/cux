@@ -248,3 +248,31 @@ func errorsIs(err, target error) bool {
 	}
 	return false
 }
+
+// A commit the remote does not have yet reports no checks, not an error.
+//
+// Found by running `cux integrate plan` before the push: GitHub answers
+// 422 "No commit found for SHA", and treating that as a failure made
+// the dry run impossible at the one moment somebody most wants it.
+func TestAnUnknownCommitIsClassifiedAsAbsence(t *testing.T) {
+	err := classify("gh: No commit found for SHA: abc123 (HTTP 422)", errFake{})
+	if !errorsIs(err, ErrNotFound) {
+		t.Fatalf("a commit the remote does not have was classified as %v, not absence", err)
+	}
+}
+
+// And absence of checks is never mistaken for passing checks.
+func TestNoChecksIsNotPassingChecks(t *testing.T) {
+	none := Checks{SHA: candSHA}
+	if len(none.Failed()) != 0 {
+		t.Error("no checks reported a failure")
+	}
+	if none.Pending() {
+		t.Error("no checks reported pending")
+	}
+	if s := checkState(none); s == "passing" {
+		t.Fatal("a commit with no checks at all was described as passing. " +
+			"propose.nextStep requires at least one run before merge, and this is " +
+			"the other half of that.")
+	}
+}
