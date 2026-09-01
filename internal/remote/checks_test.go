@@ -40,6 +40,15 @@ func TestChecksFromOneCommitCannotSatisfyAnother(t *testing.T) {
 	if !partial.FreshFor(candSHA) {
 		t.Error("a run with no reported commit was treated as a mismatch")
 	}
+	// And with runs that name nothing, the CONTAINER's commit is the
+	// only evidence there is -- so it has to be checked on its own.
+	// Without this case the container comparison is masked by the
+	// per-run one and a sabotage of it survives.
+	if partial.FreshFor(otherSHA) {
+		t.Error("a Checks whose runs name no commit reported itself fresh for a " +
+			"commit it does not claim. With nothing on the runs, the container's " +
+			"SHA is the only thing that says which commit these are about.")
+	}
 }
 
 // Pending is not failure, and not merge-ready either (§20).

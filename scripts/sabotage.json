@@ -2946,7 +2946,7 @@
       "id": "S293",
       "property": "An unfamiliar CI conclusion is not a pass",
       "file": "internal/remote/gh.go",
-      "old": "\t// A future GitHub adding one must not silently satisfy a merge gate.\n\treturn CheckPending",
+      "old": "\t// An unfamiliar conclusion is treated as pending rather than as a\n\t// pass. A future GitHub adding one must not silently satisfy a\n\t// merge gate.\n\treturn CheckPending",
       "new": "\treturn CheckSuccess",
       "packages": [
         "./internal/remote/"
