@@ -2046,16 +2046,16 @@
     },
     {
       "id": "S204",
-      "property": "No production code injects project memory into a provider",
+      "property": "No production code builds a context pack and starts a runtime",
       "file": "cmd/cux/status.go",
       "old": "\t\"github.com/yatishgoel/cux/internal/provider\"\n\t\"github.com/yatishgoel/cux/internal/status\"",
-      "new": "\t\"github.com/yatishgoel/cux/internal/memory\"\n\t\"github.com/yatishgoel/cux/internal/provider\"\n\t\"github.com/yatishgoel/cux/internal/status\"",
+      "new": "\t\"github.com/yatishgoel/cux/internal/codexsupervisor\"\n\t\"github.com/yatishgoel/cux/internal/memory\"\n\t\"github.com/yatishgoel/cux/internal/provider\"\n\t\"github.com/yatishgoel/cux/internal/status\"",
       "packages": [
         "./internal/audit/"
       ],
       "also": {
         "old": "// Assembling the provider-aware status snapshot.",
-        "new": "// autoInject is an automatic egress path nobody approved.\nfunc autoInject(s *memory.Store) string {\n\tp, _ := s.BuildPack(memory.PackQuery{})\n\treturn p.Render()\n}\n\n// Assembling the provider-aware status snapshot."
+        "new": "// autoInject builds a pack and hands it to a runtime: the egress\n// path nobody approved.\nfunc autoInject(ctx context.Context, ms *memory.Store) string {\n\tp, _ := ms.BuildPack(memory.PackQuery{})\n\t_, _ = codexsupervisor.Start(ctx, codexsupervisor.Options{Slot: 1})\n\treturn p.Render()\n}\n\n// Assembling the provider-aware status snapshot."
       }
     },
     {
