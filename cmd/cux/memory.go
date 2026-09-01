@@ -558,6 +558,26 @@ func memoryExport(args []string) {
 // what is left, repeat. That is the standard idiom for interspersed
 // flags and it accepts both orders.
 func parseInterspersed(fs *flag.FlagSet, args []string) []string {
+	// A literal "--" ends flag parsing, as it does everywhere else.
+	//
+	// Without this the re-parsing loop below treats what follows as
+	// more flags -- so `cux review verify <cand> --name gofmt -- gofmt
+	// -l .` had the -l eaten by the verify command instead of being
+	// passed to gofmt. In a command whose entire job is running
+	// somebody else's command line, that is not a small bug.
+	if i := indexOf(args, "--"); i >= 0 {
+		rest := append([]string(nil), args[i+1:]...)
+		head := args[:i]
+		var positional []string
+		for {
+			if err := fs.Parse(head); err != nil || fs.NArg() == 0 {
+				break
+			}
+			positional = append(positional, fs.Arg(0))
+			head = fs.Args()[1:]
+		}
+		return append(positional, rest...)
+	}
 	var positional []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -569,6 +589,15 @@ func parseInterspersed(fs *flag.FlagSet, args []string) []string {
 		positional = append(positional, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
+}
+
+func indexOf(args []string, want string) int {
+	for i, a := range args {
+		if a == want {
+			return i
+		}
+	}
+	return -1
 }
 
 // parseKind accepts the short names a user would type.

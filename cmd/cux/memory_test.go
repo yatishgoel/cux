@@ -104,3 +104,36 @@ func TestEveryStoredKindCanBeTyped(t *testing.T) {
 		}
 	}
 }
+
+// A literal "--" ends flag parsing.
+//
+// Found by running `cux review verify <cand> --name gofmt -- gofmt -l .`:
+// the -l was consumed by the verify command instead of reaching gofmt.
+// In a command whose job is to run somebody else's command line, that
+// is not a small bug.
+func TestADoubleDashEndsFlagParsing(t *testing.T) {
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	name := fs.String("name", "", "")
+	rest := parseInterspersed(fs, []string{"cand-abc", "--name", "gofmt", "--", "gofmt", "-l", "."})
+
+	if *name != "gofmt" {
+		t.Errorf("name = %q", *name)
+	}
+	want := []string{"cand-abc", "gofmt", "-l", "."}
+	if join(rest) != join(want) {
+		t.Fatalf("positional = %v, want %v. The command being run lost its own flags.", rest, want)
+	}
+}
+
+func TestFlagsAfterADoubleDashAreNotOurs(t *testing.T) {
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	name := fs.String("name", "unset", "")
+	// --name appears AFTER the separator, so it belongs to the child.
+	rest := parseInterspersed(fs, []string{"cand-abc", "--", "some-tool", "--name", "theirs"})
+	if *name != "unset" {
+		t.Errorf("a flag after -- was taken by cux: name = %q", *name)
+	}
+	if join(rest) != join([]string{"cand-abc", "some-tool", "--name", "theirs"}) {
+		t.Errorf("positional = %v", rest)
+	}
+}

@@ -845,3 +845,68 @@ func namesSomebodyAccountable(ft *ast.FuncType) bool {
 	}
 	return false
 }
+
+// GitHub stays out of everything that is not the remote adapter.
+//
+// §53: a code host is not an AI provider. If GitHub reached the
+// provider packages, the Codex runtime or the Claude wrapper, then
+// "which vendor are we talking to" and "where does the code live" would
+// become one question -- and a repository with no remote would stop
+// working.
+//
+// §54 is the other half: the candidate, review and verification
+// vocabulary must not depend on a remote either, so internal/integrate
+// is checked as well. It models RemoteState abstractly and must not
+// learn where that comes from.
+func TestGitHubStaysInTheRemoteAdapter(t *testing.T) {
+	root := repoRootFor(t)
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-l", "-e",
+		"github.com/cli", "-e", "\"gh\"", "-e", "api.github.com",
+		"--", "internal/*.go", "internal/**/*.go", ":!*_test.go").Output()
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		switch {
+		case f == "":
+			continue
+		case strings.HasPrefix(f, "internal/remote/"):
+			continue
+		case strings.HasPrefix(f, "internal/updater/"):
+			// The release checker, and a different concern entirely.
+			// §55: merging a pull request is not publishing a release,
+			// and #86 is the issue that owns distribution. It reads
+			// GitHub's releases API and knows nothing about branches,
+			// pull requests or merges.
+			continue
+		}
+		t.Errorf("%s reaches GitHub directly. Only internal/remote may; a code host "+
+			"is not an AI provider, and a repository with no remote still has "+
+			"candidates, reviews and an integration decision.", f)
+	}
+
+	// The import direction, checked separately: integrate must not know
+	// remote exists.
+	for _, pkg := range []string{"internal/integrate", "internal/task", "internal/work", "internal/memory"} {
+		imps := productionImporters(t, root, "github.com/yatishgoel/cux/internal/remote", "internal/remote")
+		for _, imp := range imps {
+			if imp == pkg {
+				t.Errorf("%s imports internal/remote; the local vocabulary must work "+
+					"without a code host", pkg)
+			}
+		}
+	}
+}
+
+// No provider package learns about pull requests.
+func TestNoProviderPackageKnowsAboutPullRequests(t *testing.T) {
+	root := repoRootFor(t)
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-l", "-e",
+		"internal/remote", "-e", "internal/propose",
+		"--", "internal/providers/*.go", "internal/providers/**/*.go",
+		"internal/codex*/*.go", "internal/wrapper/*.go", ":!*_test.go").Output()
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f == "" {
+			continue
+		}
+		t.Errorf("%s imports the remote integration layer. GitHub is not a provider "+
+			"concern (§53).", f)
+	}
+}

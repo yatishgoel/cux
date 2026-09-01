@@ -100,6 +100,7 @@ var knownSubcommands = map[string]bool{
 	"memory":          true,
 	"tasks":           true,
 	"review":          true,
+	"integrate":       true,
 	"task":            true,
 	"remember":        true,
 	"version":         true,
@@ -167,6 +168,8 @@ func main() {
 		cmdTasks(rest)
 	case "review":
 		cmdReview(rest)
+	case "integrate":
+		cmdIntegrate(rest)
 	case "remember":
 		cmdRemember(rest)
 	case "config":
@@ -2253,6 +2256,7 @@ USAGE
   cux tasks assign <id>                   ask cux who should take it
   cux review                              work waiting to be reviewed
   cux review status <candidate>           may this be proposed, and why not
+  cux integrate plan <candidate>          what would happen remotely (reads only)
   cux config show                         print current configuration
   cux config keys                         list every settable key
   cux config edit                         interactive settings editor
