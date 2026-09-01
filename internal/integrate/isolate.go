@@ -42,11 +42,31 @@ type Checkout struct {
 	tmp  string
 }
 
-// CheckoutAt creates a disposable worktree at a commit.
+// CheckoutAt creates a disposable checkout at a commit.
 //
-// repo is any directory inside the repository. The caller must call
-// Close, and should defer it: a leaked worktree stays registered in git
-// metadata pointing at a directory that may be gone.
+// # A local clone, not a linked worktree
+//
+// A worktree was the first design and it is the weaker one. Its `.git`
+// is a FILE pointing back into the author's repository, so the two
+// share object storage, refs and metadata -- and a reviewer's runtime
+// that decides to write anything git-shaped is writing into the
+// author's repository, which is exactly what this function exists to
+// prevent.
+//
+// `clone --local` hardlinks the objects, so it costs about what a
+// worktree does, and the result is an independent repository: its own
+// .git directory, its own refs, nothing shared that a confused reviewer
+// can reach. Close becomes a plain RemoveAll with no worktree
+// bookkeeping to leak.
+//
+// It also removed a stall. The first live cross-provider review pointed
+// a Codex runtime at a linked worktree; the model answered and the turn
+// never reached a terminal state. A worktree is an unusual repository
+// shape and cux has no reason to make a provider's runtime deal with
+// one when an ordinary clone is available -- that is a hypothesis about
+// the cause, but the change is right on its own terms.
+//
+// repo is any directory inside the repository. The caller must Close.
 func CheckoutAt(repo, sha string) (*Checkout, error) {
 	if sha == "" {
 		return nil, fmt.Errorf("integrate: cannot check out an unnamed commit")
@@ -63,28 +83,28 @@ func CheckoutAt(repo, sha string) (*Checkout, error) {
 		return nil, fmt.Errorf("integrate: temporary directory: %w", err)
 	}
 	dir := filepath.Join(tmp, "tree")
-	if out, err := work.RunGitForTest(repo, "worktree", "add", "--detach", "--quiet", dir, sha); err != nil {
+	if out, err := work.RunGitForTest(repo, "clone", "--local", "--no-checkout",
+		"--quiet", repo, dir); err != nil {
 		_ = os.RemoveAll(tmp)
-		return nil, fmt.Errorf("integrate: creating the review worktree: %v\n%s", err, out)
+		return nil, fmt.Errorf("integrate: cloning for review: %v\n%s", err, out)
+	}
+	if out, err := work.RunGitForTest(dir, "checkout", "--quiet", "--detach", sha); err != nil {
+		_ = os.RemoveAll(tmp)
+		return nil, fmt.Errorf("integrate: checking out %s for review: %v\n%s", short(sha), err, out)
 	}
 	return &Checkout{Dir: dir, Head: sha, repo: repo, tmp: tmp}, nil
 }
 
-// Close removes the worktree.
+// Close removes the checkout.
 //
-// --force because a reviewer may have dirtied it, which is exactly what
-// the isolation is for; prune afterwards so git keeps no record
-// pointing at a directory that is gone.
-//
-// Deletes ONLY what CheckoutAt created. Nothing here touches the
-// repository, the developer's tree, or any other worktree.
+// One RemoveAll, because a clone owns everything under it. Nothing here
+// touches the source repository -- there is no shared state left to
+// clean up, which is the other reason a clone beats a worktree.
 func (c *Checkout) Close() {
 	if c == nil {
 		return
 	}
-	_, _ = work.RunGitForTest(c.repo, "worktree", "remove", "--force", c.Dir)
 	_ = os.RemoveAll(c.tmp)
-	_, _ = work.RunGitForTest(c.repo, "worktree", "prune")
 }
 
 // Mergeable reports whether a candidate still merges into its target.

@@ -2693,7 +2693,7 @@
       "property": "A reviewer cannot edit the author's worktree",
       "file": "internal/integrate/isolate.go",
       "old": "\ttmp, err := os.MkdirTemp(\"\", \"cux-review-\")\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"integrate: temporary directory: %w\", err)\n\t}",
-      "new": "\treturn &Checkout{Dir: repo, Head: sha, repo: repo, tmp: \"\"}, nil\n\ttmp, err := os.MkdirTemp(\"\", \"cux-review-\")\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"integrate: temporary directory: %w\", err)\n\t}",
+      "new": "\treturn &Checkout{Dir: repo, Head: sha, repo: repo}, nil\n\ttmp, err := os.MkdirTemp(\"\", \"cux-review-\")\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"integrate: temporary directory: %w\", err)\n\t}",
       "packages": [
         "./internal/integrate/"
       ]
@@ -2702,8 +2702,8 @@
       "id": "S269",
       "property": "The review worktree is removed afterwards",
       "file": "internal/integrate/isolate.go",
-      "old": "\t_, _ = work.RunGitForTest(c.repo, \"worktree\", \"remove\", \"--force\", c.Dir)\n\t_ = os.RemoveAll(c.tmp)",
-      "new": "\t_ = c.Dir",
+      "old": "\t_ = os.RemoveAll(c.tmp)",
+      "new": "\t_ = c.tmp",
       "packages": [
         "./internal/integrate/"
       ]
