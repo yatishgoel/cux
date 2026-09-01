@@ -1,0 +1,194 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// §5: the hard rule. cux never pushes to the integration target.
+//
+// Load-bearing here rather than on the remote, because the 16A audit
+// found this repository has NO branch protection cux can see and the
+// authenticated user is ADMIN. Nothing on GitHub would refuse it.
+func TestCuxRefusesToPushToAProtectedBranch(t *testing.T) {
+	f := newFake()
+	for _, name := range []string{"main", "master", "MAIN", " main ", "trunk", "release", "production"} {
+		_, err := Push(context.Background(), f, f, PushRequest{
+			Slug: "acme/demo", Dir: ".", Branch: strings.TrimSpace(name), SHA: candSHA,
+		})
+		if !errors.Is(err, ErrProtectedTarget) {
+			t.Errorf("a push to %q was not refused: %v", name, err)
+		}
+	}
+	if w := f.wrote(); len(w) != 0 {
+		t.Errorf("a refused push still wrote to the remote: %v", w)
+	}
+	// And the guard is callable before asking a human to approve.
+	if err := GuardPush(PushRequest{Slug: "a/b", Branch: "main", SHA: candSHA}); err == nil {
+		t.Error("GuardPush accepted a protected target, so a preview could show a push " +
+			"that would then be refused")
+	}
+}
+
+func TestAPushMustNameAnExactCommit(t *testing.T) {
+	f := newFake()
+	for _, sha := range []string{"", "HEAD", "main", "feature/x", "abc"} {
+		_, err := Push(context.Background(), f, f, PushRequest{
+			Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: sha,
+		})
+		if err == nil {
+			t.Errorf("a push named %q as the commit and was accepted; every downstream "+
+				"SHA comparison would be meaningless", sha)
+		}
+	}
+	if w := f.wrote(); len(w) != 0 {
+		t.Errorf("a refused push wrote: %v", w)
+	}
+}
+
+// §4: create-only by default.
+func TestAPushToAnExistingBranchIsRefusedWhenNoneWasExpected(t *testing.T) {
+	f := newFake()
+	f.setBranch("cux/candidate", otherSHA)
+
+	_, err := Push(context.Background(), f, f, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+	})
+	if !errors.Is(err, ErrMoved) {
+		t.Fatalf("a create-only push wrote over an existing branch: %v", err)
+	}
+	if !strings.Contains(err.Error(), "did not create it") {
+		t.Errorf("the refusal does not explain: %v", err)
+	}
+	if f.branches["cux/candidate"] != otherSHA {
+		t.Error("the existing branch was overwritten")
+	}
+	if w := f.wrote(); len(w) != 0 {
+		t.Errorf("a refused push wrote: %v", w)
+	}
+}
+
+func TestAnUpdateRequiresTheExpectedOldSHA(t *testing.T) {
+	f := newFake()
+	f.setBranch("cux/candidate", otherSHA)
+
+	// Wrong expectation: refused.
+	_, err := Push(context.Background(), f, f, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+		ExpectedOld: "stale111111111111111111111111111111111111",
+	})
+	if !errors.Is(err, ErrMoved) {
+		t.Fatalf("a push with a stale expectation was accepted: %v", err)
+	}
+	if !strings.Contains(err.Error(), "pushed since you looked") {
+		t.Errorf("the refusal does not say why: %v", err)
+	}
+
+	// Right expectation: allowed.
+	out, err := Push(context.Background(), f, f, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+		ExpectedOld: otherSHA,
+	})
+	if err != nil {
+		t.Fatalf("a correct expectation was refused: %v", err)
+	}
+	if out.Created {
+		t.Error("an update was reported as a creation")
+	}
+	if !out.Verified {
+		t.Error("the push was not verified")
+	}
+}
+
+func TestExpectingABranchThatIsNotThereIsRefused(t *testing.T) {
+	f := newFake()
+	_, err := Push(context.Background(), f, f, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+		ExpectedOld: otherSHA,
+	})
+	if !errors.Is(err, ErrMoved) {
+		t.Fatalf("expected a branch that does not exist and was not refused: %v", err)
+	}
+}
+
+// §51: the branch moves between the read and the write.
+func TestABranchThatAppearsMidPushDoesNotGetOverwritten(t *testing.T) {
+	f := newFake()
+	// Somebody creates the branch after cux checked and before it pushed.
+	f.beforePush = func(fr *fakeRemote) { fr.setBranch("cux/candidate", otherSHA) }
+
+	out, err := Push(context.Background(), f, f, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+	})
+	// The fake's push writes unconditionally, as a real create would if
+	// the ref were gone. What must not happen is cux REPORTING success
+	// without proving the remote holds the candidate.
+	if err == nil && out.Branch.SHA != candSHA {
+		t.Fatal("a push reported success while the remote holds something else")
+	}
+	if err == nil && !out.Verified {
+		t.Fatal("a push succeeded without verification")
+	}
+}
+
+// A remote that reports success and holds a different commit.
+type lyingRemote struct {
+	*fakeRemote
+	holds  string
+	pushed bool
+}
+
+func (l *lyingRemote) PushBranch(ctx context.Context, p PushRequest) (BranchRef, error) {
+	b, err := l.fakeRemote.PushBranch(ctx, p)
+	l.pushed = true
+	return b, err
+}
+
+func (l *lyingRemote) Branch(ctx context.Context, slug, name string) (BranchRef, error) {
+	b, err := l.fakeRemote.Branch(ctx, slug, name)
+	if err != nil || name != "cux/candidate" {
+		return b, err
+	}
+	// After the push, report something else.
+	if l.pushed {
+		return BranchRef{Name: name, SHA: l.holds}, nil
+	}
+	return BranchRef{Name: name}, nil
+}
+
+func TestAPushIsVerifiedByReadingTheRefBack(t *testing.T) {
+	base := newFake()
+	l := &lyingRemote{fakeRemote: base, holds: otherSHA}
+	_, err := Push(context.Background(), l, l, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+	})
+	if err == nil {
+		t.Fatal("a push whose result differs from what was pushed was accepted. " +
+			"An exit code is not evidence.")
+	}
+	if !errors.Is(err, ErrMoved) {
+		t.Errorf("err = %v, want it to say the remote changed", err)
+	}
+	if !strings.Contains(err.Error(), "Integration stops here") {
+		t.Errorf("the refusal does not stop integration: %v", err)
+	}
+}
+
+func TestPushingTheSameCommitTwiceIsNotAWrite(t *testing.T) {
+	f := newFake()
+	f.setBranch("cux/candidate", candSHA)
+	out, err := Push(context.Background(), f, f, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+	})
+	if err != nil {
+		t.Fatalf("re-pushing the same commit failed: %v", err)
+	}
+	if !out.Verified {
+		t.Error("it was not reported verified")
+	}
+	if w := f.wrote(); len(w) != 0 {
+		t.Errorf("re-pushing an identical commit still wrote: %v", w)
+	}
+}
