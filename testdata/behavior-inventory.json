@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 15,
+  "phase": 16,
   "counts": {
-    "INTENDED": 830,
+    "INTENDED": 865,
     "LEGACY-CONTRACT": 8,
     "UNRESOLVED": 7
   },
@@ -6831,6 +6831,286 @@
       "test": "internal/integrate.TestTheFirstLiveCrossProviderReview",
       "source": "integrate.BuildReviewPack",
       "future_phase": 15
+    },
+    {
+      "id": "REM-001",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestCuxRefusesToPushToAProtectedBranch",
+      "source": "remote.guardPush",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-002",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAPushMustNameAnExactCommit",
+      "source": "remote.guardPush",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-003",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAPushToAnExistingBranchIsRefusedWhenNoneWasExpected",
+      "source": "remote.Push",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-004",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAnUpdateRequiresTheExpectedOldSHA",
+      "source": "remote.Push",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-005",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAPushIsVerifiedByReadingTheRefBack",
+      "source": "remote.Push",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-006",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestPushingTheSameCommitTwiceIsNotAWrite",
+      "source": "remote.Push",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-007",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestThePushCommandNeverForcesWithoutALease",
+      "source": "remote.pushArgs",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-008",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestChecksFromOneCommitCannotSatisfyAnother",
+      "source": "remote.Checks.FreshFor",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-009",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestChecksFromOneCommitCannotSatisfyAnother",
+      "source": "remote.Checks.FreshFor",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-010",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAnUnfamiliarConclusionIsNotAPass",
+      "source": "remote.conclusionOf",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-011",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestCancelledBlocks",
+      "source": "remote.CheckConclusion.Blocking",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-012",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestPendingIsNeitherPassNorFail",
+      "source": "remote.Checks.Pending",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-013",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestUnknownRequirementsAreVisible",
+      "source": "remote.Checks.RequirementsKnown",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-014",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAnEmptyStatusSetContributesNothing",
+      "source": "remote.GH.ChecksFor",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-015",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestApprovalIsInvalidatedByEveryFactItRestedOn",
+      "source": "remote.MergePreview.computeFingerprint",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-016",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestApprovalIsInvalidatedByEveryFactItRestedOn",
+      "source": "remote.Merge",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-017",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAHeadThatMovesBetweenTheFingerprintAndTheWriteIsCaught",
+      "source": "remote.Merge",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-018",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestATamperedPreviewIsRefused",
+      "source": "remote.Merge",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-019",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAClosedPullRequestIsNotMerged",
+      "source": "remote.Merge",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-020",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAnApiSuccessDoesNotCountAsIntegration",
+      "source": "remote.verifyMerged",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-021",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestATargetThatDidNotMoveIsNotAnIntegration",
+      "source": "remote.verifyMerged",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-022",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAWrongResultingTargetIsRefused",
+      "source": "remote.verifyMerged",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-023",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestAMergeCommitKeepsTheHeadReachable",
+      "source": "remote.MergeMethod.PreservesHeadSHA",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-024",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestRemoteErrorsDoNotCarryResponseBodies",
+      "source": "remote.classify",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-025",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/remote.TestRemoteFailuresAreClassified",
+      "source": "remote.classify",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-026",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestALocallyBlockedCandidateGetsNoRemoteSteps",
+      "source": "propose.Build",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-027",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestAPullRequestProposingAnotherCommitIsNotAdopted",
+      "source": "propose.Build",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-028",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestAPullRequestTargetingAnotherBranchIsNotAdopted",
+      "source": "propose.Build",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-029",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestABranchHoldingAnotherCommitBlocks",
+      "source": "propose.Build",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-030",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestFailingChecksStopRatherThanMerge",
+      "source": "propose.nextStep",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-031",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestBranchOwnershipIsLegible",
+      "source": "propose.OwnedByCux",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-032",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestTheTitleComesFromTheObjective",
+      "source": "propose.Title",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-033",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestTheBodyCarriesFactsAndNothingElse",
+      "source": "propose.Body",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-034",
+      "area": "propose",
+      "classification": "INTENDED",
+      "test": "internal/propose.TestBuildOnlyReadsTheRemote",
+      "source": "propose.Build",
+      "future_phase": 16
+    },
+    {
+      "id": "REM-035",
+      "area": "remote",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestGitHubStaysInTheRemoteAdapter",
+      "source": "remote.GH",
+      "future_phase": 16
     }
   ]
 }

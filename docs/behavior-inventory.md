@@ -895,6 +895,41 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | INTEG-033 | integrate | A corrupt or future-versioned candidate store is refused, not reset | INTENDED | `integrate.decode` | `internal/integrate.TestACorruptCandidateStoreIsRefusedRatherThanReset` | 15 | Starting over would erase every reviewed candidate. |
 | INTEG-034 | integrate | The candidate store is not world-readable | INTENDED | `integrate.Store.Update` | `internal/integrate.TestTheStoreIsPrivateToTheUser` | 15 |  |
 | INTEG-035 | integrate | The first live cross-provider review found the bug | INTENDED | `integrate.BuildReviewPack` | `internal/integrate.TestTheFirstLiveCrossProviderReview` | 15 | Codex reviewing work attributed to Claude, in an isolated clone, reported the off-by-one. The harness reads the rollout's agent_message records, because thread/read echoes the prompt and the first version asserted on its own text. |
+| REM-001 | remote | cux never pushes to the integration target | INTENDED | `remote.guardPush` | `internal/remote.TestCuxRefusesToPushToAProtectedBranch` | 16 | The 16A audit found branch protection unreadable (403 on a private repo on this plan) and the user is ADMIN, so nothing on GitHub would refuse it. The rule is cux's own. |
+| REM-002 | remote | A push names an exact commit, never a branch | INTENDED | `remote.guardPush` | `internal/remote.TestAPushMustNameAnExactCommit` | 16 | A branch name where a commit belongs makes every downstream SHA comparison meaningless. |
+| REM-003 | remote | An existing remote branch is not overwritten | INTENDED | `remote.Push` | `internal/remote.TestAPushToAnExistingBranchIsRefusedWhenNoneWasExpected` | 16 | Thirteen pre-existing remote branches, so a collision is not hypothetical. |
+| REM-004 | remote | An update requires the expected old SHA | INTENDED | `remote.Push` | `internal/remote.TestAnUpdateRequiresTheExpectedOldSHA` | 16 |  |
+| REM-005 | remote | A push is verified by reading the ref back | INTENDED | `remote.Push` | `internal/remote.TestAPushIsVerifiedByReadingTheRefBack` | 16 | An exit code is not evidence. A push reporting success while the remote holds something else stops integration. |
+| REM-006 | remote | Re-pushing an identical commit is not a write | INTENDED | `remote.Push` | `internal/remote.TestPushingTheSameCommitTwiceIsNotAWrite` | 16 | Checked before the create-only refusal, so retrying after a partial failure is possible rather than refused forever. |
+| REM-007 | remote | A force push always carries a lease naming the expected commit | INTENDED | `remote.pushArgs` | `internal/remote.TestThePushCommandNeverForcesWithoutALease` | 16 | Extracted into its own function because the arguments ARE the safety property: inline, a sabotage swapping the lease for a bare --force survived the whole suite. |
+| REM-008 | remote | CI from one commit cannot satisfy another | INTENDED | `remote.Checks.FreshFor` | `internal/remote.TestChecksFromOneCommitCannotSatisfyAnother` | 16 | The branch name is identical in both cases, which is how this goes wrong in real life. |
+| REM-009 | remote | Check runs about another commit are not fresh | INTENDED | `remote.Checks.FreshFor` | `internal/remote.TestChecksFromOneCommitCannotSatisfyAnother` | 16 | Checks.SHA records what an adapter ASKED about, not what ran; a test found a Checks whose runs were all about another commit reporting itself fresh. |
+| REM-010 | remote | An unfamiliar CI conclusion is not a pass | INTENDED | `remote.conclusionOf` | `internal/remote.TestAnUnfamiliarConclusionIsNotAPass` | 16 | A future GitHub adding a conclusion must not silently satisfy a merge gate. |
+| REM-011 | remote | A cancelled check blocks | INTENDED | `remote.CheckConclusion.Blocking` | `internal/remote.TestCancelledBlocks` | 16 | Somebody stopped that run; treating it as neutral lets a merge proceed on a run nobody finished. |
+| REM-012 | remote | Pending is neither a pass nor a failure | INTENDED | `remote.Checks.Pending` | `internal/remote.TestPendingIsNeitherPassNorFail` | 16 |  |
+| REM-013 | remote | Unknown required checks are visible and block | INTENDED | `remote.Checks.RequirementsKnown` | `internal/remote.TestUnknownRequirementsAreVisible` | 16 | Unreadable on this repository, so the zero value must be the conservative one. |
+| REM-014 | remote | An empty commit-status list contributes nothing, not a pending | INTENDED | `remote.GH.ChecksFor` | `internal/remote.TestAnEmptyStatusSetContributesNothing` | 16 | The audit observed the combined-status endpoint reporting pending with zero entries for a commit whose CI had finished; an adapter believing it would wait forever. |
+| REM-015 | remote | A merge approval is invalidated by every fact it rested on | INTENDED | `remote.MergePreview.computeFingerprint` | `internal/remote.TestApprovalIsInvalidatedByEveryFactItRestedOn` | 16 | Head, target, method, check names, check state, requirement knowability and branch deletion — each with a test that changes it and expects a refusal naming what moved. |
+| REM-016 | remote | The remote is re-read immediately before merging | INTENDED | `remote.Merge` | `internal/remote.TestApprovalIsInvalidatedByEveryFactItRestedOn` | 16 | Time passes between a preview and an approval. |
+| REM-017 | remote | A head that moves between the fingerprint and the write is caught | INTENDED | `remote.Merge` | `internal/remote.TestAHeadThatMovesBetweenTheFingerprintAndTheWriteIsCaught` | 16 | The window the fingerprint cannot cover: it is built from the first read, and the second read is the only thing that sees a later move. |
+| REM-018 | remote | A merge requires an approved, untampered preview | INTENDED | `remote.Merge` | `internal/remote.TestATamperedPreviewIsRefused` | 16 |  |
+| REM-019 | remote | A closed pull request is not merged | INTENDED | `remote.Merge` | `internal/remote.TestAClosedPullRequestIsNotMerged` | 16 |  |
+| REM-020 | remote | An API result does not count as a merge | INTENDED | `remote.verifyMerged` | `internal/remote.TestAnApiSuccessDoesNotCountAsIntegration` | 16 |  |
+| REM-021 | remote | A target that did not move is not an integration | INTENDED | `remote.verifyMerged` | `internal/remote.TestATargetThatDidNotMoveIsNotAnIntegration` | 16 |  |
+| REM-022 | remote | A squash is verified by its merge commit, not SHA equality | INTENDED | `remote.verifyMerged` | `internal/remote.TestAWrongResultingTargetIsRefused` | 16 | Observed: PR #162's head was aa331fb and main became 3024104. Demanding equality would fail every correct squash. |
+| REM-023 | remote | Only a merge commit preserves the head SHA | INTENDED | `remote.MergeMethod.PreservesHeadSHA` | `internal/remote.TestAMergeCommitKeepsTheHeadReachable` | 16 |  |
+| REM-024 | remote | A remote's own text never reaches an error string | INTENDED | `remote.classify` | `internal/remote.TestRemoteErrorsDoNotCarryResponseBodies` | 16 | #101's lesson applied before it could happen again. The unclassified path is tested too, because that is where a leak would hide. |
+| REM-025 | remote | Remote failures are classified into eight categories | INTENDED | `remote.classify` | `internal/remote.TestRemoteFailuresAreClassified` | 16 | 'GitHub failed' is not a diagnosis. |
+| REM-026 | propose | A locally blocked candidate gets no remote steps | INTENDED | `propose.Build` | `internal/propose.TestALocallyBlockedCandidateGetsNoRemoteSteps` | 16 | Remote CI must never erase a failed local required check, and the cheapest way to honour that is to publish nothing. |
+| REM-027 | propose | A pull request proposing another commit is not adopted | INTENDED | `propose.Build` | `internal/propose.TestAPullRequestProposingAnotherCommitIsNotAdopted` | 16 |  |
+| REM-028 | propose | A pull request targeting another branch is not adopted | INTENDED | `propose.Build` | `internal/propose.TestAPullRequestTargetingAnotherBranchIsNotAdopted` | 16 |  |
+| REM-029 | propose | A branch holding another commit blocks | INTENDED | `propose.Build` | `internal/propose.TestABranchHoldingAnotherCommitBlocks` | 16 |  |
+| REM-030 | propose | Pending, absent or failing CI does not reach merge | INTENDED | `propose.nextStep` | `internal/propose.TestFailingChecksStopRatherThanMerge` | 16 |  |
+| REM-031 | propose | Branch ownership is a naming convention cux controls | INTENDED | `propose.OwnedByCux` | `internal/propose.TestBranchOwnershipIsLegible` | 16 | cux deletes nothing it did not create. |
+| REM-032 | propose | The pull request title is derived from the objective | INTENDED | `propose.Title` | `internal/propose.TestTheTitleComesFromTheObjective` | 16 | An agent that writes its own title can write a misleading one, and reviewers scan titles. |
+| REM-033 | propose | The pull request body carries facts, not the author's account | INTENDED | `propose.Body` | `internal/propose.TestTheBodyCarriesFactsAndNothingElse` | 16 | A PR body is where cux states what it checked; putting an asserted summary there would dress it as verification. |
+| REM-034 | propose | A plan reads the remote and mutates nothing | INTENDED | `propose.Build` | `internal/propose.TestBuildOnlyReadsTheRemote` | 16 | Proved structurally: the test supplies a Reader, so there is no Writer to call. |
+| REM-035 | remote | GitHub stays inside the remote adapter | INTENDED | `remote.GH` | `internal/audit.TestGitHubStaysInTheRemoteAdapter` | 16 | A code host is not an AI provider, and the local vocabulary must work without one. internal/updater is exempt: release distribution is a different concern (#86). |
 
 ---
 
@@ -902,10 +937,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 830 |
+| INTENDED | 865 |
 | LEGACY-CONTRACT | 8 |
 | UNRESOLVED | 7 |
-| **Total** | **845** |
+| **Total** | **880** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
