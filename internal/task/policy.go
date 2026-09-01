@@ -254,22 +254,63 @@ func Decide(in Inputs) Decision {
 // §49: assigning a task to another vendor is not approval to send that
 // vendor the project's context. The two decisions are separate and this
 // is where they stay separate.
+//
+// # Why the EVENT LOG and not the lineage
+//
+// The first version looked at Task.Lineage, and at the current owner's
+// provider as a second check. Both were wrong, in different ways.
+//
+// The owner check was unreachable: an owned task returns early as
+// not-for-reassignment, and a finished one returns early as finished,
+// so by the time this runs the owner field is either empty or on a
+// terminal task. Dead code that looks like a safety net is worse than
+// none, because the next reader assumes the case is handled.
+//
+// The lineage check missed the common case. A transition is recorded
+// for a transfer; a plain claim-then-release records none. So a task
+// that Claude picked up, worked on and released had an empty lineage,
+// and moving it to Codex would have been treated as brand new -- when
+// Claude had in fact already been given the project's context for it.
+//
+// The event log does record every claim, with the session that made it,
+// and a session carries its provider. That is the honest answer to
+// "has this task's context been to another vendor before", and it is
+// the question §49 is actually about.
 func needsApproval(in Inputs, c Candidate) bool {
 	if in.CrossProviderApproved {
 		return false
 	}
-	// A task that has already run somewhere else and is moving vendor
-	// carries context with it; a brand-new task does not.
-	for _, tr := range in.Task.Lineage {
-		if tr.To.Provider != provider.Unknown && tr.To.Provider != c.Provider {
+	for _, p := range providersSeen(in.Task) {
+		if p != c.Provider {
 			return true
 		}
 	}
-	if in.Task.Owner.Session.Provider != provider.Unknown &&
-		in.Task.Owner.Session.Provider != c.Provider {
-		return true
-	}
 	return false
+}
+
+// providersSeen is every vendor this task has already been handed to.
+func providersSeen(t Task) []provider.ID {
+	seen := map[provider.ID]bool{}
+	add := func(p provider.ID) {
+		if p != provider.Unknown {
+			seen[p] = true
+		}
+	}
+	for _, e := range t.Events {
+		add(e.Session.Provider)
+	}
+	for _, tr := range t.Lineage {
+		add(tr.From.Provider)
+		add(tr.To.Provider)
+	}
+	add(t.Owner.Session.Provider)
+
+	out := make([]provider.ID, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }
 
 func unmetDependency(in Inputs) (string, bool) {

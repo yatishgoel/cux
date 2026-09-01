@@ -2342,7 +2342,7 @@
       "id": "S233",
       "property": "A cross-vendor move needs approval",
       "file": "internal/task/policy.go",
-      "old": "\tif in.Task.Owner.Session.Provider != provider.Unknown &&\n\t\tin.Task.Owner.Session.Provider != c.Provider {\n\t\treturn true\n\t}\n\treturn false",
+      "old": "\tfor _, p := range providersSeen(in.Task) {\n\t\tif p != c.Provider {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false",
       "new": "\treturn false",
       "packages": [
         "./internal/task/"
@@ -2373,7 +2373,7 @@
       "property": "A next action is closed by link, not by resemblance",
       "file": "internal/task/memory.go",
       "old": "\tif done.FromMemory == \"\" {\n\t\treturn done, nil\n\t}",
-      "new": "\tif done.FromMemory == \"\" {\n\t\tif all, err := ms.Entries(); err == nil {\n\t\t\tfor _, e := range all {\n\t\t\t\tif e.Kind == memory.KindNextAction && strings.Contains(e.Text, done.Title[:4]) {\n\t\t\t\t\t_, _ = ms.Complete(e.ID)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\treturn done, nil\n\t}",
+      "new": "\tif done.FromMemory == \"\" {\n\t\tif all, err := ms.Entries(); err == nil {\n\t\t\tfor _, e := range all {\n\t\t\t\tif e.Kind == memory.KindNextAction && len(done.Title) > 4 && e.Text[:4] == done.Title[:4] {\n\t\t\t\t\t_, _ = ms.Complete(e.ID)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\treturn done, nil\n\t}",
       "packages": [
         "./internal/task/"
       ]

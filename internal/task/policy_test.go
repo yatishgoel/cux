@@ -229,3 +229,55 @@ func TestADecisionCarriesNoCredentialShapedText(t *testing.T) {
 		}
 	}
 }
+
+// The case the first version missed: claimed, released, then reassigned.
+//
+// A plain claim-then-release records no transition, so a lineage-based
+// check saw a brand-new task -- while Claude had already been given the
+// project's context for it.
+func TestATaskThatWasWorkedOnAndReleasedStillNeedsApprovalToChangeVendor(t *testing.T) {
+	isolate(t)
+	s := openStore(t, projA)
+	created := mustCreate(t, s, "investigate the retry path")
+	claude := sess(provider.Claude, "c1")
+
+	held, err := s.Claim(created.ID, created.Version, Owner{Session: claude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	released, err := s.Release(created.ID, held.Version, claude, "ran out of quota")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(released.Lineage) != 0 {
+		t.Fatal("this test assumes a plain claim/release records no transition; " +
+			"if that changed, the case it covers may have moved")
+	}
+
+	d := Decide(Inputs{Task: released, Candidates: []Candidate{cand(provider.Codex, "a", true, 0.9)}})
+	if !d.RequiresApproval {
+		t.Error("a task Claude had already worked on was moved to Codex without " +
+			"approval, because releasing it left no transition behind")
+	}
+	// Back to the same vendor needs nothing new.
+	d = Decide(Inputs{Task: released, Candidates: []Candidate{cand(provider.Claude, "a", true, 0.9)}})
+	if d.RequiresApproval {
+		t.Error("returning a task to the vendor that already had it demanded approval")
+	}
+}
+
+func TestProvidersSeenCoversClaimsTransfersAndTheCurrentOwner(t *testing.T) {
+	tk := Task{
+		ID: "t", Title: "x",
+		Events:  []Event{{Kind: EventClaimed, Session: sess(provider.Claude, "c1")}},
+		Lineage: []work.Transition{{To: sess(provider.Codex, "x1")}},
+	}
+	got := providersSeen(tk)
+	if len(got) != 2 {
+		t.Fatalf("providersSeen = %v, want both vendors", got)
+	}
+	// Deterministic order, so a reason string built from it is stable.
+	if got[0] > got[1] {
+		t.Errorf("providersSeen is not sorted: %v", got)
+	}
+}
