@@ -98,6 +98,8 @@ var knownSubcommands = map[string]bool{
 	"--help":          true,
 	"-h":              true,
 	"memory":          true,
+	"tasks":           true,
+	"task":            true,
 	"remember":        true,
 	"version":         true,
 	"--version":       true,
@@ -160,6 +162,8 @@ func main() {
 		cmdHistory(rest)
 	case "memory":
 		cmdMemory(rest)
+	case "tasks", "task":
+		cmdTasks(rest)
 	case "remember":
 		cmdRemember(rest)
 	case "config":
@@ -2241,6 +2245,9 @@ USAGE
   cux remember "..." [--kind K]           record something about this project
   cux memory                              what cux remembers about this workspace
   cux memory pack                         what a new session would be told
+  cux tasks                               what needs doing and who owns it
+  cux tasks add "..." [--from <mem-id>]   create or promote a task
+  cux tasks assign <id>                   ask cux who should take it
   cux config show                         print current configuration
   cux config keys                         list every settable key
   cux config edit                         interactive settings editor

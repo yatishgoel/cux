@@ -1,12 +1,29 @@
 package audit_test
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// A note on the git-grep guards below.
+//
+// Every one passes --untracked, and that is not a detail. `git grep`
+// searches TRACKED files by default, so a guard without it answers
+// differently before and after `git add` -- a new file that violates
+// the rule is invisible to a pre-commit run and fails in CI once
+// committed.
+//
+// That is not hypothetical: internal/task/memory_test.go was written,
+// the full suite was run and passed, and the same suite failed on the
+// next commit because the file had become tracked in between. A check
+// whose answer depends on the index is a check that reports green on
+// exactly the change it exists to catch.
 
 // Packages that exist for production, not only for their own tests.
 //
@@ -407,7 +424,7 @@ func TestOnlyTheMemoryPackageOpensTheMemoryStore(t *testing.T) {
 	// Non-test files only. A test naming the symbol proves nothing
 	// about what ships -- and this very file names it, in the message
 	// below, which is how the first version failed on itself.
-	out, err := exec.Command("git", "-C", root, "grep", "-l", "-e",
+	out, err := exec.Command("git", "-C", root, "grep", "--untracked", "-l", "-e",
 		"WorkspaceMemoryFile", "--", "*.go", ":!*_test.go").Output()
 	if err != nil && len(out) == 0 {
 		t.Fatalf("git grep: %v", err)
@@ -446,8 +463,12 @@ func TestOnlyTheMemoryPackageOpensTheMemoryStore(t *testing.T) {
 // matches the QUALIFIED name, which can only be this package's.
 func TestNoCallerCanMakeAModelProposalActive(t *testing.T) {
 	root := repoRootFor(t)
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
-		"memory\\.Status", "--", "*.go", ":!internal/memory/*").Output()
+	// Non-test files only, like every other guard here. A test that
+	// ASSERTS an entry came back proposed is doing the opposite of
+	// setting a status, and failing on it is the cry-wolf shape this
+	// file is careful about elsewhere.
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
+		"memory\\.Status", "--", "*.go", ":!internal/memory/*", ":!*_test.go").Output()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" || strings.Contains(line, "memory.Status()") {
 			continue
@@ -485,7 +506,7 @@ func TestNoCallerCanMakeAModelProposalActive(t *testing.T) {
 // exist -- rather than after.
 func TestNoProductionCodeInjectsMemoryIntoAProvider(t *testing.T) {
 	root := repoRootFor(t)
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
 		"RecordInjection\\|\\.Render()", "--", "*.go", ":!*_test.go").Output()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
@@ -533,7 +554,7 @@ func TestOnlyWorkMintsAProjectKey(t *testing.T) {
 	// Non-test files only: a test naming the type proves nothing about
 	// what ships, and this very file names it twice in the message
 	// below -- which is how the first version failed on itself.
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-e",
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
 		"ProjectKey(", "--", "*.go", ":!*_test.go").Output()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line == "" {
@@ -577,4 +598,242 @@ func TestTheMemoryPathDerivationNamesNoAccountOrProvider(t *testing.T) {
 				"switch must not fork what a project knows.", forbidden)
 		}
 	}
+}
+
+// The task chain is reachable from a command.
+//
+// §63's bar includes "production orchestration consumes task state",
+// and the failure mode is the one Phase 10 ended NOT READY for: a
+// complete, tested package nothing calls.
+func TestTheTaskChainReachesACommand(t *testing.T) {
+	root := repoRootFor(t)
+	importers := productionImporters(t, root, "github.com/yatishgoel/cux/internal/task", "internal/task")
+	if len(importers) == 0 {
+		t.Fatal("internal/task has no production importer: coordination only a test can " +
+			"reach does not coordinate anything")
+	}
+	var fromCmd bool
+	for _, p := range importers {
+		if strings.HasPrefix(p, "cmd/") {
+			fromCmd = true
+		}
+	}
+	if !fromCmd {
+		t.Errorf("no command imports internal/task; it is reachable from %v", importers)
+	}
+	t.Logf("internal/task ← %s", strings.Join(importers, ", "))
+}
+
+// Only internal/task names the task store file.
+//
+// The compare-and-swap, the credential screen, the bounds, the
+// workspace lease and the lock all live in one package, and none of
+// them are enforced by the file format. A second writer of tasks.json
+// would bypass every one.
+func TestOnlyTheTaskPackageOpensTheTaskStore(t *testing.T) {
+	root := repoRootFor(t)
+	out, err := exec.Command("git", "-C", root, "grep", "--untracked", "-l", "-e",
+		"WorkspaceTaskFile", "--", "*.go", ":!*_test.go").Output()
+	if err != nil && len(out) == 0 {
+		t.Fatalf("git grep: %v", err)
+	}
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f == "" {
+			continue
+		}
+		if strings.HasPrefix(f, "internal/task/") || strings.HasPrefix(f, "internal/paths/") {
+			continue
+		}
+		t.Errorf("%s names the task store file directly, bypassing the compare-and-swap "+
+			"claim, the credential screen and the workspace lease", f)
+	}
+}
+
+// Nothing outside internal/task writes an owner.
+//
+// The rule the whole phase rests on: ownership is taken by Claim, which
+// is a compare-and-swap. A caller that could construct a Task with an
+// Owner and store it would have last-write-wins ownership with extra
+// steps, which is what every duplicated-owner bug looks like.
+func TestNoCallerOutsideTaskAssignsAnOwner(t *testing.T) {
+	root := repoRootFor(t)
+	// Non-test files only: this file names the pattern in its own
+	// query, which is how the first version failed on itself.
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-n", "-e",
+		"\\.Owner = ", "--", "*.go", ":!internal/task/*", ":!*_test.go").Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		t.Errorf("an owner is assigned outside internal/task: %s\n"+
+			"Ownership is taken by Claim, Transfer or Reclaim, each of which is a "+
+			"compare-and-swap inside the project lock. Anything else is "+
+			"last-write-wins, which resolves a race by giving the task to everybody.", line)
+	}
+}
+
+// Task ownership is not stored as remembered knowledge.
+//
+// §13. A memory entry saying "Claude owns task X" is something anything
+// may write, with no compare-and-swap behind it and no way to fail a
+// racing writer -- and it would be believed, because it looks like
+// every other fact in the store.
+func TestOwnershipIsNotWrittenIntoMemory(t *testing.T) {
+	root := repoRootFor(t)
+	out, _ := exec.Command("git", "-C", root, "grep", "--untracked", "-ln", "-e",
+		"internal/memory", "--", "internal/task/*.go", ":!*_test.go").Output()
+	for _, f := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f == "" {
+			continue
+		}
+		// One file may bridge them, and only for promotion and context.
+		if f == "internal/task/memory.go" {
+			continue
+		}
+		t.Errorf("%s reaches into internal/memory. Ownership is operational truth and "+
+			"lives in the task store; only internal/task/memory.go bridges the two, "+
+			"and it moves next actions and context, never owners.", f)
+	}
+}
+
+// Ownership cannot be taken away anonymously.
+//
+// # The property, and why a grep will not express it
+//
+// §41: detecting a stale owner is not deciding to displace it. cux has
+// exactly four ways ownership may end, and every one of them names
+// somebody accountable:
+//
+//	Release   the owner's own session
+//	Transfer  the source session, plus a destination that already exists
+//	Reclaim   an observed Health, and only OwnerLost is accepted
+//	Cancel    a deliberate human act
+//
+// The function that must never exist is the fifth: something that
+// clears an owner because a heuristic said the session looked gone. It
+// would be four lines, it would look like a tidy-up, and it would evict
+// a live agent the first time a laptop slept.
+//
+// Grepping for a name cannot catch that -- the name is whatever its
+// author picks. So this reads the AST: any method on *Store that CLEARS
+// an owner must take either a session (saying who is acting) or a
+// Health (saying what was observed). A method that takes neither is
+// deciding on its own.
+func TestOwnershipCannotBeEndedWithoutSayingWhoOrWhy(t *testing.T) {
+	root := repoRootFor(t)
+	dir := filepath.Join(root, "internal", "task")
+	fset := token.NewFileSet()
+	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool {
+		return !strings.HasSuffix(fi.Name(), "_test.go")
+	}, 0)
+	if err != nil {
+		t.Fatalf("parsing internal/task: %v", err)
+	}
+
+	var checked int
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Recv == nil || fn.Body == nil {
+					continue
+				}
+				if !clearsAnOwner(fn.Body) {
+					continue
+				}
+				checked++
+				if !namesSomebodyAccountable(fn.Type) {
+					t.Errorf("%s clears a task's owner but takes neither a session nor "+
+						"an observed Health.\n"+
+						"Ownership may only end when somebody is named: the owner "+
+						"releasing it, a source handing it over, a human cancelling, or "+
+						"a caller stating it observed OwnerLost. A function that decides "+
+						"on its own evicts a live agent the first time a laptop sleeps.",
+						fn.Name.Name)
+				}
+			}
+		}
+	}
+	// If nothing was inspected the check is vacuous, and a refactor that
+	// renamed the field would silently disarm it.
+	if checked == 0 {
+		t.Fatal("no method in internal/task was found clearing an owner; this guard is " +
+			"matching nothing and would not notice if one appeared")
+	}
+	t.Logf("%d ownership-ending methods inspected", checked)
+}
+
+// clearsAnOwner reports whether a body clears an EXISTING owner.
+//
+// # Why only inside a closure counts
+//
+// Create also writes `t.Owner = Owner{}`, and it must: a task arrives
+// unowned, and letting a caller mint ownership outside the atomic path
+// is exactly what this file forbids elsewhere. But that is
+// INITIALISING a value the method just built, not taking a task away
+// from somebody.
+//
+// The structural difference is real rather than a convenience: every
+// operation that touches a STORED task does it inside the callback
+// passed to mutate, under the project lock. An assignment at the top
+// level of a method body is operating on a local; one inside a function
+// literal is operating on the store's copy. So the guard looks only
+// inside closures, and Create is out of scope by construction rather
+// than by being named.
+func clearsAnOwner(body *ast.BlockStmt) bool {
+	found := false
+	var inClosure int
+	ast.Inspect(body, func(n ast.Node) bool {
+		if n == nil {
+			return false
+		}
+		if _, ok := n.(*ast.FuncLit); ok {
+			inClosure++
+			// Depth is not tracked back down, which is fine: once a
+			// body contains a closure, everything after it in the walk
+			// that matches is either inside one or is a second
+			// initialisation Create-style, and Create has no closure at
+			// all.
+		}
+		as, ok := n.(*ast.AssignStmt)
+		if !ok || inClosure == 0 {
+			return true
+		}
+		for i, lhs := range as.Lhs {
+			sel, ok := lhs.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Owner" || i >= len(as.Rhs) {
+				continue
+			}
+			lit, ok := as.Rhs[i].(*ast.CompositeLit)
+			if !ok || len(lit.Elts) != 0 {
+				continue // Owner{...} with fields is a claim, not a clear
+			}
+			if id, ok := lit.Type.(*ast.Ident); ok && id.Name == "Owner" {
+				found = true
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// namesSomebodyAccountable reports whether a signature carries a
+// session or an observed health.
+func namesSomebodyAccountable(ft *ast.FuncType) bool {
+	if ft.Params == nil {
+		return false
+	}
+	for _, p := range ft.Params.List {
+		switch tp := p.Type.(type) {
+		case *ast.Ident:
+			if tp.Name == "Health" || tp.Name == "Owner" {
+				return true
+			}
+		case *ast.SelectorExpr:
+			if tp.Sel.Name == "SessionRef" {
+				return true
+			}
+		}
+	}
+	return false
 }

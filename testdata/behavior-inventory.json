@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 13,
+  "phase": 14,
   "counts": {
-    "INTENDED": 749,
+    "INTENDED": 795,
     "LEGACY-CONTRACT": 8,
     "UNRESOLVED": 7
   },
@@ -6183,6 +6183,374 @@
       "test": "internal/inventory.TestAMarkerIsJudgedStaleOnlyWhenNothingOwnsIt",
       "source": "inventory.TestNoSabotageIsInTheTreeRightNow",
       "future_phase": 13
+    },
+    {
+      "id": "TASK-001",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestTwoSessionsRacingForOneTaskProduceExactlyOneOwner",
+      "source": "task.Store.Claim",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-002",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestTwoProcessesRacingForOneTaskProduceExactlyOneOwner",
+      "source": "task.Store.Update",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-003",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAClaimMustSayWhichVersionItRead",
+      "source": "task.Store.Claim",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-004",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAClaimOnAStaleVersionFails",
+      "source": "task.Store.mutate",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-005",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAClaimNeedsASessionNotAProviderOrAccount",
+      "source": "task.Owner",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-006",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAnOwnerWaitingForAPersonIsStillTheOwner",
+      "source": "task.Task.OwnerHealth",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-007",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestALiveSessionIsHealthyEvenWithAnExpiredLease",
+      "source": "task.Task.OwnerHealth",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-008",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAnAbsentOwnerIsLostOnlyWhenTheViewIsComplete",
+      "source": "task.Task.OwnerHealth",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-009",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAnUninitialisedRealityNeverDeclaresALoss",
+      "source": "task.Reality",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-010",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestNothingMarksATaskDoneExceptFinishing",
+      "source": "task.Reconcile",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-011",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestReclaimRefusesAnythingButALostOwner",
+      "source": "task.Store.Reclaim",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-012",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestClaimDoesNotSilentlyEvict",
+      "source": "task.Store.Claim",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-013",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestOwnershipCannotBeEndedWithoutSayingWhoOrWhy",
+      "source": "task.Store.Release",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-014",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestNothingMarksATaskDoneExceptFinishing",
+      "source": "task.Store.Finish",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-015",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestTwoWritersCannotHoldOneWorktree",
+      "source": "task.workspaceHolder",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-016",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestATaskThatDidNotDeclareIntentIsTreatedAsAWriter",
+      "source": "task.Intent.Writes",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-017",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestManyReadersMayShareOneWorktree",
+      "source": "task.Store.Claim",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-018",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestReleasingATaskFreesItsWorktree",
+      "source": "task.revokeWorkspace",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-019",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestASessionRunningSomewhereElseThanThePinIsRefused",
+      "source": "task.executionWorkspace",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-020",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestATransferNeverLeavesZeroOrTwoOwners",
+      "source": "task.Store.Transfer",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-021",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestTransferKindNeverClaimsUnprovenContinuity",
+      "source": "task.TransferKind",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-022",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestPolicyNeverRecommendsMovingAnActiveTask",
+      "source": "task.Decide",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-023",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestARecommendationDoesNotBecomeOwnership",
+      "source": "task.Store.Suggest",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-024",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestADecisionSaysWhatItConsideredAndWhy",
+      "source": "task.Decision.Describe",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-025",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAnUnknownQuotaIsNotTreatedAsExhausted",
+      "source": "task.Decide",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-026",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestARankingIsTotalSoDecisionsAreReproducible",
+      "source": "task.rank",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-027",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestATaskThatWasWorkedOnAndReleasedStillNeedsApprovalToChangeVendor",
+      "source": "task.needsApproval",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-028",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestPromotingANextActionLinksThemByIdNotByText",
+      "source": "task.Promote",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-029",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestCompletionClosesOnlyTheLinkedEntry",
+      "source": "task.CompleteAndCloseNextAction",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-030",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestOneNextActionCannotBecomeTwoLiveTasks",
+      "source": "task.Promote",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-031",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestWhatATaskLearnedStillNeedsAccepting",
+      "source": "task.CandidatesFrom",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-032",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestBuildingATasksContextSendsNothing",
+      "source": "task.ContextFor",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-033",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestARunningSessionWithNoTaskIsReportedNotAdopted",
+      "source": "task.UnassignedSessions",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-034",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestASessionWithNoProviderIsNotMatchable",
+      "source": "task.sessionRefOf",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-035",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAWatchdogClassificationDoesNotEvict",
+      "source": "task.RealityFromRegistry",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-036",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestACredentialInATaskIsRefused",
+      "source": "task.screen",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-037",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestACorruptTaskStoreIsReportedAndLeftAlone",
+      "source": "task.decode",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-038",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestAStoredTaskCannotContradictItself",
+      "source": "task.Task.check",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-039",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestABlockedTaskMustSayWhy",
+      "source": "task.Store.Block",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-040",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestATaskWithAnUnmetDependencyCannotBeClaimed",
+      "source": "task.dependenciesUnmet",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-041",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestOnlyTheOwnerMayActOnATask",
+      "source": "task.mustOwn",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-042",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/task.TestTheStoreIsPrivateToTheUser",
+      "source": "task.Store.Update",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-043",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestNoCallerOutsideTaskAssignsAnOwner",
+      "source": "task.Store.Claim",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-044",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestOwnershipIsNotWrittenIntoMemory",
+      "source": "task.Store",
+      "future_phase": 14
+    },
+    {
+      "id": "TASK-045",
+      "area": "task",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestTheTaskChainReachesACommand",
+      "source": "main.cmdTasks",
+      "future_phase": 14
+    },
+    {
+      "id": "AUDIT-004",
+      "area": "audit",
+      "classification": "INTENDED",
+      "test": "internal/audit.TestOnlyWorkMintsAProjectKey",
+      "source": "audit.productionImporters",
+      "future_phase": 14
     }
   ]
 }

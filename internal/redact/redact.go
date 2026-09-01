@@ -36,6 +36,7 @@ package redact
 import (
 	"regexp"
 	"sort"
+	"strings"
 )
 
 // Placeholder replaces a removed value. Deliberately conspicuous.
@@ -109,4 +110,18 @@ func Clean(s string) (string, int) {
 		})
 	}
 	return out, count
+}
+
+// ScanJoin is Scan rendered as one phrase, or "" when nothing matched.
+//
+// The shape every caller wanted: a refusal message says "looks like it
+// contains an Authorization header and a JSON Web Token", and building
+// that string at each call site is how one of them ends up joining the
+// MATCHES instead of the names.
+func ScanJoin(s string) string {
+	found := Scan(s)
+	if len(found) == 0 {
+		return ""
+	}
+	return strings.Join(found, " and ")
 }
