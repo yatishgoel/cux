@@ -2177,6 +2177,346 @@
       "packages": [
         "./scripts/sabotage/"
       ]
+    },
+    {
+      "id": "S217",
+      "property": "Two sessions cannot claim one task",
+      "file": "internal/task/claim.go",
+      "old": "\t\tif t.Owner.Held() && t.Owner.Session != by.Session {",
+      "new": "\t\tif false && t.Owner.Held() && t.Owner.Session != by.Session {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S218",
+      "property": "A claim is a compare-and-swap, not last-write-wins",
+      "file": "internal/task/store.go",
+      "old": "\t\t\tif expect != 0 && t.Version != expect {",
+      "new": "\t\t\tif false && expect != 0 && t.Version != expect {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S219",
+      "property": "A claim must name the version it read",
+      "file": "internal/task/claim.go",
+      "old": "\tif expect <= 0 {\n\t\treturn Task{}, errors.New(\"task: a claim must say which version it read, \" +\n\t\t\t\"or it is not a claim\")\n\t}",
+      "new": "\tif false {\n\t\treturn Task{}, nil\n\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S220",
+      "property": "The claim write is serialised by the project lock",
+      "file": "internal/task/store.go",
+      "old": "\tlk, err := lockfile.Acquire(s.lock, MutateTimeout)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"task: acquire lock: %w\", err)\n\t}\n\tdefer lk.Unlock() //nolint:errcheck",
+      "new": "\tlk, err := lockfile.Acquire(s.lock, MutateTimeout)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"task: acquire lock: %w\", err)\n\t}\n\t_ = lk.Unlock()",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S221",
+      "property": "An expired lease does not evict a live owner",
+      "file": "internal/task/health.go",
+      "old": "\tif live, ok := r.Sessions[t.Owner.Session]; ok {\n\t\tif live.AwaitingHuman {\n\t\t\treturn OwnerAwaitingHuman\n\t\t}",
+      "new": "\tif live, ok := r.Sessions[t.Owner.Session]; ok {\n\t\tif !t.Owner.LeaseUntil.IsZero() && now.After(t.Owner.LeaseUntil) {\n\t\t\treturn OwnerLost\n\t\t}\n\t\tif live.AwaitingHuman {\n\t\t\treturn OwnerAwaitingHuman\n\t\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S222",
+      "property": "A session awaiting a human keeps its task",
+      "file": "internal/task/health.go",
+      "old": "\t\tif live.AwaitingHuman {\n\t\t\treturn OwnerAwaitingHuman\n\t\t}",
+      "new": "\t\tif live.AwaitingHuman {\n\t\t\treturn OwnerLost\n\t\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S223",
+      "property": "An unseen session is unknown, not lost",
+      "file": "internal/task/health.go",
+      "old": "\tif !r.Complete {\n\t\treturn OwnerUnknown\n\t}",
+      "new": "\tif false {\n\t\treturn OwnerUnknown\n\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S224",
+      "property": "Reclaiming refuses anything but a lost owner",
+      "file": "internal/task/health.go",
+      "old": "\tif observed != OwnerLost {",
+      "new": "\tif false && observed != OwnerLost {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S225",
+      "property": "Reconcile detects but never decides",
+      "file": "internal/task/health.go",
+      "old": "// MarkLost records that cux believes an owner is gone.",
+      "new": "// Evict releases a task whose owner looks gone. An automatic decision.\nfunc (s *Store) Evict(id string) (Task, error) {\n\treturn s.mutate(id, 0, func(d *Doc, t *Task) error {\n\t\trevokeWorkspace(d, t.ID)\n\t\tt.Owner = Owner{}\n\t\tt.State = StateReady\n\t\treturn nil\n\t})\n}\n\n// MarkLost records that cux believes an owner is gone.",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S226",
+      "property": "Two writers cannot hold one worktree",
+      "file": "internal/task/claim.go",
+      "old": "\t\t\tif ws != \"\" {\n\t\t\t\tif holder, taken := workspaceHolder(d, ws, id); taken {\n\t\t\t\t\treturn fmt.Errorf(\"%w: %s is held by task %s\", ErrOwned, ws, holder)\n\t\t\t\t}\n\t\t\t\tgrantWorkspace(d, ws, id, by.Session, now)\n\t\t\t}",
+      "new": "\t\t\tif ws != \"\" {\n\t\t\t\tgrantWorkspace(d, ws, id, by.Session, now)\n\t\t\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S227",
+      "property": "An undeclared write intent is treated as a write",
+      "file": "internal/task/task.go",
+      "old": "func (i Intent) Writes() bool { return i != IntentReadOnly }",
+      "new": "func (i Intent) Writes() bool { return i == IntentWriteExplicit }\n\n// IntentWriteExplicit is unreachable; the zero value now reads as safe.\nconst IntentWriteExplicit Intent = \"write\"",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S228",
+      "property": "A released task gives its worktree back",
+      "file": "internal/task/claim.go",
+      "old": "\t\trevokeWorkspace(d, t.ID)\n\t\tt.Owner = Owner{}\n\t\tt.State = StateReady",
+      "new": "\t\tt.Owner = Owner{}\n\t\tt.State = StateReady",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S229",
+      "property": "A transfer never leaves the task unowned",
+      "file": "internal/task/transfer.go",
+      "old": "\t\tif err := mustOwn(t, from); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif t.State.Terminal() {",
+      "new": "\t\tt.Owner = Owner{}\n\t\tif err := mustOwn(t, from); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif t.State.Terminal() {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S230",
+      "property": "A transfer requires the source to still own the task",
+      "file": "internal/task/transfer.go",
+      "old": "\t\tif err := mustOwn(t, from); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif t.State.Terminal() {\n\t\t\treturn fmt.Errorf(\"task: %s is %s\", id, t.State)\n\t\t}",
+      "new": "\t\tif t.State.Terminal() {\n\t\t\treturn fmt.Errorf(\"task: %s is %s\", id, t.State)\n\t\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S231",
+      "property": "A Codex cross-account move is not called a resume",
+      "file": "internal/task/transfer.go",
+      "old": "\t// Codex, across accounts. Unproven, so not claimed.\n\treturn work.Handoff",
+      "new": "\treturn work.SwitchAccount",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S232",
+      "property": "Policy does not reroute an active task",
+      "file": "internal/task/policy.go",
+      "old": "\tif in.Task.Owner.Held() && in.Task.State.Owned() {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S233",
+      "property": "A cross-vendor move needs approval",
+      "file": "internal/task/policy.go",
+      "old": "\tif in.Task.Owner.Session.Provider != provider.Unknown &&\n\t\tin.Task.Owner.Session.Provider != c.Provider {\n\t\treturn true\n\t}\n\treturn false",
+      "new": "\treturn false",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S234",
+      "property": "A recommendation is not ownership",
+      "file": "internal/task/claim.go",
+      "old": "\treturn s.mutate(id, 0, func(_ *Doc, t *Task) error {\n\t\tt.Suggested = &sg",
+      "new": "\treturn s.mutate(id, 0, func(_ *Doc, t *Task) error {\n\t\tt.Owner = Owner{Session: provider.SessionRef{Provider: sg.Provider, ID: \"suggested\"}}\n\t\tt.State = StateClaimed\n\t\tt.Suggested = &sg",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S235",
+      "property": "An unknown quota is not treated as exhausted",
+      "file": "internal/task/policy.go",
+      "old": "\tif best.Remaining == 0 {",
+      "new": "\tif best.Remaining <= 0 {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S236",
+      "property": "A next action is closed by link, not by resemblance",
+      "file": "internal/task/memory.go",
+      "old": "\tif done.FromMemory == \"\" {\n\t\treturn done, nil\n\t}",
+      "new": "\tif done.FromMemory == \"\" {\n\t\tif all, err := ms.Entries(); err == nil {\n\t\t\tfor _, e := range all {\n\t\t\t\tif e.Kind == memory.KindNextAction && strings.Contains(e.Text, done.Title[:4]) {\n\t\t\t\t\t_, _ = ms.Complete(e.ID)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\treturn done, nil\n\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S237",
+      "property": "One next action cannot become two live tasks",
+      "file": "internal/task/memory.go",
+      "old": "\t\tif t.FromMemory == entryID && !t.State.Terminal() {",
+      "new": "\t\tif false {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S238",
+      "property": "A promoted task does not silently close its next action",
+      "file": "internal/task/memory.go",
+      "old": "\treturn ts.Create(Task{\n\t\tTitle:      entry.Text,",
+      "new": "\t_, _ = ms.Complete(entryID)\n\treturn ts.Create(Task{\n\t\tTitle:      entry.Text,",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S239",
+      "property": "A credential cannot be stored in a task",
+      "file": "internal/task/store.go",
+      "old": "\tif err := screen(t); err != nil {\n\t\treturn Task{}, err\n\t}",
+      "new": "\tif err := screen(t); err != nil {\n\t\t_ = err\n\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S240",
+      "property": "A task store is not world-readable",
+      "file": "internal/task/store.go",
+      "old": "\treturn atomicfile.Write(s.file, append(data, '\\n'), 0o600)",
+      "new": "\treturn atomicfile.Write(s.file, append(data, '\\n'), 0o644)",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S241",
+      "property": "A corrupt task store is reported rather than reset",
+      "file": "internal/task/store.go",
+      "old": "\tif probe.Version != StoreVersion {\n\t\treturn Doc{}, fmt.Errorf(\"%w: %s is version %d, this cux understands %d (left alone)\",\n\t\t\tErrVersion, path, probe.Version, StoreVersion)\n\t}",
+      "new": "\tif false {\n\t\treturn Doc{}, nil\n\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S242",
+      "property": "A running session with no task is not adopted",
+      "file": "internal/task/registry.go",
+      "old": "\t\tif t.State.Owned() && t.Owner.Held() {\n\t\t\towned[t.Owner.Session] = true\n\t\t}",
+      "new": "\t\towned[t.Owner.Session] = true\n\t\tif t.State.Owned() && t.Owner.Held() {\n\t\t\towned[t.Owner.Session] = true\n\t\t}\n\t\tfor ref := range r.Sessions {\n\t\t\towned[ref] = true\n\t\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S243",
+      "property": "Half an identity does not match a session",
+      "file": "internal/task/registry.go",
+      "old": "\tif id == \"\" || !e.Provider.Known() {\n\t\treturn provider.SessionRef{}\n\t}",
+      "new": "\tif id == \"\" {\n\t\treturn provider.SessionRef{}\n\t}",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S244",
+      "property": "A blocked task says why in a typed way",
+      "file": "internal/task/task.go",
+      "old": "\tif t.State == StateBlocked && t.Blocker == BlockNone {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S245",
+      "property": "An owned state always has an owner",
+      "file": "internal/task/task.go",
+      "old": "\tif t.State.Owned() && !t.Owner.Held() {",
+      "new": "\tif false {",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S246",
+      "property": "Only the owner may act on a task",
+      "file": "internal/task/claim.go",
+      "old": "\tif t.Owner.Session != by {\n\t\treturn fmt.Errorf(\"%w: %s holds %s, not %s\",",
+      "new": "\tif false {\n\t\treturn fmt.Errorf(\"%w: %s holds %s, not %s\",",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S247",
+      "property": "A task pinned elsewhere than its session is refused",
+      "file": "internal/task/claim.go",
+      "old": "\treturn \"\", fmt.Errorf(\"task: %s is pinned to %s but the session is running in %s; \"+",
+      "new": "\treturn t.Workspace, fmt.Errorf(\"\"+",
+      "packages": [
+        "./internal/task/"
+      ]
+    },
+    {
+      "id": "S248",
+      "property": "Nothing outside internal/task assigns an owner",
+      "file": "cmd/cux/tasks.go",
+      "old": "\tgot, err := ts.Release(t.ID, t.Version, t.Owner.Session, note)",
+      "new": "\tt.Owner = task.Owner{Session: t.Owner.Session}\n\tgot, err := ts.Release(t.ID, t.Version, t.Owner.Session, note)",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S249",
+      "property": "`cux tasks` is dispatched rather than falling through to the wrapper",
+      "file": "cmd/cux/main.go",
+      "old": "\t\"tasks\":           true,",
+      "new": "",
+      "packages": [
+        "./cmd/cux/"
+      ]
+    },
+    {
+      "id": "S250",
+      "property": "Task ownership is not stored as remembered knowledge",
+      "file": "internal/task/policy.go",
+      "old": "import (\n\t\"fmt\"",
+      "new": "import (\n\t\"fmt\"\n\n\t_ \"github.com/yatishgoel/cux/internal/memory\"",
+      "packages": [
+        "./internal/audit/"
+      ]
     }
   ]
 }
