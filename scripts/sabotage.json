@@ -2683,7 +2683,7 @@
       "property": "Testing mergeability does not touch the developer's tree",
       "file": "internal/integrate/isolate.go",
       "old": "\tco, err := CheckoutAt(repo, target)\n\tif err != nil {\n\t\treturn nil\n\t}\n\tdefer co.Close()",
-      "new": "\tco := &Checkout{Dir: repo, Head: target, repo: repo}\n\t_ = co",
+      "new": "\tco := &Checkout{Dir: repo, Head: target, repo: repo}\n\tdefer func() { _ = co }()",
       "packages": [
         "./internal/integrate/"
       ]
