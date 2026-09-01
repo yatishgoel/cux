@@ -195,6 +195,21 @@ func TestRemoteErrorsDoNotCarryResponseBodies(t *testing.T) {
 	if !strings.Contains(err.Error(), "cannot do that") {
 		t.Errorf("the classification is not actionable: %v", err)
 	}
+
+	// The UNCLASSIFIED path, which is where a leak would actually hide.
+	//
+	// The case above matches a rule and never reaches the fallback, so
+	// it proved nothing about it -- a sabotage that made the fallback
+	// interpolate stderr survived this test until this case existed.
+	unknown := "gh: something nobody anticipated happened, token=" + secret
+	err = classify(unknown, errFake{})
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("an unclassified remote failure carried its body into the error, "+
+			"with a token in it: %v", err)
+	}
+	if strings.Contains(err.Error(), "nobody anticipated") {
+		t.Errorf("the remote's own text was interpolated on the fallback path: %v", err)
+	}
 }
 
 type errFake struct{}
