@@ -1,9 +1,9 @@
 {
   "_comment": "Machine-readable mirror of docs/behavior-inventory.md. Baseline rows describe commit 105ca68 (cux v0.3.11); rows carrying \"resolved_in\" were introduced by that phase and are already done. Consistency with the markdown and with the test suite is enforced by internal/inventory. \"test\" is package-qualified as <package dir>.<TestName> (#69); bare names are rejected. Not consumed by production code.",
   "baseline_commit": "105ca68",
-  "phase": 14,
+  "phase": 15,
   "counts": {
-    "INTENDED": 795,
+    "INTENDED": 830,
     "LEGACY-CONTRACT": 8,
     "UNRESOLVED": 7
   },
@@ -6551,6 +6551,286 @@
       "test": "internal/audit.TestOnlyWorkMintsAProjectKey",
       "source": "audit.productionImporters",
       "future_phase": 14
+    },
+    {
+      "id": "INTEG-001",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestTheFactualHalfIsReadFromGitAndCannotBeSupplied",
+      "source": "integrate.Store.Capture",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-002",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestIdentityIsTheCommitAndNotTheBranch",
+      "source": "integrate.computeID",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-003",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAnEditedCandidateFailsItsOwnIdentity",
+      "source": "integrate.Candidate.Matches",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-004",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestCapturingTheSameCommitTwiceIsOneCandidate",
+      "source": "integrate.Store.Capture",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-005",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestATargetThatDoesNotResolveIsRefused",
+      "source": "integrate.Store.Capture",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-006",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestADirtyWorktreeIsCapturedAndBlocks",
+      "source": "integrate.Decide",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-007",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAFreshlyCapturedCandidateIsNotVerified",
+      "source": "integrate.Store.Capture",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-008",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestVerificationFromAnotherCommitIsRefused",
+      "source": "integrate.Store.AttachVerification",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-009",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAResultFromAnotherCommitIsNeverCounted",
+      "source": "integrate.Candidate.Verified",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-010",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestVerificationGoesStaleWhenTheWorkMovesOn",
+      "source": "integrate.Candidate.Verified",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-011",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestApprovalDoesNotEraseAFailingRequiredCheck",
+      "source": "integrate.Decide",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-012",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestARecordedFailureBlocksEvenWhenThePolicyDoesNotNameIt",
+      "source": "integrate.Candidate.Verified",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-013",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestTheSummaryCountsPassesNotResults",
+      "source": "integrate.VerificationState.Passed",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-014",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestVerificationRecordsWhatAProcessActuallyDid",
+      "source": "integrate.Run",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-015",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestATimeoutIsNotAFailure",
+      "source": "integrate.Run",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-016",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAFailingCheckKeepsTheTailOfItsOutput",
+      "source": "integrate.tail",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-017",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestASessionCannotReviewItsOwnWork",
+      "source": "integrate.Review.check",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-018",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestTheAuthorsOwnApprovalIsNotCounted",
+      "source": "integrate.independentOf",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-019",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAHumanReviewIsNotGivenAFakeSession",
+      "source": "integrate.Reviewer",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-020",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAReviewOfAnotherCommitIsNeverCounted",
+      "source": "integrate.Store.AttachReview",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-021",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAReviewDoesNotFollowTheWorkToANewCommit",
+      "source": "integrate.Candidate.Reviewed",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-022",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestRequestingChangesLeavesTheCandidateAsItWas",
+      "source": "integrate.Store.AttachReview",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-023",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestOverlappingDriftBlocks",
+      "source": "integrate.CheckDrift",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-024",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAConflictIsDetectedAndBlocks",
+      "source": "integrate.Mergeable",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-025",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestUnanswerableDriftBlocksRatherThanPassing",
+      "source": "integrate.CheckDrift",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-026",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestTestingMergeabilityLeavesTheWorkingTreeAlone",
+      "source": "integrate.Mergeable",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-027",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAReviewerGetsADisposableCheckoutAndCannotTouchTheAuthors",
+      "source": "integrate.CheckoutAt",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-028",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestAPullRequestProposingADifferentCommitBlocks",
+      "source": "integrate.RemoteState.HeadMatches",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-029",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestCIFromAnEarlierCommitIsNotAccepted",
+      "source": "integrate.RemoteState.CIFreshFor",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-030",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestMarkingIntegratedNeedsTheTargetToActuallyContainTheWork",
+      "source": "integrate.Store.MarkIntegrated",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-031",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestATruncatedDiffSaysSo",
+      "source": "integrate.ReviewPack.Render",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-032",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestACredentialInAReviewIsRefused",
+      "source": "integrate.screen",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-033",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestACorruptCandidateStoreIsRefusedRatherThanReset",
+      "source": "integrate.decode",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-034",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestTheStoreIsPrivateToTheUser",
+      "source": "integrate.Store.Update",
+      "future_phase": 15
+    },
+    {
+      "id": "INTEG-035",
+      "area": "integrate",
+      "classification": "INTENDED",
+      "test": "internal/integrate.TestTheFirstLiveCrossProviderReview",
+      "source": "integrate.BuildReviewPack",
+      "future_phase": 15
     }
   ]
 }

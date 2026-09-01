@@ -860,6 +860,41 @@ defect is fixed, so Phase 2 cannot fix something silently.
 | TASK-044 | task | Ownership is not stored as remembered knowledge | INTENDED | `task.Store` | `internal/audit.TestOwnershipIsNotWrittenIntoMemory` | 14 | A memory entry saying 'Claude owns X' is something anything may write, with no compare-and-swap behind it, and it would be believed. |
 | TASK-045 | task | The task chain reaches a command | INTENDED | `main.cmdTasks` | `internal/audit.TestTheTaskChainReachesACommand` | 14 | Coordination only a test can reach does not coordinate anything. |
 | AUDIT-004 | audit | Every git-grep guard sees untracked files | INTENDED | `audit.productionImporters` | `internal/audit.TestOnlyWorkMintsAProjectKey` | 14 | git grep searches tracked files by default, so a guard without --untracked answers differently before and after `git add`. A new violating file passed a full pre-commit suite and failed on the next commit. |
+| INTEG-001 | integrate | The factual half is read from git and cannot be supplied by a caller | INTENDED | `integrate.Store.Capture` | `internal/integrate.TestTheFactualHalfIsReadFromGitAndCannotBeSupplied` | 15 | task.Result's factual fields were whatever the caller passed, including a Verified boolean it set itself. GitFacts has no exported constructor. |
+| INTEG-002 | integrate | A candidate's identity is the commit, never the branch | INTENDED | `integrate.computeID` | `internal/integrate.TestIdentityIsTheCommitAndNotTheBranch` | 15 | Branch names move, and a review bound to a name would follow it to a commit nobody read. |
+| INTEG-003 | integrate | An edited candidate fails its own identity check | INTENDED | `integrate.Candidate.Matches` | `internal/integrate.TestAnEditedCandidateFailsItsOwnIdentity` | 15 | Every review attached to a record edited after capture was of different work. |
+| INTEG-004 | integrate | Capturing the same commit twice is one candidate | INTENDED | `integrate.Store.Capture` | `internal/integrate.TestCapturingTheSameCommitTwiceIsOneCandidate` | 15 |  |
+| INTEG-005 | integrate | A candidate must name a target that resolves | INTENDED | `integrate.Store.Capture` | `internal/integrate.TestATargetThatDoesNotResolveIsRefused` | 15 | Found by running it: a repository whose default branch was master accepted --target main and produced a candidate with no merge base and nothing to review. |
+| INTEG-006 | integrate | A dirty worktree is captured and blocks | INTENDED | `integrate.Decide` | `internal/integrate.TestADirtyWorktreeIsCapturedAndBlocks` | 15 | The proposal would not be reproducible. |
+| INTEG-007 | integrate | A freshly captured candidate is not verified | INTENDED | `integrate.Store.Capture` | `internal/integrate.TestAFreshlyCapturedCandidateIsNotVerified` | 15 | Capture reads git; a stage that says otherwise takes the author's word for it. |
+| INTEG-008 | integrate | Verification from another commit is refused at attach | INTENDED | `integrate.Store.AttachVerification` | `internal/integrate.TestVerificationFromAnotherCommitIsRefused` | 15 | Refused rather than filed as stale: a caller doing that has a bug, and storing it leaves the bug producing records that look like evidence. |
+| INTEG-009 | integrate | A result from another commit is never counted | INTENDED | `integrate.Candidate.Verified` | `internal/integrate.TestAResultFromAnotherCommitIsNeverCounted` | 15 | Tested at the counting layer, which is what a hand-edited store or a restored backup meets. |
+| INTEG-010 | integrate | Verification goes stale when the work moves on | INTENDED | `integrate.Candidate.Verified` | `internal/integrate.TestVerificationGoesStaleWhenTheWorkMovesOn` | 15 |  |
+| INTEG-011 | integrate | A failing required check cannot be overridden by approval | INTENDED | `integrate.Decide` | `internal/integrate.TestApprovalDoesNotEraseAFailingRequiredCheck` | 15 |  |
+| INTEG-012 | integrate | A recorded failure blocks even when the policy does not name it | INTENDED | `integrate.Candidate.Verified` | `internal/integrate.TestARecordedFailureBlocksEvenWhenThePolicyDoesNotNameIt` | 15 | Found by running it: with no configured policy, a candidate whose tests failed was declared ready. A policy says what must RUN; it does not un-know a failure. |
+| INTEG-013 | integrate | The summary counts passes, not results | INTENDED | `integrate.VerificationState.Passed` | `internal/integrate.TestTheSummaryCountsPassesNotResults` | 15 | Describe counted len(Fresh), so a run with one failing test rendered as '1 passed'. |
+| INTEG-014 | integrate | A check records what a process actually did | INTENDED | `integrate.Run` | `internal/integrate.TestVerificationRecordsWhatAProcessActuallyDid` | 15 | A failing check is the answer, not a malfunction; a command that cannot start IS an error. |
+| INTEG-015 | integrate | A timeout is not a failure | INTENDED | `integrate.Run` | `internal/integrate.TestATimeoutIsNotAFailure` | 15 | A timeout says nothing about the code. |
+| INTEG-016 | integrate | A failing check keeps the tail of its output | INTENDED | `integrate.tail` | `internal/integrate.TestAFailingCheckKeepsTheTailOfItsOutput` | 15 | A test runner's verdict is at the bottom and its chatter is at the top. |
+| INTEG-017 | integrate | A session cannot review its own work | INTENDED | `integrate.Review.check` | `internal/integrate.TestASessionCannotReviewItsOwnWork` | 15 | A different session of the same provider IS independent; the same session is one conversation grading itself. |
+| INTEG-018 | integrate | The author's own approval is not counted | INTENDED | `integrate.independentOf` | `internal/integrate.TestTheAuthorsOwnApprovalIsNotCounted` | 15 | Enforced at attach and again at counting. |
+| INTEG-019 | integrate | A human review is not given a fake session | INTENDED | `integrate.Reviewer` | `internal/integrate.TestAHumanReviewIsNotGivenAFakeSession` | 15 | A person is not a session, and inventing one would make reviewer != author checkable by accident rather than by meaning. |
+| INTEG-020 | integrate | A review of another commit is refused and never counted | INTENDED | `integrate.Store.AttachReview` | `internal/integrate.TestAReviewOfAnotherCommitIsNeverCounted` | 15 |  |
+| INTEG-021 | integrate | A review does not follow the work to a new commit | INTENDED | `integrate.Candidate.Reviewed` | `internal/integrate.TestAReviewDoesNotFollowTheWorkToANewCommit` | 15 |  |
+| INTEG-022 | integrate | Requesting changes leaves the candidate as it was | INTENDED | `integrate.Store.AttachReview` | `internal/integrate.TestRequestingChangesLeavesTheCandidateAsItWas` | 15 | A new candidate is how changes arrive; the reviewed one stays as evidence. |
+| INTEG-023 | integrate | Drift on unrelated files does not block; drift on the same files does | INTENDED | `integrate.CheckDrift` | `internal/integrate.TestOverlappingDriftBlocks` | 15 | The reviewed diff still describes what would land, unless the target changed the same file. |
+| INTEG-024 | integrate | A conflict is detected and blocks | INTENDED | `integrate.Mergeable` | `internal/integrate.TestAConflictIsDetectedAndBlocks` | 15 | Conflict resolution is a new code-changing task, not something a reviewer does. |
+| INTEG-025 | integrate | Unanswerable drift blocks rather than passing | INTENDED | `integrate.CheckDrift` | `internal/integrate.TestUnanswerableDriftBlocksRatherThanPassing` | 15 | A candidate that looked ready on the strength of a failed lookup is the failure this is arranged around. |
+| INTEG-026 | integrate | Testing mergeability leaves the working tree alone | INTENDED | `integrate.Mergeable` | `internal/integrate.TestTestingMergeabilityLeavesTheWorkingTreeAlone` | 15 | git merge --no-commit in the active checkout leaves conflict markers in real files. |
+| INTEG-027 | integrate | A reviewer gets a disposable clone and cannot touch the author's | INTENDED | `integrate.CheckoutAt` | `internal/integrate.TestAReviewerGetsADisposableCheckoutAndCannotTouchTheAuthors` | 15 | A clone, not a linked worktree: a worktree's .git is a file into the author's repository, so the two share objects and refs. |
+| INTEG-028 | integrate | A PR proposing a different commit blocks | INTENDED | `integrate.RemoteState.HeadMatches` | `internal/integrate.TestAPullRequestProposingADifferentCommitBlocks` | 15 |  |
+| INTEG-029 | integrate | CI from an earlier commit is not accepted | INTENDED | `integrate.RemoteState.CIFreshFor` | `internal/integrate.TestCIFromAnEarlierCommitIsNotAccepted` | 15 | CI lags a push, so the previous commit's green tick is not this commit's. |
+| INTEG-030 | integrate | An API result does not mark a candidate integrated | INTENDED | `integrate.Store.MarkIntegrated` | `internal/integrate.TestMarkingIntegratedNeedsTheTargetToActuallyContainTheWork` | 15 | The target containing the commit is integration; a 200 is not. |
+| INTEG-031 | integrate | A truncated diff says so | INTENDED | `integrate.ReviewPack.Render` | `internal/integrate.TestATruncatedDiffSaysSo` | 15 | A reviewer approving code it never saw is the failure this phase is arranged around. |
+| INTEG-032 | integrate | A credential is refused in a summary and in a review | INTENDED | `integrate.screen` | `internal/integrate.TestACredentialInAReviewIsRefused` | 15 | A reviewer reads source code, which is the likeliest place for a credential to be quoted back. Talking ABOUT credentials still works. |
+| INTEG-033 | integrate | A corrupt or future-versioned candidate store is refused, not reset | INTENDED | `integrate.decode` | `internal/integrate.TestACorruptCandidateStoreIsRefusedRatherThanReset` | 15 | Starting over would erase every reviewed candidate. |
+| INTEG-034 | integrate | The candidate store is not world-readable | INTENDED | `integrate.Store.Update` | `internal/integrate.TestTheStoreIsPrivateToTheUser` | 15 |  |
+| INTEG-035 | integrate | The first live cross-provider review found the bug | INTENDED | `integrate.BuildReviewPack` | `internal/integrate.TestTheFirstLiveCrossProviderReview` | 15 | Codex reviewing work attributed to Claude, in an isolated clone, reported the off-by-one. The harness reads the rollout's agent_message records, because thread/read echoes the prompt and the first version asserted on its own text. |
 
 ---
 
@@ -867,10 +902,10 @@ defect is fixed, so Phase 2 cannot fix something silently.
 
 | Classification | Count |
 |---|---|
-| INTENDED | 795 |
+| INTENDED | 830 |
 | LEGACY-CONTRACT | 8 |
 | UNRESOLVED | 7 |
-| **Total** | **810** |
+| **Total** | **845** |
 
 These counts are mirrored into `testdata/behavior-inventory.json`.
 `internal/inventory` enforces the agreement: it parses this table and
