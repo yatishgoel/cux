@@ -1,6 +1,7 @@
 package integrate_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -172,6 +173,21 @@ func TestTheFirstLiveCrossProviderReview(t *testing.T) {
 	t.Logf("reviewer thread %s said:\n%s", threadID, answer)
 
 	// --- What the reviewer made of it ------------------------------------
+	//
+	// The first version asserted against thread/read's response, and it
+	// PASSED FOR THE WRONG REASON: that response carries a `preview`
+	// field containing the prompt, and the prompt contains both
+	// "request-changes" (from the answer template) and "calc.go" (from
+	// the changed-file list). Both assertions matched cux's own text.
+	//
+	// Any transcript contains the prompt as well as the reply, so the
+	// only honest fix is to separate them structurally rather than by
+	// searching harder. runCodexReview now returns the agent's messages
+	// alone, taken from the rollout's agent_message records.
+	if strings.Contains(answer, "CODE REVIEW REQUEST") {
+		t.Fatal("the reviewer's answer still contains cux's own prompt; any assertion " +
+			"below would be matching text this test wrote")
+	}
 	low := strings.ToLower(answer)
 	if !strings.Contains(low, "request-changes") {
 		t.Errorf("the reviewer approved a loop that drops the last element:\n%s", answer)
@@ -290,9 +306,66 @@ func runCodexReview(t *testing.T, exe string, slot int, dir, prompt string) (ans
 		}
 	}
 done:
-	var read json.RawMessage
+	// The reviewer's own words, and nothing else.
+	//
+	// thread/read returns thread METADATA whose preview echoes the
+	// prompt; the answer is not separable from it. The rollout is,
+	// because it records the agent's messages as their own entries --
+	// so the assertions above are about what the model said rather than
+	// about what this test asked.
+	var read struct {
+		Thread struct {
+			Path string `json:"path"`
+		} `json:"thread"`
+	}
 	if err := sup.Client().Call(ctx, "thread/read", map[string]any{"threadId": threadID}, &read); err != nil {
 		t.Fatalf("thread/read: %v", err)
 	}
-	return string(read), threadID
+	if read.Thread.Path == "" {
+		t.Fatal("the thread reports no rollout path, so the reviewer's answer cannot " +
+			"be read apart from the prompt")
+	}
+	return agentMessages(t, read.Thread.Path), threadID
+}
+
+// agentMessages returns only what the model said.
+//
+// Test-only: this reads a provider's own transcript file to check what
+// it replied. cux itself never does this -- storing or mining a
+// transcript is exactly what every phase since 12 has refused -- and
+// nothing outside this harness reads the format.
+func agentMessages(t *testing.T, rollout string) string {
+	t.Helper()
+	f, err := os.Open(rollout)
+	if err != nil {
+		t.Fatalf("reading the reviewer's rollout: %v", err)
+	}
+	defer f.Close() //nolint:errcheck
+
+	var out strings.Builder
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	for sc.Scan() {
+		var rec struct {
+			Type    string `json:"type"`
+			Payload struct {
+				Type    string `json:"type"`
+				Message string `json:"message"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal(sc.Bytes(), &rec); err != nil {
+			continue
+		}
+		if rec.Type == "event_msg" && rec.Payload.Type == "agent_message" {
+			out.WriteString(rec.Payload.Message)
+			out.WriteString("\n")
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("scanning the rollout: %v", err)
+	}
+	if strings.TrimSpace(out.String()) == "" {
+		t.Fatal("the reviewer produced no message")
+	}
+	return out.String()
 }
