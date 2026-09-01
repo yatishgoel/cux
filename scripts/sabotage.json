@@ -2793,7 +2793,7 @@
       "property": "A credential cannot be stored in a candidate summary",
       "file": "internal/integrate/store.go",
       "old": "\tif found := redact.ScanJoin(opt.Summary); found != \"\" {",
-      "new": "\tif false {",
+      "new": "\tif found := redact.ScanJoin(opt.Summary); false && found != \"\" {",
       "packages": [
         "./internal/integrate/"
       ]
@@ -2803,7 +2803,7 @@
       "property": "A credential cannot be stored in a review",
       "file": "internal/integrate/review.go",
       "old": "\tif found := redact.ScanJoin(r.Summary); found != \"\" {",
-      "new": "\tif false {",
+      "new": "\tif found := redact.ScanJoin(r.Summary); false && found != \"\" {",
       "packages": [
         "./internal/integrate/"
       ]
@@ -2842,11 +2842,15 @@
       "id": "S283",
       "property": "No production code sends a context pack to a runtime",
       "file": "cmd/cux/review.go",
-      "old": "import (\n\t\"context\"",
-      "new": "import (\n\t\"context\"\n\n\t_ \"github.com/yatishgoel/cux/internal/codexsupervisor\"",
+      "old": "\tdrift := integrate.CheckDrift(cwd, c, integrate.Mergeable(cwd, c))",
+      "new": "\t_, _ = codexsupervisor.Start(context.Background(), codexsupervisor.Options{Slot: 1})\n\tdrift := integrate.CheckDrift(cwd, c, integrate.Mergeable(cwd, c))",
       "packages": [
         "./internal/audit/"
-      ]
+      ],
+      "also": {
+        "old": "\t\"github.com/yatishgoel/cux/internal/integrate\"",
+        "new": "\t\"github.com/yatishgoel/cux/internal/codexsupervisor\"\n\t\"github.com/yatishgoel/cux/internal/integrate\""
+      }
     },
     {
       "id": "S284",
