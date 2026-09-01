@@ -240,7 +240,11 @@ func (s *Store) Reclaim(id string, expect int, observed Health, by Owner) (Task,
 		previous := t.Owner.Session
 		revokeWorkspace(d, t.ID)
 		if t.Intent.Writes() {
-			if ws := executionWorkspace(t, by); ws != "" {
+			ws, err := executionWorkspace(t, by)
+			if err != nil {
+				return err
+			}
+			if ws != "" {
 				if holder, taken := workspaceHolder(d, ws, id); taken {
 					return fmt.Errorf("%w: %s is held by task %s", ErrOwned, ws, holder)
 				}

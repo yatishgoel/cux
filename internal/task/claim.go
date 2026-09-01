@@ -71,7 +71,10 @@ func (s *Store) Claim(id string, expect int, by Owner) (Task, error) {
 		// the task without the workspace is how two writers end up in
 		// one checkout.
 		if t.Intent.Writes() {
-			ws := executionWorkspace(t, by)
+			ws, err := executionWorkspace(t, by)
+			if err != nil {
+				return err
+			}
 			if ws != "" {
 				if holder, taken := workspaceHolder(d, ws, id); taken {
 					return fmt.Errorf("%w: %s is held by task %s", ErrOwned, ws, holder)
@@ -89,15 +92,31 @@ func (s *Store) Claim(id string, expect int, by Owner) (Task, error) {
 
 // executionWorkspace is where a task will actually run.
 //
-// The task's pin when it has one, otherwise the owner's. Empty when
-// neither says, which means "wherever the process happens to be" -- and
-// cux does not lease a workspace it cannot name, because a lease on ""
-// would collide with every other unnamed one.
-func executionWorkspace(t *Task, o Owner) string {
-	if t.Workspace != "" {
-		return t.Workspace
+// Empty when neither the task nor the owner says, which means "wherever
+// the process happens to be" -- and cux does not lease a workspace it
+// cannot name, because a lease keyed on "" would collide with every
+// other unnamed one.
+//
+// # Why a disagreement is an error rather than a precedence rule
+//
+// The first version preferred the task's pin and ignored the owner's.
+// A test caught what that costs: a caller whose session runs in
+// /repo/main, taking a task pinned to /repo/elsewhere, gets a lease on
+// /repo/elsewhere -- so cux protects a directory nobody is working in
+// while the one being written to is left open to a second writer.
+//
+// Silently choosing one of two contradictory answers is worse than
+// having no answer, because the caller believes it was heard.
+func executionWorkspace(t *Task, o Owner) (string, error) {
+	switch {
+	case t.Workspace == "":
+		return o.Workspace, nil
+	case o.Workspace == "" || o.Workspace == t.Workspace:
+		return t.Workspace, nil
 	}
-	return o.Workspace
+	return "", fmt.Errorf("task: %s is pinned to %s but the session is running in %s; "+
+		"cux will not lease one directory while work happens in another",
+		t.ID, t.Workspace, o.Workspace)
 }
 
 func workspaceHolder(d *Doc, path, self string) (string, bool) {
