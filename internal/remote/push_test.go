@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // §5: the hard rule. cux never pushes to the integration target.
@@ -215,5 +216,87 @@ func TestThePushCommandNeverForcesWithoutALease(t *testing.T) {
 	want := "--force-with-lease=refs/heads/cux/candidate:" + otherSHA
 	if !strings.Contains(joined, want) {
 		t.Errorf("the lease does not name the expected commit:\n  got  %v\n  want %s", update, want)
+	}
+}
+
+// A ref that is not visible yet is retried; one that disagrees is not.
+//
+// The first live push landed correctly and cux reported failure: the
+// ref API returned nothing for a branch git had just created, and
+// answered a second later. Retrying the wrong case would be worse than
+// the bug -- a mismatch given more chances to look fine is the exact
+// failure this check exists for.
+type slowRef struct {
+	*fakeRemote
+	visibleAfter int
+	reads        int
+}
+
+func (s *slowRef) Branch(ctx context.Context, slug, name string) (BranchRef, error) {
+	if name != "cux/candidate" {
+		return s.fakeRemote.Branch(ctx, slug, name)
+	}
+	s.reads++
+	if s.reads <= s.visibleAfter {
+		return BranchRef{Name: name}, nil
+	}
+	return s.fakeRemote.Branch(ctx, slug, name)
+}
+
+func TestAJustPushedRefThatIsNotVisibleYetIsRetried(t *testing.T) {
+	prevA, prevD := pushVerifyAttempts, pushVerifyDelay
+	pushVerifyAttempts, pushVerifyDelay = 5, time.Millisecond
+	defer func() { pushVerifyAttempts, pushVerifyDelay = prevA, prevD }()
+
+	base := newFake()
+	// Invisible for the pre-push read and two verification reads.
+	s := &slowRef{fakeRemote: base, visibleAfter: 3}
+
+	out, err := Push(context.Background(), s, s, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+	})
+	if err != nil {
+		t.Fatalf("a correct push was reported as a failure because the ref had not "+
+			"propagated yet: %v", err)
+	}
+	if !out.Verified || out.Branch.SHA != candSHA {
+		t.Errorf("outcome = %+v", out)
+	}
+}
+
+func TestARefThatNeverAppearsIsStillAFailure(t *testing.T) {
+	prevA, prevD := pushVerifyAttempts, pushVerifyDelay
+	pushVerifyAttempts, pushVerifyDelay = 3, time.Millisecond
+	defer func() { pushVerifyAttempts, pushVerifyDelay = prevA, prevD }()
+
+	base := newFake()
+	s := &slowRef{fakeRemote: base, visibleAfter: 1000}
+	_, err := Push(context.Background(), s, s, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+	})
+	if err == nil {
+		t.Fatal("a push whose branch never appeared was accepted")
+	}
+	if !strings.Contains(err.Error(), "still does not report the branch") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAMismatchedRefIsNotRetried(t *testing.T) {
+	prevA, prevD := pushVerifyAttempts, pushVerifyDelay
+	pushVerifyAttempts, pushVerifyDelay = 5, time.Millisecond
+	defer func() { pushVerifyAttempts, pushVerifyDelay = prevA, prevD }()
+
+	base := newFake()
+	l := &lyingRemote{fakeRemote: base, holds: otherSHA}
+	_, err := Push(context.Background(), l, l, PushRequest{
+		Slug: "acme/demo", Dir: ".", Branch: "cux/candidate", SHA: candSHA,
+	})
+	if err == nil {
+		t.Fatal("a ref holding a different commit was accepted after retrying. " +
+			"Retrying a mismatch gives a race more chances to look fine.")
+	}
+	if !strings.Contains(err.Error(), "the remote now has") {
+		t.Errorf("err = %v", err)
 	}
 }

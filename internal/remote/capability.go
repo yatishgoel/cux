@@ -118,6 +118,15 @@ type MergeRequest struct {
 	DeleteBranch bool
 }
 
+// How long verification waits for a just-created ref to become visible.
+//
+// Small and bounded: this covers propagation, not a broken push. If the
+// branch is not there after this, cux says so rather than waiting.
+var (
+	pushVerifyAttempts = 5
+	pushVerifyDelay    = 400 * time.Millisecond
+)
+
 // DefaultProtected are the branch names cux refuses to push to when a
 // caller does not say otherwise.
 //
@@ -235,10 +244,43 @@ func Push(ctx context.Context, r Reader, w Writer, p PushRequest) (PushOutcome, 
 
 	// The verification. Read it back from the remote rather than
 	// trusting what the push reported.
-	after, err := r.Branch(ctx, p.Slug, p.Branch)
-	if err != nil {
-		return PushOutcome{}, fmt.Errorf("the push reported success but %s could not be "+
-			"read back, so cux cannot say what is there: %w", p.Branch, err)
+	//
+	// # Why absence is retried and a mismatch is not
+	//
+	// The first live push landed correctly and cux reported failure:
+	// the ref API returned nothing for a branch that git had just
+	// created, and answered correctly a second later. GitHub's ref
+	// endpoint is eventually consistent immediately after a push.
+	//
+	// So the two cases are separated. A ref holding a DIFFERENT commit
+	// is a hard stop -- that is the property this check exists for, and
+	// retrying it would only give a race more chances to look fine. A
+	// ref that is not visible YET is a propagation delay, and is
+	// retried a few times before being believed.
+	//
+	// Getting this backwards in either direction is bad: retrying a
+	// mismatch would paper over the exact failure being guarded, and
+	// not retrying absence makes every correct push report a failure.
+	var after BranchRef
+	for attempt := 0; ; attempt++ {
+		after, err = r.Branch(ctx, p.Slug, p.Branch)
+		if err != nil {
+			return PushOutcome{}, fmt.Errorf("the push reported success but %s could not "+
+				"be read back, so cux cannot say what is there: %w", p.Branch, err)
+		}
+		if after.Exists() || attempt >= pushVerifyAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return PushOutcome{}, ctx.Err()
+		case <-time.After(pushVerifyDelay):
+		}
+	}
+	if !after.Exists() {
+		return PushOutcome{}, fmt.Errorf("%w: pushed %s to %s but the remote still does "+
+			"not report the branch. Integration stops here",
+			ErrMoved, short(p.SHA), p.Branch)
 	}
 	if after.SHA != p.SHA {
 		return PushOutcome{}, fmt.Errorf("%w: pushed %s to %s but the remote now has %s. "+
