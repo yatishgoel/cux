@@ -393,3 +393,45 @@ func TestTheSummaryCountsPassesNotResults(t *testing.T) {
 		t.Errorf("Failed() = %d", st.Failed())
 	}
 }
+
+// A reviewer reads source code, which is the single most likely place
+// for a credential to be quoted back at cux.
+func TestACredentialInAReviewIsRefused(t *testing.T) {
+	s, _, c := captured(t)
+	const token = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+	_, err := s.AttachReview(c.ID, Review{
+		Head: c.Facts.Head, Verdict: RequestChanges,
+		Reviewer: Reviewer{Kind: ReviewerModel, Session: reviewerSession()},
+		Summary:  "the hardcoded " + token + " should not be here",
+	})
+	if !errors.Is(err, ErrCredential) {
+		t.Fatalf("a credential in a review summary was stored: %v", err)
+	}
+	if strings.Contains(err.Error(), token) {
+		t.Errorf("the refusal quoted the credential: %v", err)
+	}
+
+	// And in a finding, which is the more likely place: a reviewer
+	// pointing at the line it found.
+	_, err = s.AttachReview(c.ID, Review{
+		Head: c.Facts.Head, Verdict: RequestChanges,
+		Reviewer: Reviewer{Kind: ReviewerModel, Session: reviewerSession()},
+		Summary:  "one problem",
+		Findings: []Finding{{Severity: SeverityBlocking, Path: "app.go",
+			Summary: "remove " + token}},
+	})
+	if !errors.Is(err, ErrCredential) {
+		t.Fatalf("a credential in a finding was stored: %v", err)
+	}
+
+	// Talking ABOUT credentials must still work, or the screen would
+	// eat the most useful review a security reviewer can write.
+	if _, err := s.AttachReview(c.ID, Review{
+		Head: c.Facts.Head, Verdict: RequestChanges,
+		Reviewer: Reviewer{Kind: ReviewerModel, Session: reviewerSession()},
+		Summary:  "this logs the Authorization header value into an error string",
+	}); err != nil {
+		t.Errorf("a review discussing credentials was refused: %v", err)
+	}
+}
