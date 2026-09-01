@@ -99,6 +99,7 @@ var knownSubcommands = map[string]bool{
 	"-h":              true,
 	"memory":          true,
 	"tasks":           true,
+	"review":          true,
 	"task":            true,
 	"remember":        true,
 	"version":         true,
@@ -164,6 +165,8 @@ func main() {
 		cmdMemory(rest)
 	case "tasks", "task":
 		cmdTasks(rest)
+	case "review":
+		cmdReview(rest)
 	case "remember":
 		cmdRemember(rest)
 	case "config":
@@ -2248,6 +2251,8 @@ USAGE
   cux tasks                               what needs doing and who owns it
   cux tasks add "..." [--from <mem-id>]   create or promote a task
   cux tasks assign <id>                   ask cux who should take it
+  cux review                              work waiting to be reviewed
+  cux review status <candidate>           may this be proposed, and why not
   cux config show                         print current configuration
   cux config keys                         list every settable key
   cux config edit                         interactive settings editor

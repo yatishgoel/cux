@@ -229,10 +229,33 @@ type VerificationState struct {
 	MissingRequired []string
 
 	// FailedRequired are required checks whose fresh result failed.
+	//
+	// This includes checks the POLICY does not name. See Verified.
 	FailedRequired []string
 }
 
-// Satisfied reports whether every required check has a fresh pass.
+// Passed counts fresh results that actually passed.
+//
+// Not len(Fresh). The first version of Decision.Describe printed
+// "checks: N passed" from the length of Fresh, which counts failures
+// too -- so a run with one failing test rendered as "1 passed". A
+// summary line that reports the opposite of what happened is worse than
+// no summary line.
+func (s VerificationState) Passed() int {
+	n := 0
+	for _, v := range s.Fresh {
+		if v.Passed {
+			n++
+		}
+	}
+	return n
+}
+
+// Failed counts fresh results that failed, at any importance.
+func (s VerificationState) Failed() int { return len(s.Fresh) - s.Passed() }
+
+// Satisfied reports whether every required check has a fresh pass and
+// none has failed.
 func (s VerificationState) Satisfied() bool {
 	return len(s.MissingRequired) == 0 && len(s.FailedRequired) == 0
 }
@@ -264,7 +287,9 @@ func (c Candidate) Verified(required []Check) VerificationState {
 			byName[v.Name] = v
 		}
 	}
+	named := map[string]bool{}
 	for _, c := range required {
+		named[c.Name] = true
 		if c.Importance != Required {
 			continue
 		}
@@ -276,6 +301,25 @@ func (c Candidate) Verified(required []Check) VerificationState {
 		if !v.Passed {
 			st.FailedRequired = append(st.FailedRequired, c.Name)
 		}
+	}
+
+	// A recorded failure blocks whether or not the policy names it.
+	//
+	// Found by running the command. `cux review verify` attaches a
+	// result marked Required, the project had no configured policy, and
+	// Decide consulted only the policy's list -- so a candidate whose
+	// tests demonstrably failed was declared ready to propose.
+	//
+	// The policy says what MUST RUN. It does not get to un-know a
+	// failure that already happened, and §12 is explicit that one
+	// required failure means the candidate cannot be ready. So the
+	// results themselves are consulted too: importance is recorded on
+	// the result at the moment it ran, which is where it belongs.
+	for name, v := range byName {
+		if named[name] || v.Passed || v.Importance != Required {
+			continue
+		}
+		st.FailedRequired = append(st.FailedRequired, name)
 	}
 	sort.Strings(st.MissingRequired)
 	sort.Strings(st.FailedRequired)

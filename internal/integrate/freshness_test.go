@@ -326,3 +326,70 @@ func TestATimeoutIsNotAFailure(t *testing.T) {
 		t.Error("a timed-out check reported as passed")
 	}
 }
+
+// Found by running `cux review status` against a real failing test.
+//
+// The project had no configured policy, Decide consulted only the
+// policy's list of checks, and a candidate whose tests demonstrably
+// failed was declared ready to propose -- while the summary line, which
+// counted results rather than passes, said "1 passed".
+func TestARecordedFailureBlocksEvenWhenThePolicyDoesNotNameIt(t *testing.T) {
+	s, _, c := captured(t)
+	failed := Verification{
+		Head: c.Facts.Head, Name: "tests", Importance: Required,
+		ExitCode: 1, Passed: false,
+		StartedAt: time.Now(), FinishedAt: time.Now(),
+		Excerpt: "--- FAIL: TestAdd",
+	}
+	if _, err := s.AttachVerification(c.ID, failed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttachReview(c.ID, Review{Head: c.Facts.Head, Verdict: Approve,
+		Reviewer: Reviewer{Kind: ReviewerHuman, Name: "somebody"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(c.ID)
+
+	// The empty policy: no checks named at all.
+	d := Decide(got, DefaultPolicy(), DriftReport{Drift: DriftNone})
+	if d.Ready {
+		t.Fatal("a candidate whose tests failed was declared ready, because the policy " +
+			"did not happen to name the check. A policy says what must RUN; it does " +
+			"not get to un-know a failure that already happened.")
+	}
+	var blocked bool
+	for _, b := range d.Blockers {
+		if b.Kind == BlockVerification && strings.Contains(b.Detail, "tests") {
+			blocked = true
+		}
+	}
+	if !blocked {
+		t.Errorf("nothing blocked on the failure: %+v", d.Blockers)
+	}
+	// And the rendering must not claim it passed.
+	text := d.Describe()
+	if strings.Contains(text, "1 passed") {
+		t.Errorf("the summary counted a failure as a pass:\n%s", text)
+	}
+}
+
+func TestTheSummaryCountsPassesNotResults(t *testing.T) {
+	s, _, c := captured(t)
+	if _, err := s.AttachVerification(c.ID, passing("build", c.Facts.Head)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttachVerification(c.ID, Verification{
+		Head: c.Facts.Head, Name: "lint", Importance: Optional, ExitCode: 1,
+		StartedAt: time.Now(), FinishedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(c.ID)
+	st := got.Verified(nil)
+	if st.Passed() != 1 {
+		t.Errorf("Passed() = %d with one pass and one failure", st.Passed())
+	}
+	if st.Failed() != 1 {
+		t.Errorf("Failed() = %d", st.Failed())
+	}
+}

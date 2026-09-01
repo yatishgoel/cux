@@ -190,6 +190,23 @@ func (s *Store) Capture(opt CaptureOptions) (Candidate, error) {
 	}
 
 	facts := captureFacts(opt)
+
+	// A target that does not resolve is not a target.
+	//
+	// Found by running this: a repository whose default branch was
+	// `master` accepted `--target main` and produced a candidate with
+	// no merge base, no changed files and nothing a reviewer could
+	// look at -- which would then have been judged, and every emptiness
+	// would have read as "a small change".
+	//
+	// §7 says a candidate must know its target. Refusing here is the
+	// difference between knowing it and having been told a string.
+	if facts.Head != "" && facts.TargetAt == "" {
+		return Candidate{}, fmt.Errorf("integrate: this repository has no %q to integrate "+
+			"into. If it is a remote branch, fetch it first; if the branch is called "+
+			"something else, say so with --target", opt.Target)
+	}
+
 	now := time.Now().UTC()
 	c := Candidate{
 		ID:        computeID(s.project, opt.TaskID, facts),

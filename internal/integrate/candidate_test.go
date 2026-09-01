@@ -334,3 +334,29 @@ func TestTheStoreIsPrivateToTheUser(t *testing.T) {
 }
 
 var _ = work.ProjectID
+
+// Found by running the command: a repository whose default branch was
+// `master` accepted `--target main` and produced an empty candidate.
+func TestATargetThatDoesNotResolveIsRefused(t *testing.T) {
+	isolateHome(t)
+	r := newRepo(t)
+	r.branchWithChange("feature", "package app\n")
+	s := store(t, r)
+
+	_, err := s.Capture(CaptureOptions{
+		TaskID: "t-1", Author: author(), Dir: r.dir, Target: "no-such-branch",
+	})
+	if err == nil {
+		t.Fatal("a candidate was captured against a branch this repository does not " +
+			"have. It would have had no merge base and no changed files, and every " +
+			"emptiness would have read as a small change.")
+	}
+	if !strings.Contains(err.Error(), "no-such-branch") {
+		t.Errorf("the refusal does not name the branch: %v", err)
+	}
+	// The suggestion matters: the ordinary cause is a branch that
+	// exists on the remote and has not been fetched.
+	if !strings.Contains(err.Error(), "fetch") {
+		t.Errorf("the refusal does not say what to do: %v", err)
+	}
+}

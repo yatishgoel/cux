@@ -261,7 +261,7 @@ func (d Decision) Describe() string {
 	var b strings.Builder
 	if d.Ready {
 		fmt.Fprintf(&b, "%s is ready to propose into %s\n", short(d.Head), d.Target)
-		fmt.Fprintf(&b, "  checks   %d passed against this commit\n", len(d.Verification.Fresh))
+		fmt.Fprintf(&b, "  checks   %d passed against this commit\n", d.Verification.Passed())
 		fmt.Fprintf(&b, "  reviews  %d independent approval(s)\n", d.Reviews.Independent())
 		fmt.Fprintf(&b, "  target   %s\n", d.Drift.Describe())
 		b.WriteString("\nReady to PROPOSE. Nothing has been pushed or merged.\n")
