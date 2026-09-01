@@ -363,16 +363,7 @@ func (g *GH) PushBranch(ctx context.Context, p PushRequest) (BranchRef, error) {
 	cctx, cancel := context.WithTimeout(ctx, to)
 	defer cancel()
 
-	// --force-with-lease=<ref>:<expected> when updating; a plain
-	// create otherwise. Never a bare --force: §4 is explicit that
-	// force-with-lease must not become casual history rewriting, and a
-	// lease naming the expected SHA is refused by git if the remote
-	// moved.
-	args := []string{"push", "origin", p.SHA + ":refs/heads/" + p.Branch}
-	if p.ExpectedOld != "" {
-		args = append(args, "--force-with-lease=refs/heads/"+p.Branch+":"+p.ExpectedOld)
-	}
-	cmd := exec.CommandContext(cctx, "git", args...)
+	cmd := exec.CommandContext(cctx, "git", pushArgs(p)...)
 	cmd.Dir = p.Dir
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -445,4 +436,28 @@ func (g *GH) Merge(ctx context.Context, m MergeRequest) (PullRequest, error) {
 		return PullRequest{}, err
 	}
 	return g.PullRequest(ctx, m.Slug, m.Number)
+}
+
+// pushArgs builds the git command for one push.
+//
+// # Its own function because the arguments ARE the safety property
+//
+// A bare --force rewrites whatever is there. --force-with-lease naming
+// the expected SHA is refused by git when the remote moved, which is
+// the same guarantee cux checks itself -- and having both means a race
+// between cux's read and its push is caught by git even though cux
+// could not see it.
+//
+// Inline, none of that was testable: a sabotage replacing the lease
+// with a bare --force survived the whole suite, because every test used
+// the fake remote and never reached these strings.
+func pushArgs(p PushRequest) []string {
+	args := []string{"push", "origin", p.SHA + ":refs/heads/" + p.Branch}
+	if p.ExpectedOld != "" {
+		// A lease, never a bare force. §4: force-with-lease must not
+		// become casual history rewriting, and the lease is what keeps
+		// it from being one.
+		args = append(args, "--force-with-lease=refs/heads/"+p.Branch+":"+p.ExpectedOld)
+	}
+	return args
 }

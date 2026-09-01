@@ -192,3 +192,28 @@ func TestPushingTheSameCommitTwiceIsNotAWrite(t *testing.T) {
 		t.Errorf("re-pushing an identical commit still wrote: %v", w)
 	}
 }
+
+// §4: the arguments are the safety property, so they are tested.
+func TestThePushCommandNeverForcesWithoutALease(t *testing.T) {
+	create := pushArgs(PushRequest{Branch: "cux/candidate", SHA: candSHA})
+	joined := strings.Join(create, " ")
+	if strings.Contains(joined, "--force") {
+		t.Errorf("a create-only push forces: %v", create)
+	}
+	if !strings.Contains(joined, candSHA+":refs/heads/cux/candidate") {
+		t.Errorf("the refspec does not name the exact commit: %v", create)
+	}
+
+	update := pushArgs(PushRequest{Branch: "cux/candidate", SHA: candSHA, ExpectedOld: otherSHA})
+	joined = strings.Join(update, " ")
+	for _, arg := range update {
+		if arg == "--force" || arg == "-f" || arg == "--force-with-lease" {
+			t.Fatalf("a bare force reached the command line: %v. A lease naming the "+
+				"expected SHA is what stops this being casual history rewriting.", update)
+		}
+	}
+	want := "--force-with-lease=refs/heads/cux/candidate:" + otherSHA
+	if !strings.Contains(joined, want) {
+		t.Errorf("the lease does not name the expected commit:\n  got  %v\n  want %s", update, want)
+	}
+}
