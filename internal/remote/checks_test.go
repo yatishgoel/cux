@@ -21,6 +21,25 @@ func TestChecksFromOneCommitCannotSatisfyAnother(t *testing.T) {
 	if green.FreshFor("") {
 		t.Error("checks reported themselves fresh for no commit at all")
 	}
+
+	// The container agrees but the runs do not. Checks.SHA records what
+	// an adapter ASKED about; the runs record what actually ran.
+	mixed := Checks{SHA: candSHA, Runs: []Check{
+		{Name: "Go", SHA: otherSHA, Conclusion: CheckSuccess},
+	}}
+	if mixed.FreshFor(candSHA) {
+		t.Error("a Checks whose runs are all about a different commit reported itself " +
+			"fresh. The container SHA says what was requested, not what ran.")
+	}
+
+	// A run that reports no commit is not evidence against: some
+	// sources do not provide one.
+	partial := Checks{SHA: candSHA, Runs: []Check{
+		{Name: "Go", Conclusion: CheckSuccess},
+	}}
+	if !partial.FreshFor(candSHA) {
+		t.Error("a run with no reported commit was treated as a mismatch")
+	}
 }
 
 // Pending is not failure, and not merge-ready either (§20).

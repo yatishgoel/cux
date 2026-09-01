@@ -247,8 +247,31 @@ func (c Checks) Names() []string {
 // FreshFor reports whether these checks are about a given commit.
 //
 // Every consumer must call this. A Checks whose SHA differs describes
-// different code, and the whole of §17 is that one comparison.
-func (c Checks) FreshFor(sha string) bool { return sha != "" && c.SHA == sha }
+// different code, and the whole of §17 is that comparison.
+//
+// # Why the runs are checked too
+//
+// Checks.SHA is set by an adapter from the commit it ASKED about, so on
+// its own it says "I requested this", not "these results are about
+// this". A test that built a Checks whose container SHA was right and
+// whose runs were all about another commit found it reporting itself
+// fresh -- and while the GitHub adapter cannot produce that today, a
+// future one, a cached result or a hand-built fixture can.
+//
+// So every run that names a commit must name the same one. A run with
+// no SHA is not evidence against, because some sources do not report
+// it; a run naming a DIFFERENT commit is.
+func (c Checks) FreshFor(sha string) bool {
+	if sha == "" || c.SHA != sha {
+		return false
+	}
+	for _, r := range c.Runs {
+		if r.SHA != "" && r.SHA != sha {
+			return false
+		}
+	}
+	return true
+}
 
 // Describe renders check state for a human.
 func (c Checks) Describe() string {
