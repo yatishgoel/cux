@@ -175,6 +175,80 @@ cannot name them.
 
 Installing and upgrading also never invoke Claude or Codex (§42) — same guard, same reason.
 
+## Installing: `scripts/install.sh`
+
+The same rules, in shell, because the installer is the path a fresh user takes and must
+not be the weaker one.
+
+```sh
+# public repository
+curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
+
+# private repository — the script itself is not anonymously fetchable
+gh api repos/yatishgoel/cux/contents/scripts/install.sh   -H 'Accept: application/vnd.github.raw' | sh
+```
+
+**The pipeline's exit status is the shell's, not `gh`'s.** If `gh` fails, `sh` reads empty
+input and exits 0 — so in a Dockerfile or CI step, check for the binary afterwards rather
+than trusting the exit code:
+
+```sh
+gh api … | sh && command -v cux
+```
+
+Environment variables go **after** the pipe, because a prefix binds to `gh`, not to `sh`:
+
+```sh
+gh api … | CUX_VERSION=0.4.0 sh
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CUX_REPO` | `yatishgoel/cux` | repository to install from |
+| `CUX_VERSION` | latest release | install this version exactly; the only way to move backwards |
+| `CUX_INSTALL_DIR` | `~/.local/bin` | where the binary goes. Must be writable; cux does not use `sudo` |
+| `CUX_NO_BANNER` | unset | suppress the ASCII banner |
+
+What it will not do: install anything it could not verify · replace a working cux with a
+download that failed · move you backwards without `CUX_VERSION` · edit a shell rc file (it
+prints the `PATH` line for you to add) · require `sudo`.
+
+Checksums are computed with whichever of `sha256sum`, `shasum` or `openssl` exists. Stock
+macOS has no `sha256sum` and some Linux images have no `shasum`; requiring either alone
+leaves the gate unavailable on half the platforms cux publishes for, and **a gate that
+cannot run is a gate that gets skipped.**
+
+### The artefact has to answer
+
+After verification, the installer runs the downloaded binary and requires it to report the
+version of the release it came from. An artefact that cannot answer is refused.
+
+This is deliberately not "check it if it answers". The guard used to read
+`[ -n "$got_version" ] && [ "$got_version" != "$want" ]`, which fired only for artefacts
+that ran — so a zero-byte file, an HTML error page, or a binary for the wrong architecture
+all installed cleanly, printed a blank `Installed:` line and exited 0, **each with a
+perfectly valid checksum**. An artefact that is not cux is precisely the one that will not
+answer `cux version`.
+
+It matters more than it looks: the release workflow executes only one of the five artefacts
+it publishes (the native leg), so for the other four this is the last check there is.
+
+### Four causes, four messages
+
+Failing to resolve a release used to produce one message that named the wrong fix for three
+of them. They are now separate, because the fixes are:
+
+| Cause | What you do |
+|---|---|
+| reachable, no releases published | nothing to install yet |
+| private, `gh` not installed | install the GitHub CLI |
+| `gh` installed, not logged in | `gh auth login` |
+| logged in as an account without access | **`gh auth switch --user <account>`** |
+
+That last row is not hypothetical. During Phase 17 the active `gh` account changed to one
+without access to this repository, and every remote operation began reporting "not found" —
+a message whose obvious fix, logging in again, would not have helped.
+
 ## Known limitation while the repository is private
 
 `gh` must be installed and authenticated, and the account must be able to see
