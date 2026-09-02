@@ -3873,6 +3873,46 @@
       "packages": [
         "./internal/releaseworkflow/"
       ]
+    },
+    {
+      "id": "S385",
+      "property": "No document advertises an install path that does not work",
+      "file": "README.md",
+      "old": "### npm\n\n**Not published; `npm install -g @yatishgoel/cux` does not work.**",
+      "new": "### npm\n\nInstall with `npm install -g @yatishgoel/cux`.",
+      "packages": [
+        "./internal/docsguard/"
+      ]
+    },
+    {
+      "id": "S386",
+      "property": "The entry points lead with the install path that works",
+      "file": "README.md",
+      "old": "gh api repos/yatishgoel/cux/contents/scripts/install.sh \\\n  -H 'Accept: application/vnd.github.raw' | sh",
+      "new": "# see docs/installation.md",
+      "packages": [
+        "./internal/docsguard/"
+      ]
+    },
+    {
+      "id": "S387",
+      "property": "The installation guide says removing the binary does not remove user data",
+      "file": "docs/installation.md",
+      "old": "**Your data is separate and is not deleted with the binary.**",
+      "new": "**Removing the binary removes cux.**",
+      "packages": [
+        "./internal/docsguard/"
+      ]
+    },
+    {
+      "id": "S388",
+      "property": "A platform that has never been executed is not listed as supported",
+      "file": "docs/installation.md",
+      "old": "| `windows/amd64` | **Experimental.**",
+      "new": "| `windows/amd64` | **Supported.**",
+      "packages": [
+        "./internal/docsguard/"
+      ]
     }
   ]
 }

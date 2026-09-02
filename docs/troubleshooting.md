@@ -32,8 +32,11 @@ See [Windows PATH fix](./installation.md#windows-path-fix) in the installation g
 
 ```
 cux: binary not found at C:\...\node_modules\@yatishgoel\cux\bin\cux.exe.
-Postinstall may have failed; try `npm install -g @yatishgoel/cux --force`
 ```
+
+This is an old npm install. **npm is not a working install path** while this
+repository is private — see [installation](./installation.md#npm). Install the
+current way instead.
 
 **Cause**
 
@@ -43,8 +46,10 @@ The npm postinstall script downloads the native binary from GitHub Releases. If 
 
 Re-run the install with `--force` to trigger the postinstall again:
 
-```bash
-npm install -g @yatishgoel/cux --force
+```sh
+gh api repos/yatishgoel/cux/contents/scripts/install.sh \
+  -H 'Accept: application/vnd.github.raw' | sh
+cux setup
 ```
 
 If that still fails (e.g. corporate proxy, offline environment), download the binary manually from the [releases page](https://github.com/yatishgoel/cux/releases/latest) and place it at the path shown in the error message (rename it to `cux.exe` on Windows or `cux` on Linux/macOS).
@@ -127,8 +132,10 @@ cux   # instead of: claude
 
 Download the latest binary manually from the [releases page](https://github.com/yatishgoel/cux/releases/latest) and replace your existing binary, or re-install via npm:
 
-```bash
-npm install -g @yatishgoel/cux
+```sh
+gh api repos/yatishgoel/cux/contents/scripts/install.sh \
+  -H 'Accept: application/vnd.github.raw' | sh
+cux setup
 ```
 
 ---

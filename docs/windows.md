@@ -72,7 +72,7 @@ If you use **Windows Terminal** with multiple profiles (cmd, PowerShell, Git Bas
 
 | | Native Windows (cmd / PowerShell) | WSL (Ubuntu, Debian, etc.) |
 |---|---|---|
-| Install via npm | `npm install -g @yatishgoel/cux` | `npm install -g @yatishgoel/cux` |
+| Install | `gh api … \| sh` in Git Bash, or download the release asset by hand | `gh api … \| sh` |
 | Binary downloaded | `cux-windows-amd64.exe` | `cux-linux-amd64` or `cux-linux-arm64` |
 | PATH to fix | Windows `Path` (see above) | Linux `PATH` (see [Linux guide](./linux.md)) |
 | Credential storage | Windows Credential Manager | File (`~/.local/share/cux/`) |
@@ -99,22 +99,29 @@ If you cannot use npm or the shell installer:
 
 If npm install succeeds but running `cux` prints:
 
+> **npm is not a working install path** while this repository is private — the
+> package is unpublished and its postinstall downloads a release asset that
+> anonymous callers cannot reach. The message below is what the npm shim prints
+> if you have an old npm install; the fix is to install the current way instead.
+
 ```
 cux: binary not found at C:\...\cux.exe.
-Postinstall may have failed; try `npm install -g @yatishgoel/cux --force`
 ```
 
 Re-trigger the postinstall:
 
 ```cmd
-npm install -g @yatishgoel/cux --force
+gh api repos/yatishgoel/cux/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh
 ```
+
+(Run this in Git Bash. Native `cmd`/PowerShell cannot pipe into `sh`; download the
+release asset by hand instead — see [installation](./installation.md).)
 
 If you are behind a corporate proxy that blocks GitHub, set the proxy first:
 
 ```cmd
 set HTTPS_PROXY=http://proxy.corp.example.com:8080
-npm install -g @yatishgoel/cux --force
+gh auth login
 ```
 
 Or download the binary manually from the releases page and drop it at the path shown in the error.

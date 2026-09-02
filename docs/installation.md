@@ -1,180 +1,172 @@
 # Installation
 
-Full docs online: **https://github.com/yatishgoel/cux/tree/main/docs**
+## One supported path
 
-Three ways to install `cux`. Pick the one that fits your setup.
+`yatishgoel/cux` is a **private** repository, so its release assets are not anonymously
+downloadable and neither is the installer script. Installing therefore uses your own GitHub
+credential, through the GitHub CLI:
 
----
-
-## Option 1 — npm (recommended)
-
-Works on Linux, macOS, and Windows. Requires Node.js 18 or newer.
-
-```bash
-npm install -g @yatishgoel/cux
+```sh
+gh api repos/yatishgoel/cux/contents/scripts/install.sh \
+  -H 'Accept: application/vnd.github.raw' | sh
 ```
 
-After install, run the setup command once:
+Then confirm and set up:
 
-```bash
+```sh
+cux version
 cux setup
 ```
 
-> **Windows users:** If `cux` is not recognized after install, see [Windows PATH fix](#windows-path-fix) below.
+You need [`gh`](https://cli.github.com) installed, `gh auth login` done, and an account with
+read access to the repository. If you have several GitHub accounts, the installer will tell
+you when the active one is the wrong one, and what to run.
 
-> **Corporate proxy / offline:** If the postinstall download fails, see [Postinstall failed](#postinstall-failed-to-download-the-binary).
+> **The pipeline's exit status is the shell's, not `gh`'s.** If `gh` fails, `sh` reads empty
+> input and exits 0. In a Dockerfile or CI step, check for the binary rather than the exit
+> code:
+>
+> ```sh
+> gh api … | sh && command -v cux
+> ```
 
-> **nvm / fnm users:** If `cux` is not found inside Claude Code hooks, see the [macOS](./macos.md#nvm--fnm-path-ordering) or [Linux](./linux.md#nvm-path-ordering) guide.
+### If the repository is ever made public
 
----
+The same script works without a credential, and nothing about cux changes:
 
-## Option 2 — Shell installer
-
-Works on Linux, macOS, WSL, and Git Bash on Windows. Does **not** work in native PowerShell or cmd.exe.
-
-```bash
+```sh
 curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
 ```
 
----
+The installer and `cux upgrade` both try anonymous access first and only reach for `gh` when
+the repository is not anonymously visible — so going public simply stops requiring the
+credential.
 
-## Option 3 — Manual binary
+## What the installer does
 
-Works everywhere, including native Windows without Node.js.
+1. Detects your OS and architecture.
+2. Resolves the release to install (latest, or `CUX_VERSION`).
+3. Downloads the binary **and its `.sha256`** into a private staging directory inside the
+   install directory.
+4. **Verifies the SHA-256.** A mismatch, a malformed sidecar, or a missing one all stop the
+   install.
+5. Runs the downloaded binary and **requires it to report the version of the release it came
+   from.** An artefact that cannot answer is refused.
+6. Moves it into place atomically, and prints what it installed.
 
-1. Go to the [releases page](https://github.com/yatishgoel/cux/releases/latest) and download the binary for your platform:
+It never installs anything it could not verify, never replaces a working cux with a download
+that failed, never moves you backwards without being asked, never edits a shell rc file, and
+never uses `sudo`.
 
-   | Platform | File |
-   |---|---|
-   | Linux x64 | `cux-linux-amd64` |
-   | Linux ARM64 | `cux-linux-arm64` |
-   | macOS x64 | `cux-darwin-amd64` |
-   | macOS ARM64 (Apple Silicon) | `cux-darwin-arm64` |
-   | Windows x64 | `cux-windows-amd64.exe` |
+### Options
 
-2. **Linux / macOS:** make it executable and move it onto your PATH:
-   ```bash
-   chmod +x cux-linux-amd64        # or cux-darwin-arm64, etc.
-   mv cux-linux-amd64 ~/.local/bin/cux
-   ```
+Environment variables go **after** the pipe — a prefix binds to `gh`, not to `sh`:
 
-3. **Windows:** rename the file to `cux.exe` and place it in a directory that is on your `Path` environment variable (e.g. `C:\Windows\System32` or a custom tools folder you already have on `Path`).
-
----
-
-## After install
-
-Run `cux setup` once to register the Claude Code hooks and slash commands:
-
-```bash
-cux setup
+```sh
+gh api … | CUX_VERSION=0.4.0 sh
 ```
 
-Then restart Claude Code so it picks up the new hooks.
+| Variable | Default | Meaning |
+|---|---|---|
+| `CUX_REPO` | `yatishgoel/cux` | repository to install from |
+| `CUX_VERSION` | latest release | install this version exactly; the only way to move backwards |
+| `CUX_INSTALL_DIR` | `~/.local/bin` | where the binary goes; must be writable |
+| `CUX_NO_BANNER` | unset | suppress the banner |
 
----
+## Platform support
 
-## Windows PATH fix
+Honest about what has been **run**, not about what compiles:
 
-If you installed via npm and `cux` is not recognised, npm's global bin directory is most likely missing from your `Path`.
+| Platform | State |
+|---|---|
+| `darwin/arm64` | **Supported.** Developed on; full test suite. |
+| `linux/amd64` | **Supported.** Full test suite on every CI run. |
+| `darwin/amd64` | **Built, not run.** Cross-compiled in CI; no test has ever executed on it. |
+| `linux/arm64` | **Built, not run.** Same. |
+| `windows/amd64` | **Experimental.** Cross-compiled only, never executed, and there is a known open defect ([#16](https://github.com/yatishgoel/cux/issues/16)) in the Windows wrapper loop. |
 
-**Step 1 — Find the npm global bin directory**
+A cross-build proves the code compiles for a target. It proves nothing about how it behaves
+there, so the table says so rather than listing five platforms as equals.
 
-Open cmd or PowerShell and run:
+## Upgrading
 
-```cmd
-npm prefix -g
+```sh
+cux upgrade --check   # what would happen
+cux upgrade           # do it
 ```
 
-The output is your npm global prefix, for example:
+`--check` prints the plan and changes nothing:
 
 ```
-C:\Users\Admin\AppData\Roaming\npm
+Installed: 0.4.0
+Release:   0.5.0 (v0.5.0)
+Action:    upgrade 0.4.0 -> 0.5.0
 ```
 
-**Step 2 — Add it to your Path**
+cux will not move backwards on its own. If the newest release is older than what you have,
+it says so and stops; `cux upgrade --version X.Y.Z` does it anyway, with a warning, because
+cux state is written wholesale and an older binary erases fields it does not understand on
+its next save.
 
-Option A — PowerShell (current session only, good for a quick test):
+An upgrade replaces one file. It does not touch your Claude credentials, your Codex auth,
+the active account, project memory or task ownership — and that is structural: the updater
+is forbidden by an architecture test from importing any of them.
 
-```powershell
-$env:Path += ";$(npm prefix -g)"
-cux --version
+## Uninstalling
+
+Remove the binary:
+
+```sh
+rm ~/.local/bin/cux        # or wherever CUX_INSTALL_DIR put it
 ```
 
-Option B — Permanently via System Properties:
+Optionally remove the hooks cux installed into Claude Code:
 
-1. Press `Win + R`, type `sysdm.cpl`, press Enter.
-2. Go to **Advanced** → **Environment Variables**.
-3. Under **User variables**, find `Path` and click **Edit**.
-4. Click **New** and paste the path from Step 1 (e.g. `C:\Users\Admin\AppData\Roaming\npm`).
-5. Click OK on all dialogs.
-6. Open a **new** terminal window and run `cux --version`.
-
-Option C — PowerShell (permanent, one-liner):
-
-```powershell
-[Environment]::SetEnvironmentVariable(
-  "Path",
-  "$([Environment]::GetEnvironmentVariable('Path','User'));$(npm prefix -g)",
-  "User"
-)
+```sh
+cux uninstall-hooks        # run this BEFORE deleting the binary
 ```
 
-Open a new terminal after running this.
+**Your data is separate and is not deleted with the binary.** cux keeps its state under
+`~/.local/share/cux` (Linux) or the equivalent on macOS, and your Claude and Codex logins
+live in their own tools' directories. Nothing in the uninstall path touches them. If you
+want that data gone, delete it deliberately — and be aware it includes the account backups
+cux made, which are the only copy of some credentials.
 
-**Step 3 — Verify**
+## npm
 
-```cmd
-cux --version
+**The npm package is not published, and installing from npm does not work.**
+
+`npm/package.json` declares `@yatishgoel/cux`, which is unpublished, and its postinstall
+downloads a GitHub release asset — which is not anonymously reachable while this repository
+is private. Publishing it would put a knowingly broken installer on a public registry.
+
+The package's checksum gate is real, tested, and kept working, so the path can be revived if
+the repository is ever made public. Until then it is deferred; use the installer above.
+
+## Verifying a download by hand
+
+Every artefact ships a `.sha256` sidecar, and each release also carries a `SHA256SUMS`
+manifest assembled from those same sidecars:
+
+```sh
+gh release download v0.4.0 --repo yatishgoel/cux \
+  --pattern 'cux-darwin-arm64*' --dir .
+shasum -a 256 -c cux-darwin-arm64.sha256
 ```
 
-If it prints the version, the fix worked. Now run `cux setup` to finish the installation.
+`cux version --verbose` reports the commit the binary was built from, and the release
+workflow refuses to publish an artefact whose reported version or commit disagrees with the
+tag.
 
----
+## Troubleshooting
 
-## Postinstall failed to download the binary
+- **`cux: command not found`** — `~/.local/bin` is probably not on your `PATH`. The
+  installer prints the line to add; re-running it will print it again.
+- **`the GitHub account '…' cannot see yatishgoel/cux`** — you are logged in as the wrong
+  account. `gh auth switch --user <account>`.
+- **`the repository has published no releases yet`** — exactly that; there is nothing to
+  install.
+- **`GitHub is rate-limiting anonymous requests`** — anonymous access is 60/hour per IP.
+  Install `gh` and `gh auth login` to use your own quota.
 
-If `cux` runs but prints "binary not found", the postinstall script could not reach GitHub.
-
-Re-trigger it:
-
-```bash
-npm install -g @yatishgoel/cux --force
-```
-
-**Corporate proxy:**
-
-```bash
-# Set proxy before install
-export HTTPS_PROXY=http://proxy.corp.example.com:8080   # Linux/macOS
-set HTTPS_PROXY=http://proxy.corp.example.com:8080      # Windows cmd
-npm install -g @yatishgoel/cux --force
-```
-
-**Fully offline:** Download the binary directly from the [releases page](https://github.com/yatishgoel/cux/releases/latest) and drop it at the path shown in the error message (`…/bin/cux` on Linux/macOS, `…\bin\cux.exe` on Windows).
-
----
-
-## WSL
-
-Run `npm install -g @yatishgoel/cux` inside WSL — it downloads the Linux binary. Do not use the Windows cux binary from within WSL. See [Linux guide](./linux.md#wsl-windows-subsystem-for-linux) for PATH and interop notes.
-
----
-
-## Verify the installation end-to-end
-
-After `cux setup`, check that everything is wired up:
-
-```bash
-cux status
-```
-
-You should see the current login state. If you see an error, check the [troubleshooting guide](./troubleshooting.md).
-
----
-
-## Per-platform deep dives
-
-- [Windows](./windows.md) — PATH fix, cmd/PS/WSL, Credential Manager
-- [macOS](./macos.md) — Gatekeeper, nvm, Keychain
-- [Linux](./linux.md) — PATH, nvm, WSL, distro notes
+Per-platform notes: [Windows](./windows.md) · [macOS](./macos.md) · [Linux](./linux.md).
