@@ -73,7 +73,7 @@ func TestTheReleaseWorkflowRunsTheGate(t *testing.T) {
 		t.Error("release.yml does not run scripts/relver, so the tag glob `v*` is " +
 			"the only thing deciding what may be published")
 	}
-	if !strings.Contains(s, "needs: guard") {
+	if !strings.Contains(s, "needs: [guard,") {
 		t.Error("the build job does not depend on the guard job, so a rejected " +
 			"version would still be built and published")
 	}
