@@ -1,3 +1,39 @@
+# Release: tag -> validated build -> artefacts + checksums -> GitHub Release.
+#
+# Three properties this workflow is responsible for, none of which it had
+# before Phase 17:
+#
+#   1. Nothing is published that has not passed the same validation a pull
+#      request must pass. It used to build five binaries and upload them
+#      with no test, no vet and no gofmt: a tag published whatever compiled.
+#
+#   2. A published release's ASSET BYTES are immutable. `action-gh-release`
+#      defaults to overwrite_files: true, so re-pushing a tag rebuilt and
+#      REPLACED the assets of an already-published release under an
+#      unchanged version string -- including their .sha256 sidecars. Since
+#      a binary and its sidecar come from the same release, verification
+#      would still pass: a checksum proves self-consistency, never
+#      provenance.
+#
+#      Two layers now. The guard job refuses a tag that already has a
+#      release, which is the real stop. overwrite_files: false is the layer
+#      under it -- and it only skips same-named assets, silently and
+#      successfully; it does not stop a new asset name being added, nor the
+#      release body being rewritten. Claiming more than that would be the
+#      same kind of overstatement this phase keeps finding.
+#
+#   3. The token that can write to this repository exists only in the job
+#      that publishes. Permissions were declared workflow-wide, so the
+#      five-way build matrix carried repository write, and checkout's
+#      default persist-credentials wrote the token into .git/config where
+#      every later step in the job could read it -- in a job whose entire
+#      purpose is `go build`.
+#
+# What this workflow CANNOT defend against: a tag pushed at a commit whose
+# own copy of this file has been edited. A push-tag event runs the
+# workflow as it exists in the tagged commit, so the only real control is
+# a tag-creation ruleset on the repository, which this plan cannot read.
+# Recorded rather than papered over.
 name: release
 
 on:
@@ -5,33 +41,147 @@ on:
     tags:
       - "v*"
 
-permissions:
-  contents: write
+# Nothing by default. Each job asks for exactly what it needs.
+permissions: {}
+
+# One release run per tag. Without this, a tag pushed twice in quick
+# succession produced two runs that were each individually SHA-correct and
+# raced to upload: the one that finished last won, nondeterministically,
+# and the assets could permanently describe a different commit than the
+# tag.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  # The tag glob is `v*`, which matches far more than cux can publish.
-  # Without this gate a tag like v2.0.0-rc1 builds and publishes a real
-  # release whose binary reports Channel "dev" — because buildinfo
-  # rejects the same string the workflow accepted — and which
-  # updater.IsNewer offers to every stable user as a straight upgrade,
-  # since it ignores pre-release suffixes when comparing.
-  #
-  # relver runs the binary's own IsRelease so there is one definition of
-  # "release version" rather than a Go predicate and a shell regex that
-  # can drift apart.
   guard:
-    name: The tag names a release version
+    name: The tag may be released
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.25"
-      - run: go run ./scripts/relver "${GITHUB_REF_NAME#v}"
+          cache: false
+
+      # The tag glob is `v*`, which matches far more than cux can publish.
+      # relver runs the binary's own IsRelease so there is one definition
+      # of "release version" rather than a Go predicate and a shell regex
+      # that can drift apart.
+      #
+      # Without it, a tag like v2.0.0-rc1 publishes a real release whose
+      # binary reports Channel "dev" -- and updater.IsNewer ignores
+      # pre-release suffixes when comparing, so it reaches every stable
+      # user as a straight upgrade.
+      - name: The tag names a release version
+        run: go run ./scripts/relver "${GITHUB_REF_NAME#v}"
+
+      # A release is published once. Re-pushing a tag must not rewrite the
+      # bytes behind a version somebody has already installed.
+      - name: The tag has not already been released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Every non-zero exit is not "no such release". gh exits non-zero
+          # for 5xx, secondary rate limits, DNS failures and timeouts too,
+          # and treating those as "not released" is a fail-open: a 502 here
+          # would let a force-moved tag rebuild from a new commit and rewrite
+          # the published release's notes to assert a provenance its attached
+          # binaries do not have.
+          #
+          # So: only a clean "not found" means not released. Anything else
+          # stops the release.
+          set +e
+          err=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null)
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::$GITHUB_REF_NAME is already published. A release is immutable:"
+            echo "::error::publish a new version instead of moving this tag."
+            exit 1
+          fi
+          case "$err" in
+            *"release not found"*|*"HTTP 404"*) ;;
+            *)
+              echo "::error::could not determine whether $GITHUB_REF_NAME is already"
+              echo "::error::published (gh exited $rc). Refusing to publish rather than"
+              echo "::error::assume it is unreleased."
+              exit 1
+              ;;
+          esac
+
+      # A release must come from the default branch. This does not stop
+      # someone who can push tags from editing this file in the tagged
+      # commit -- nothing in the workflow can -- but it does stop the
+      # ordinary accident of tagging a feature branch.
+      - name: The tag is on the default branch
+        run: |
+          # No fetch here, for two reasons. It is redundant: fetch-depth: 0
+          # above already fetches every branch, so refs/remotes/origin/main
+          # exists. And it is impossible: checkout removes the credential it
+          # installed at the end of its own main step when
+          # persist-credentials is false, so an anonymous fetch of a private
+          # repository fails -- which would have made this guard, and
+          # therefore every release, fail unconditionally.
+          #
+          # Do not "fix" that by setting persist-credentials: true. It would
+          # reinstate exactly the .git/config token this workflow exists to
+          # remove.
+          if ! git rev-parse --verify -q refs/remotes/origin/main >/dev/null; then
+            echo "::error::refs/remotes/origin/main is not in this checkout;"
+            echo "::error::the ancestry of $GITHUB_SHA cannot be established."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::$GITHUB_SHA is not an ancestor of origin/main."
+            echo "::error::Releases are cut from the default branch."
+            exit 1
+          fi
+
+  # The same gate a pull request passes. §35: validation is green BEFORE a
+  # release candidate, not after it is published.
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt reported unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./... -count=1
+      - name: Test (race)
+        run: >
+          go test -race
+          ./internal/store/... ./internal/history/... ./internal/switcher/...
+          ./internal/wrapper/... ./internal/providers/... ./internal/monitor/...
+          ./internal/status/... ./internal/updater/... ./internal/buildinfo/...
 
   build:
-    needs: guard
+    name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: [guard, validate]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       matrix:
         include:
@@ -41,24 +191,32 @@ jobs:
           - { goos: darwin,  goarch: arm64, suffix: "" }
           - { goos: windows, goarch: amd64, suffix: ".exe" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # This job produces files. It has no reason to hold a credential
+          # that can push to the repository, and checkout's default writes
+          # one into .git/config for every later step to read.
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.25"
+          # A release build should not reuse compiled objects produced by
+          # an unrelated earlier run. These are the bytes users execute.
+          cache: false
+
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: |
-          # Strip the leading "v" from the tag (v0.2.6 → 0.2.6) so the
-          # binary's embedded version matches what the updater reads from
-          # the GitHub release tag.
+          # Strip the leading "v" from the tag (v0.4.0 -> 0.4.0) so the
+          # binary's embedded version matches the release tag.
           VERSION="${GITHUB_REF_NAME#v}"
           out="cux-${GOOS}-${GOARCH}${{ matrix.suffix }}"
           # The stamped symbol is pinned by cmd/cux/version_test.go. If it
           # drifts, the build still succeeds and publishes a binary that
-          # calls itself 0.0.0-dev — every checksum matching, every asset
+          # calls itself 0.0.0-dev -- every checksum matching, every asset
           # uploading, the release silently mislabelled.
           #
           # The commit needs no flag: Go stamps vcs.revision into the
@@ -69,18 +227,44 @@ jobs:
           # Format is load-bearing: updater.parseChecksumSidecar and
           # npm/install.js both read field[0] of this file. Do not switch
           # to `shasum --tag` or `openssl dgst`, whose output starts with
-          # the algorithm name — every upgrade on every platform would
+          # the algorithm name -- every upgrade on every platform would
           # fail closed.
           sha256sum "$out" > "$out.sha256"
 
+      - name: Every artefact is the right platform, commit and cleanliness
+        # The smoke test below can only run the native leg, so four of the
+        # five published binaries would otherwise be published on nothing but
+        # a checksum the workflow computed over the bytes it just produced --
+        # self-consistency, never correctness.
+        #
+        # `go version -m` reads the build metadata out of a cross-compiled,
+        # stripped binary without executing it, which covers the three things
+        # that can go wrong per leg: the wrong platform, a commit that is not
+        # the tag's, and a release built from a dirty tree.
+        run: |
+          out="cux-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }}"
+          meta=$(go version -m "$out")
+          echo "$meta" | grep -E 'build\s+(GOOS|GOARCH|vcs)' || true
+          check() {
+            if ! echo "$meta" | grep -q "build[[:space:]]\+$1=$2\$"; then
+              echo "::error::$out does not report $1=$2"
+              exit 1
+            fi
+          }
+          check GOOS "${{ matrix.goos }}"
+          check GOARCH "${{ matrix.goarch }}"
+          check vcs.revision "$GITHUB_SHA"
+          check vcs.modified false
+
       - name: The built artefact reports the version it was tagged with
-        # ci.yml runs on pull_request and push-to-main only, so nothing in
-        # the test suite executes on a tag push -- the one build whose
-        # bytes users run is the one nothing asks. A wrong ldflags path,
-        # a renamed symbol or a non-constant initializer all fail the same
-        # silent way: the build succeeds, checksums match, assets upload,
-        # and the release is labelled 0.0.0-dev. Asking the binary turns
-        # that into a failed release.
+        # The validate job above runs the suite on this tag, so this is not
+        # "nothing else tests it" -- an earlier version of this comment said
+        # that, and the same pull request had already made it untrue.
+        #
+        # What this adds is different: the suite tests the SOURCE, and this
+        # asks the ARTEFACT. A wrong ldflags path, a renamed symbol or a
+        # non-constant initializer all leave the suite green and the
+        # published binary mislabelled.
         #
         # Only the native leg can run its own output.
         if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
@@ -95,8 +279,18 @@ jobs:
               exit 1
               ;;
           esac
+          # And the commit it names must be the commit that was checked
+          # out, which is the whole of §11's source->artefact link.
+          case "$(./cux-linux-amd64 version --verbose)" in
+            *"$GITHUB_SHA"*) ;;
+            *)
+              echo "::error::artefact does not name $GITHUB_SHA"
+              exit 1
+              ;;
+          esac
+
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cux-${{ matrix.goos }}-${{ matrix.goarch }}
           path: |
@@ -105,16 +299,130 @@ jobs:
           if-no-files-found: error
 
   release:
+    name: Publish
     runs-on: ubuntu-latest
     needs: build
+    # The only job that may write, and it does nothing else.
+    permissions:
+      contents: write
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
+
+      # One manifest, assembled from the same sidecars the verifiers read,
+      # so it cannot disagree with them. Published for humans; the
+      # updater and the npm postinstall still read the per-asset sidecar.
+      - name: Assemble the checksum manifest and verify what will be published
+        # GitHub's default shell is `bash -e`, with no pipefail: in
+        # `cat *.sha256 | sort > SHA256SUMS`, a failing cat is masked by
+        # sort's success, the step exits 0, and a ZERO-BYTE manifest is
+        # published next to no binaries at all. fail_on_unmatched_files does
+        # not catch it either, because `dist/*` still matches that one file.
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+
+          # Five platforms, each a binary and a sidecar.
+          expected=5
+          # Not `ls | wc -l`: under pipefail an empty directory makes ls
+          # exit 2 and kills the assignment before the diagnostic below.
+          count=0
+          for f in *.sha256; do [ -e "$f" ] && count=$((count + 1)); done
+          if [ "$count" -ne "$expected" ]; then
+            echo "::error::expected $expected checksum sidecars, found $count."
+            ls -la
+            exit 1
+          fi
+
+          # SHA256SUMS does not match *.sha256, so it never includes itself.
+          cat *.sha256 | sort -k2 > SHA256SUMS
+          [ -s SHA256SUMS ] || { echo "::error::SHA256SUMS is empty"; exit 1; }
+
+          # The bytes that get attached to the release are the bytes that
+          # came back from the artifact round trip -- not the ones the build
+          # job verified. Nothing else re-checks them, so do it here.
+          sha256sum -c SHA256SUMS
+
+          echo "--- SHA256SUMS ---"
+          cat SHA256SUMS
+
+      - name: Release notes
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          {
+            echo "## cux ${VERSION}"
+            echo
+            echo "Built from \`${GITHUB_SHA}\`."
+            echo
+            echo "### Install"
+            echo
+            echo "While this repository is private, the installer is fetched with your"
+            echo "own GitHub credential:"
+            echo
+            echo '```sh'
+            echo "gh api repos/${GITHUB_REPOSITORY}/contents/scripts/install.sh \\"
+            echo "  -H 'Accept: application/vnd.github.raw' | sh"
+            echo '```'
+            echo
+            echo "Then \`cux version\` to confirm, and \`cux setup\` once."
+            echo
+            echo "### Upgrade"
+            echo
+            echo '```sh'
+            echo "cux upgrade --check   # what would happen"
+            echo "cux upgrade           # do it"
+            echo '```'
+            echo
+            echo "### Verifying a download"
+            echo
+            echo "Every artefact ships a \`.sha256\` sidecar, and \`SHA256SUMS\` lists them all."
+            echo "The installer and \`cux upgrade\` both verify before installing and refuse"
+            echo "to replace a working binary with one that does not match."
+            echo
+            echo "\`cux version --verbose\` reports the commit the binary was built from."
+          } > notes.md
+          cat notes.md
+
       - name: Upload to release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: notes.md
+          # Belt to the guard job's braces, and narrower than it looks.
+          #
+          # This does NOT make the upload refuse: at the pinned SHA the
+          # action logs a line and SKIPS the asset, returning success. It
+          # preserves the bytes of same-named assets, which is what matters
+          # -- but a second publish still reports green, still uploads any
+          # NEW asset name, and still rewrites the release's body, name and
+          # prerelease flag.
+          #
+          # So "a published release is immutable" is true of asset bytes and
+          # nothing else. The guard job is what actually stops a second
+          # publish; this is the layer under it.
+          overwrite_files: false
+          fail_on_unmatched_files: true
+          # Created as a draft, then published in the step below once every
+          # asset is attached. The action creates the release first and
+          # uploads afterwards, so a failure in between leaves a LIVE
+          # release missing assets -- and the guard job then refuses to let
+          # the tag be re-pushed to fix it. Consumers fail closed in that
+          # window, so nothing corrupt installs; the problem is that the
+          # release is stuck.
+          draft: true
+
+      - name: Publish the draft
+        # Separate step so it runs only after every asset is attached.
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          echo "--- published release, read back ---"
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,isDraft,assets \
+            --jq '"tag=\(.tagName) draft=\(.isDraft) assets=\(.assets|length)"'

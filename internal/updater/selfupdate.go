@@ -21,9 +21,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // assetName returns the GitHub release artifact name for the current
@@ -247,10 +249,56 @@ func Apply(ctx context.Context, p Plan, exe string) error {
 	if err := os.Chmod(tmpPath, 0o755); err != nil {
 		return fmt.Errorf("chmod: %w", err)
 	}
+
+	// Ask the artefact what it is, and require an answer.
+	//
+	// The checksum proves the bytes are the ones the release published. It
+	// proves nothing about whether those bytes are a working cux for this
+	// platform -- and the release workflow can only EXECUTE one of the five
+	// artefacts it builds, so for the other four nothing upstream has run
+	// them either.
+	//
+	// scripts/install.sh and the npm postinstall both do this. This path did
+	// not, which made `cux upgrade` the one consumer that would rename a
+	// broken cross-compile over a working binary -- taking `cux upgrade`
+	// itself with it, leaving no in-band way back.
+	if err := verifyArtefactIdentity(ctx, tmpPath, p.Target); err != nil {
+		return fmt.Errorf("refusing to install %s: %w", p.Target, err)
+	}
+
 	if err := replaceBinary(exe, tmpPath); err != nil {
 		return fmt.Errorf("replacing binary: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "cux %s installed at %s\n", p.Target, exe)
+	return nil
+}
+
+// verifyArtefactIdentity runs the downloaded binary and requires it to
+// report want.
+//
+// Running it is safe in a way that installing it is not: the bytes are
+// already checksum-verified against the release, and `cux version` is a
+// pure print. Refusing to run it and then renaming it over the binary on
+// the user's PATH would be the strictly worse order.
+func verifyArtefactIdentity(ctx context.Context, path, want string) error {
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	out, err := exec.CommandContext(cctx, path, "version").Output()
+	if err != nil {
+		return fmt.Errorf("%w: the downloaded artefact could not report its version. "+
+			"It matched its checksum, but it does not behave like cux -- a build for "+
+			"another platform looks exactly like this", ErrUnusableRelease)
+	}
+	f := strings.Fields(string(out))
+	if len(f) < 2 || f[0] != "cux" {
+		return fmt.Errorf("%w: the downloaded artefact does not identify itself as cux",
+			ErrUnusableRelease)
+	}
+	if got := f[1]; got != want {
+		return fmt.Errorf("%w: the artefact reports version %q but the release is %q",
+			ErrUnusableRelease, got, want)
+	}
 	return nil
 }
 

@@ -3293,8 +3293,8 @@
       "id": "S327",
       "property": "The release build waits for the version gate",
       "file": ".github/workflows/release.yml",
-      "old": "  build:\n    needs: guard\n    runs-on: ubuntu-latest",
-      "new": "  build:\n    runs-on: ubuntu-latest",
+      "old": "    needs: [guard, validate]",
+      "new": "    needs: [validate]",
       "packages": [
         "./scripts/relver/"
       ]
@@ -3622,6 +3622,256 @@
       "new": "            *[!0-9a-fzZ]*) die \"checksum sidecar is malformed: not hexadecimal.\" ;;",
       "packages": [
         "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S360",
+      "property": "Only the publishing job may write to the repository",
+      "file": ".github/workflows/release.yml",
+      "old": "# Nothing by default. Each job asks for exactly what it needs.\npermissions: {}",
+      "new": "# Nothing by default. Each job asks for exactly what it needs.\npermissions:\n  contents: write",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S361",
+      "property": "No checkout leaves a push credential in the working tree",
+      "file": ".github/workflows/release.yml",
+      "old": "          # This job produces files. It has no reason to hold a credential\n          # that can push to the repository, and checkout's default writes\n          # one into .git/config for every later step to read.\n          persist-credentials: false",
+      "new": "          # sabotage: the credential is persisted\n          persist-credentials: true",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S362",
+      "property": "Every action is pinned to a commit, not a mutable tag",
+      "file": ".github/workflows/release.yml",
+      "old": "        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2",
+      "new": "        uses: softprops/action-gh-release@v2",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S363",
+      "property": "Nothing is published without passing the validation a pull request passes",
+      "file": ".github/workflows/release.yml",
+      "old": "    needs: [guard, validate]",
+      "new": "    needs: [guard]",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S364",
+      "property": "A published release cannot be rewritten by re-pushing its tag",
+      "file": ".github/workflows/release.yml",
+      "old": "          overwrite_files: false",
+      "new": "          overwrite_files: true",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S365",
+      "property": "A tag that is already released is refused",
+      "file": ".github/workflows/release.yml",
+      "old": "          err=$(gh release view \"$GITHUB_REF_NAME\" --repo \"$GITHUB_REPOSITORY\" 2>&1 >/dev/null)",
+      "new": "          err=\"\"; false",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S366",
+      "property": "One release run per tag",
+      "file": ".github/workflows/release.yml",
+      "old": "concurrency:\n  group: release-${{ github.ref }}\n  cancel-in-progress: false",
+      "new": "# concurrency removed",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S367",
+      "property": "The published artefact is checked against the commit it was built from",
+      "file": ".github/workflows/release.yml",
+      "old": "          case \"$(./cux-linux-amd64 version --verbose)\" in\n            *\"$GITHUB_SHA\"*) ;;",
+      "new": "          case \"skip\" in\n            *) ;;",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S368",
+      "property": "The release build does not reuse a shared Go cache",
+      "file": ".github/workflows/release.yml",
+      "old": "          go-version: \"1.25\"\n          # A release build should not reuse compiled objects produced by\n          # an unrelated earlier run. These are the bytes users execute.\n          cache: false",
+      "new": "          go-version: \"1.25\"\n          cache: true",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S369",
+      "property": "The checksum manifest is derived from the sidecars the verifiers read",
+      "file": ".github/workflows/release.yml",
+      "old": "          cat *.sha256 | sort -k2 > SHA256SUMS",
+      "new": "          sha256sum cux-* > SHA256SUMS",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S370",
+      "property": "The tag must be on the default branch",
+      "file": ".github/workflows/release.yml",
+      "old": "          if ! git merge-base --is-ancestor \"$GITHUB_SHA\" refs/remotes/origin/main; then",
+      "new": "          if false; then",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S371",
+      "property": "The concurrency group is keyed on the tag, not on the run",
+      "file": ".github/workflows/release.yml",
+      "old": "  group: release-${{ github.ref }}",
+      "new": "  group: release-${{ github.run_id }}",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S372",
+      "property": "The publish step does not redirect the release to another tag",
+      "file": ".github/workflows/release.yml",
+      "old": "          files: dist/*\n          body_path: notes.md",
+      "new": "          files: dist/*\n          tag_name: latest\n          body_path: notes.md",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S373",
+      "property": "The publish step does not retarget the release at another commit",
+      "file": ".github/workflows/release.yml",
+      "old": "          body_path: notes.md",
+      "new": "          body_path: notes.md\n          target_commitish: main",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S374",
+      "property": "A release with no artefacts does not publish green",
+      "file": ".github/workflows/release.yml",
+      "old": "          fail_on_unmatched_files: true",
+      "new": "          fail_on_unmatched_files: false",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S375",
+      "property": "Artefacts are merged into one directory, so the checksum manifest is not assembled from nothing",
+      "file": ".github/workflows/release.yml",
+      "old": "          path: dist\n          merge-multiple: true",
+      "new": "          path: dist",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S376",
+      "property": "A failing pipeline in the manifest step is not reported as success",
+      "file": ".github/workflows/release.yml",
+      "old": "          set -euo pipefail\n          cd dist",
+      "new": "          cd dist",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S377",
+      "property": "The bytes attached to the release are verified after the artifact round trip",
+      "file": ".github/workflows/release.yml",
+      "old": "          sha256sum -c SHA256SUMS",
+      "new": "          true # sha256sum -c SHA256SUMS",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S378",
+      "property": "A checkout that keeps its credential is caught even when a comment still mentions the setting",
+      "file": ".github/workflows/release.yml",
+      "old": "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          persist-credentials: false\n          fetch-depth: 0",
+      "new": "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          # persist-credentials: false\n          fetch-depth: 0",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S379",
+      "property": "A release build that reuses the shared cache is caught even when a comment still mentions the setting",
+      "file": ".github/workflows/release.yml",
+      "old": "          go-version: \"1.25\"\n          # A release build should not reuse compiled objects produced by\n          # an unrelated earlier run. These are the bytes users execute.\n          cache: false",
+      "new": "          go-version: \"1.25\"\n          # cache: false -- we want this back one day\n          cache: true",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S380",
+      "property": "A job added later cannot quietly take a write permission",
+      "file": ".github/workflows/release.yml",
+      "old": "  validate:\n    name: Validate\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read",
+      "new": "  validate:\n    name: Validate\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S381",
+      "property": "cux upgrade interrogates the artefact before replacing the running binary",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tif err := verifyArtefactIdentity(ctx, tmpPath, p.Target); err != nil {",
+      "new": "\tif err := error(nil); err != nil {",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S382",
+      "property": "An artefact that reports a different version is refused by the updater",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tif got := f[1]; got != want {",
+      "new": "\tif got := f[1]; false && got != want {",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S383",
+      "property": "Every published artefact is checked for platform, commit and cleanliness",
+      "file": ".github/workflows/release.yml",
+      "old": "          check GOOS \"${{ matrix.goos }}\"\n          check GOARCH \"${{ matrix.goarch }}\"\n          check vcs.revision \"$GITHUB_SHA\"\n          check vcs.modified false",
+      "new": "          true",
+      "packages": [
+        "./internal/releaseworkflow/"
+      ]
+    },
+    {
+      "id": "S384",
+      "property": "The release is created as a draft and published only once every asset is attached",
+      "file": ".github/workflows/release.yml",
+      "old": "          draft: true",
+      "new": "          draft: false",
+      "packages": [
+        "./internal/releaseworkflow/"
       ]
     }
   ]

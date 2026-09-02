@@ -310,14 +310,23 @@ func TestACorruptDownloadNeverReplacesAWorkingBinary(t *testing.T) {
 	}
 }
 
+// fakeCux is a stand-in artefact that answers `cux version`, which Apply
+// now requires before it will install anything.
+func fakeCux(version string) string {
+	return "#!/bin/sh\necho \"cux " + version + "\"\n"
+}
+
 // The happy path, so the tests above are proving a gate rather than a
 // download that never works.
 func TestApplyInstallsAVerifiedDownload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in artefact is a POSIX shell script")
+	}
 	asset, err := assetName()
 	if err != nil {
 		t.Skip(err)
 	}
-	const payload = "the new binary"
+	payload := fakeCux("0.4.0")
 	sum := sha256.Sum256([]byte(payload))
 	noGH(t)
 	serveGitHub(t, func(w http.ResponseWriter, r *http.Request) {
@@ -629,5 +638,66 @@ func TestAnExplicitVersionIsValidatedBeforeItReachesTheNetwork(t *testing.T) {
 	}
 	if len(paths) == 0 {
 		t.Fatal("a legitimate version never reached the network")
+	}
+}
+
+// A checksum proves the bytes are the ones the release published. It
+// proves nothing about whether those bytes are a working cux for this
+// platform — and the release workflow can only EXECUTE one of the five
+// artefacts it builds, so for the other four nothing upstream has run
+// them either.
+//
+// scripts/install.sh and the npm postinstall both interrogate the
+// artefact. This path did not, which made `cux upgrade` the one consumer
+// that would rename a broken cross-compile over a working binary, taking
+// `cux upgrade` itself with it.
+func TestApplyRefusesAnArtefactThatIsNotCux(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in artefacts are POSIX shell scripts")
+	}
+	asset, err := assetName()
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		payload string
+	}{
+		{"zero bytes", ""},
+		{"an HTML error page", "<!DOCTYPE html>\n<html>Not Found</html>\n"},
+		{"a binary for another architecture", "\x7fELF\x02\x01\x01\x00wrong arch"},
+		{"an artefact that exits non-zero", "#!/bin/sh\nexit 3\n"},
+		{"an artefact that prints nothing", "#!/bin/sh\necho\n"},
+		{"an artefact that is not cux", "#!/bin/sh\necho \"notcux 0.4.0\"\n"},
+		{"an artefact reporting another version", fakeCux("9.9.9")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sum := sha256.Sum256([]byte(tc.payload))
+			noGH(t)
+			serveGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, ".sha256") {
+					fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), asset)
+					return
+				}
+				fmt.Fprint(w, tc.payload)
+			})
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "cux")
+			const original = "the working binary"
+			if err := os.WriteFile(exe, []byte(original), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			p := Plan{Current: "0.1.0", Target: "0.4.0", Tag: "v0.4.0",
+				Asset: asset, Direction: Upgrade}
+
+			err := Apply(context.Background(), p, exe)
+			if err == nil {
+				t.Fatal("an artefact that is not cux was installed")
+			}
+			if !errors.Is(err, ErrUnusableRelease) {
+				t.Errorf("err = %v, want ErrUnusableRelease", err)
+			}
+			assertUntouched(t, exe, original, dir)
+		})
 	}
 }
