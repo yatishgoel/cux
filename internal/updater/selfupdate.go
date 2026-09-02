@@ -1,22 +1,25 @@
 package updater
 
-// SelfUpdate downloads the latest release binary for the current OS/arch
-// from GitHub, verifies its SHA-256 checksum, and atomically replaces exe.
+// Resolve/Apply is the upgrade path for non-npm installs on every
+// platform: no shell, no curl, and it handles the running-exe rename
+// dance on Windows.
 //
-// This is the upgrade path for non-npm installs on every platform:
-//   - No shell (sh / bash / PowerShell) required
-//   - No curl / wget dependency
-//   - Works on Windows — handles the running-exe rename dance
+// The two halves are separate so `cux upgrade --check` and `cux upgrade`
+// answer the same question with the same code, and so the decision to
+// move version is made where a user can see it before anything is
+// downloaded.
 //
-// For npm installs, callers should continue to use
-// "npm install -g @yatishgoel/cux@latest" so npm's own metadata stays correct.
+// For npm installs, callers continue to use
+// "npm install -g @yatishgoel/cux@latest" so npm's own metadata stays
+// correct.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,7 +38,7 @@ func assetName() (string, error) {
 	case "windows":
 		osName = "windows"
 	default:
-		return "", fmt.Errorf("unsupported OS: %s", runtime.GOOS)
+		return "", fmt.Errorf("%w: %s/%s", ErrUnsupportedPlatform, runtime.GOOS, runtime.GOARCH)
 	}
 
 	var archName string
@@ -45,7 +48,7 @@ func assetName() (string, error) {
 	case "arm64":
 		archName = "arm64"
 	default:
-		return "", fmt.Errorf("unsupported architecture: %s", runtime.GOARCH)
+		return "", fmt.Errorf("%w: %s/%s", ErrUnsupportedPlatform, runtime.GOOS, runtime.GOARCH)
 	}
 
 	name := fmt.Sprintf("cux-%s-%s", osName, archName)
@@ -55,77 +58,237 @@ func assetName() (string, error) {
 	return name, nil
 }
 
-// SelfUpdate fetches the latest release tag, downloads the matching binary
-// for the running platform, verifies its SHA-256, and replaces exe.
-//
-// Progress messages are written to stderr so they don't pollute stdout.
-func SelfUpdate(exe string) error {
-	// Resolve the latest release.
-	r, err := fetchLatest("") // current version unused here
-	if err != nil {
-		return fmt.Errorf("resolving latest release: %w", err)
-	}
-	if r.Latest == "" {
-		return fmt.Errorf("could not resolve latest release tag")
-	}
-	tag := "v" + r.Latest // fetchLatest strips the leading "v"
+// Direction says what applying a plan would do to the installed binary.
+type Direction int
 
+const (
+	// Upgrade: the release is newer than what is running.
+	Upgrade Direction = iota
+	// AlreadyCurrent: the release is the running version.
+	AlreadyCurrent
+	// Downgrade: the release is OLDER than what is running.
+	//
+	// This is not hypothetical. GitHub's "latest" is the most recently
+	// PUBLISHED release, not the highest version, so re-publishing an old
+	// release makes it latest. Before Phase 17 the self-updater resolved
+	// that endpoint and installed whatever it found, without ever
+	// comparing versions — Result.HasUpdate and IsNewer sat directly
+	// above it, uncalled — so one re-publish would have downgraded every
+	// user who typed `cux upgrade`.
+	//
+	// Downgrading is worse than staying put: state is written wholesale,
+	// so a field a newer cux wrote is erased by an older one's next save.
+	Downgrade
+)
+
+func (d Direction) String() string {
+	switch d {
+	case Upgrade:
+		return "upgrade"
+	case AlreadyCurrent:
+		return "already current"
+	}
+	return "downgrade"
+}
+
+// Plan is what an upgrade would do, resolved but not yet performed.
+//
+// It exists so `cux upgrade --check` and `cux upgrade` answer the same
+// question with the same code, and so the decision to move backwards is
+// made where the user can see it (§41).
+type Plan struct {
+	Current   string // running version, no leading "v"
+	Target    string // release version, no leading "v"
+	Tag       string // release tag, with the "v"
+	Asset     string // artefact for this platform
+	HTMLURL   string
+	Direction Direction
+
+	// explicit records that the user named this version rather than
+	// asking for "the latest". Only an explicit plan may move backwards,
+	// and only ResolveVersion sets it — so the permission to downgrade
+	// comes from how the plan was built, not from an argument a caller
+	// can pass by mistake.
+	explicit bool
+}
+
+// Explicit reports whether the user named this version.
+func (p Plan) Explicit() bool { return p.explicit }
+
+// Resolve builds a plan for the newest published release.
+func Resolve(ctx context.Context, current string) (Plan, error) {
+	r, err := latestRelease(ctx, releaseRepo())
+	if err != nil {
+		return Plan{}, err
+	}
+	return planFor(current, r, false)
+}
+
+// ResolveVersion builds a plan for a version the user named.
+//
+// The resulting plan is the only kind Apply will install backwards, and
+// even then the caller is expected to say so out loud first (§20).
+func ResolveVersion(ctx context.Context, current, want string) (Plan, error) {
+	tag := "v" + stripV(strings.TrimSpace(want))
+	// Validated before it becomes a URL path segment and a `gh api`
+	// argument. api.github.com does not currently collapse dot segments
+	// the way the download host does, so this is not exploitable today —
+	// but it is one gateway change away from being the traversal that the
+	// release tag already was, and the value is user-supplied.
+	if !releaseTag.MatchString(tag) {
+		return Plan{}, fmt.Errorf("%w: %q is not a release version (want MAJOR.MINOR.PATCH)",
+			ErrNoSuchRelease, want)
+	}
+	r, err := releaseByTag(ctx, releaseRepo(), tag)
+	if err != nil {
+		return Plan{}, err
+	}
+	return planFor(current, r, true)
+}
+
+func planFor(current string, r Release, explicit bool) (Plan, error) {
 	asset, err := assetName()
 	if err != nil {
-		return err
+		return Plan{}, err
+	}
+	if !r.HasAsset(asset) {
+		return Plan{}, fmt.Errorf("%w: %s carries no %s", ErrAssetMissing, r.Tag, asset)
+	}
+	// The checksum is not optional, so a release missing it is a broken
+	// release and saying so now beats failing at the verification gate
+	// after a multi-megabyte download.
+	if !r.HasAsset(asset + ".sha256") {
+		return Plan{}, fmt.Errorf("%w: %s carries %s with no .sha256", ErrChecksumMissing, r.Tag, asset)
 	}
 
-	repo := defaultRepo
-	if e := strings.TrimSpace(os.Getenv(envRepo)); e != "" {
-		repo = e
+	p := Plan{
+		Current: stripV(current), Target: r.Version, Tag: r.Tag,
+		Asset: asset, HTMLURL: r.HTMLURL, explicit: explicit,
 	}
-	baseURL := fmt.Sprintf("https://github.com/%s/releases/download/%s", repo, tag)
-	binURL := baseURL + "/" + asset
-	sumURL := binURL + ".sha256"
+	switch {
+	case IsNewer(p.Target, p.Current):
+		p.Direction = Upgrade
+	case p.Target == p.Current:
+		p.Direction = AlreadyCurrent
+	default:
+		p.Direction = Downgrade
+	}
+	return p, nil
+}
 
-	fmt.Fprintf(os.Stderr, "cux: downloading %s from %s\n", asset, binURL)
+// ErrRefused is returned when a plan would move the installed binary
+// somewhere the user did not ask to go.
+var ErrRefused = errors.New("updater: refusing to change the installed version")
 
-	// Download to a temp file adjacent to the target so the final rename
-	// stays on the same filesystem (required for atomic replace on Linux).
-	exeDir := filepath.Dir(exe)
-	tmp, err := os.CreateTemp(exeDir, ".cux-upgrade-*")
-	if err != nil {
-		// Fallback to system temp dir (rename may cross filesystems, which
-		// is fine on Linux; on Windows we handle below anyway).
-		tmp, err = os.CreateTemp("", ".cux-upgrade-*")
-		if err != nil {
-			return fmt.Errorf("creating temp file: %w", err)
+// Apply downloads the planned artefact, verifies its SHA-256, and
+// atomically replaces exe.
+//
+// Nothing is installed unless verification positively succeeds, and the
+// binary at exe is untouched until it does — so a failed, truncated or
+// tampered download leaves a working cux exactly where it was.
+func Apply(ctx context.Context, p Plan, exe string) error {
+	switch p.Direction {
+	case AlreadyCurrent:
+		if !p.explicit {
+			return fmt.Errorf("%w: %s is already installed", ErrRefused, p.Target)
+		}
+		// Named explicitly, so this is a reinstall: the one way to repair
+		// a corrupted binary without moving version.
+	case Downgrade:
+		if !p.explicit {
+			// The automatic resolver must never pick an older version
+			// (§31). Reaching here means GitHub's "latest" went backwards.
+			return fmt.Errorf("%w: the latest release (%s) is older than the "+
+				"installed version (%s); run `cux upgrade --version %s` if that "+
+				"is really what you want", ErrRefused, p.Target, p.Current, p.Target)
 		}
 	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }() // no-op after successful rename
 
-	if err := downloadTo(binURL, tmp); err != nil {
-		_ = tmp.Close()
+	// Stage inside a directory of our own, created beside the target.
+	//
+	// Beside the target so the final rename is same-filesystem, which is
+	// what makes the replacement atomic. In a directory of our own, at
+	// 0700, because verification and installation are two separate path
+	// lookups: hash the path, then rename the path. On an install whose
+	// bin directory is group- or world-writable and not sticky — a
+	// hand-made /usr/local/bin, a shared /opt/*/bin — another local
+	// account can replace the staged file in between, and the bytes that
+	// get installed are not the bytes that were verified. A private
+	// staging directory closes that window, and takes the debris problem
+	// with it: one RemoveAll cleans up everything.
+	exeDir := filepath.Dir(exe)
+	stage, err := os.MkdirTemp(exeDir, ".cux-upgrade-*")
+	if err != nil {
+		return fmt.Errorf("creating staging directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	if err := os.Chmod(stage, 0o700); err != nil {
+		return fmt.Errorf("securing staging directory: %w", err)
+	}
+
+	tmpPath := filepath.Join(stage, p.Asset)
+	sumPath := tmpPath + ".sha256"
+
+	repo := releaseRepo()
+	fmt.Fprintf(os.Stderr, "cux: downloading %s %s\n", p.Asset, p.Tag)
+	if err := downloadAsset(ctx, repo, p.Tag, p.Asset, tmpPath, maxBinaryBytes); err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("flushing download: %w", err)
+	if err := downloadAsset(ctx, repo, p.Tag, p.Asset+".sha256", sumPath, maxSidecarBytes); err != nil {
+		return fmt.Errorf("%w: %v", ErrChecksumMissing, err)
 	}
 
-	// Verify SHA-256 before doing anything with the download. This is a
-	// hard gate: an update is never installed unless verification
-	// positively succeeds. The deferred os.Remove above discards the
-	// unverified file.
-	if err := verifyChecksum(tmpPath, sumURL); err != nil {
-		return fmt.Errorf("refusing to install %s: %w", r.Latest, err)
+	// A hard gate. Every outcome except a positive match is an error, and
+	// the deferred RemoveAll discards the unverified bytes.
+	if err := verifyLocalChecksum(tmpPath, sumPath); err != nil {
+		return fmt.Errorf("refusing to install %s: %w", p.Target, err)
 	}
 
-	// Make executable before replacing.
 	if err := os.Chmod(tmpPath, 0o755); err != nil {
 		return fmt.Errorf("chmod: %w", err)
 	}
-
 	if err := replaceBinary(exe, tmpPath); err != nil {
 		return fmt.Errorf("replacing binary: %w", err)
 	}
+	fmt.Fprintf(os.Stderr, "cux %s installed at %s\n", p.Target, exe)
+	return nil
+}
 
-	fmt.Fprintf(os.Stderr, "cux %s installed at %s\n", r.Latest, exe)
+// releaseRepo is the repository releases are read from.
+func releaseRepo() string {
+	if e := strings.TrimSpace(os.Getenv(envRepo)); e != "" {
+		return e
+	}
+	return defaultRepo
+}
+
+// verifyLocalChecksum checks the file at path against a sidecar already
+// on disk.
+//
+// The sidecar is fetched through the same transport as the artefact, so
+// a private repository does not have half its verification anonymous.
+// It FAILS CLOSED: a nil return means verification positively succeeded,
+// and every other outcome — sidecar unreadable, empty, malformed, or
+// mismatched — is an error the caller must not install through.
+func verifyLocalChecksum(path, sumPath string) error {
+	b, err := os.ReadFile(sumPath)
+	if err != nil {
+		return fmt.Errorf("reading checksum: %w", err)
+	}
+	if len(b) > 256 {
+		b = b[:256]
+	}
+	want, err := parseChecksumSidecar(string(b))
+	if err != nil {
+		return err
+	}
+	got, err := fileSHA256(path)
+	if err != nil {
+		return fmt.Errorf("hashing download: %w", err)
+	}
+	if got != want {
+		return fmt.Errorf("SHA-256 mismatch: expected %s, got %s", want, got)
+	}
 	return nil
 }
 
@@ -148,8 +311,14 @@ func replaceBinary(target, newPath string) error {
 		return fmt.Errorf("renaming current binary: %w", err)
 	}
 	if err := os.Rename(newPath, target); err != nil {
-		// Best-effort rollback.
-		_ = os.Rename(oldPath, target)
+		// Roll back, and if even that fails say where the binary went.
+		// The caller's cleanup removes the staged download, so without
+		// this message the user is left with a directory containing only
+		// cux.exe.old and an error that never mentions it.
+		if rbErr := os.Rename(oldPath, target); rbErr != nil {
+			return fmt.Errorf("placing new binary: %w; the previous binary is at %s "+
+				"and must be renamed back to %s by hand", err, oldPath, target)
+		}
 		return fmt.Errorf("placing new binary: %w", err)
 	}
 	// Try to remove the old binary immediately. This will fail if Windows
@@ -159,28 +328,8 @@ func replaceBinary(target, newPath string) error {
 	return nil
 }
 
-// downloadTo streams url into dst, returning an error on HTTP failures.
-func downloadTo(url string, dst *os.File) error {
-	resp, err := http.Get(url) //nolint:noctx
-	if err != nil {
-		return fmt.Errorf("downloading %s: %w", url, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("downloading %s: HTTP %d", url, resp.StatusCode)
-	}
-	if _, err := io.Copy(dst, resp.Body); err != nil {
-		return fmt.Errorf("writing download: %w", err)
-	}
-	return nil
-}
-
 // sha256HexLen is the length of a SHA-256 digest in lowercase hex.
 const sha256HexLen = 64
-
-// sumClient fetches the checksum sidecar. Bounded so a stalled server
-// cannot wedge an upgrade at the verification gate.
-var sumClient = &http.Client{Timeout: httpTimeout}
 
 // parseChecksumSidecar extracts the expected digest from a .sha256 sidecar
 // body. The release workflow writes `sha256sum` output, which is
@@ -217,48 +366,4 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// verifyChecksum fetches the .sha256 sidecar from sumURL and checks it
-// against the file at path.
-//
-// It FAILS CLOSED. A nil return means verification positively succeeded;
-// every other outcome — sidecar missing, unreachable, unreadable, empty,
-// malformed, or mismatched — is an error, and the caller must not install.
-//
-// This used to return nil when the sidecar was absent or unreadable, and
-// its caller downgraded even a genuine mismatch to a warning and installed
-// anyway. Since cux replaces its own executable, that made a tampered or
-// truncated release asset arbitrary code execution.
-func verifyChecksum(path, sumURL string) error {
-	// The sidecar fetch is now a mandatory gate, so it must not be able to
-	// hang cux upgrade indefinitely. downloadTo deliberately keeps the
-	// default client: the binary is megabytes and this timeout is tuned
-	// for a few hundred bytes of sidecar.
-	resp, err := sumClient.Get(sumURL) //nolint:noctx
-	if err != nil {
-		return fmt.Errorf("fetching checksum: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("fetching checksum: HTTP %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256))
-	if err != nil {
-		return fmt.Errorf("reading checksum: %w", err)
-	}
-	want, err := parseChecksumSidecar(string(body))
-	if err != nil {
-		return err
-	}
-
-	got, err := fileSHA256(path)
-	if err != nil {
-		return fmt.Errorf("hashing download: %w", err)
-	}
-	if got != want {
-		return fmt.Errorf("SHA-256 mismatch: expected %s, got %s", want, got)
-	}
-	return nil
 }

@@ -13,6 +13,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -1873,30 +1874,162 @@ func stdinIsTTY() bool {
 }
 
 func cmdUpgrade(args []string) {
-	if len(args) != 0 {
-		fmt.Fprintln(os.Stderr, "usage: cux upgrade")
-		os.Exit(2)
+	var (
+		check bool
+		want  string
+	)
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--check":
+			check = true
+		case a == "--version":
+			if i+1 >= len(args) {
+				fmt.Fprintln(os.Stderr, "cux upgrade: --version needs a version, e.g. --version 0.4.0")
+				os.Exit(2)
+			}
+			i++
+			want = args[i]
+		case strings.HasPrefix(a, "--version="):
+			want = strings.TrimPrefix(a, "--version=")
+			if want == "" {
+				// `--version` with a separate empty argument already
+				// exits 2; the = spelling used to fall through to "no
+				// version named" and silently upgrade to latest instead.
+				fmt.Fprintln(os.Stderr, "cux upgrade: --version needs a version, e.g. --version 0.4.0")
+				os.Exit(2)
+			}
+		default:
+			fmt.Fprintln(os.Stderr, "usage: cux upgrade [--check] [--version X.Y.Z]")
+			os.Exit(2)
+		}
 	}
+
 	exe, err := os.Executable()
 	if err != nil {
 		fail(err)
 	}
 
 	if isNPMInstall(filepath.Dir(exe)) {
+		if check || want != "" {
+			fmt.Fprintln(os.Stderr, "cux upgrade: this cux was installed by npm; "+
+				"use `npm install -g @yatishgoel/cux@latest` (or @<version>) directly")
+			os.Exit(2)
+		}
 		// npm manages its own package metadata (package.json, bin shims,
 		// postinstall scripts), so let npm do the upgrade itself.
+		//
+		// npm's exit status is not the answer, though. The cux postinstall
+		// deliberately soft-fails with exit 0 so a failed download does
+		// not break the rest of a dependency tree — so a 404 on the
+		// release asset produced a `cux upgrade` that printed a warning
+		// buried in npm output, exited 0, and then cleared the update
+		// notice that would have told the user to try again.
+		before := buildinfo.Get().Version
 		runUpgradeCommand("npm", "install", "-g", "@yatishgoel/cux@latest")
-	} else {
-		// For every other install method — shell installer, manual binary
-		// download, Homebrew tap, Windows, etc. — use the built-in Go
-		// self-updater: no sh, no curl, no PowerShell required.
-		if err := updater.SelfUpdate(exe); err != nil {
-			fail(err)
+		after := npmInstalledVersion(exe)
+		if after == "" || after == before {
+			fmt.Fprintf(os.Stderr, "cux: npm reported success but cux is still %s. "+
+				"The postinstall could not download a release binary; the update "+
+				"notice is left in place.\n", before)
+			os.Exit(1)
 		}
+		fmt.Fprintf(os.Stderr, "cux %s installed by npm\n", after)
+		clearUpdateCache()
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+
+	current := buildinfo.Get().Version
+	var plan updater.Plan
+	if want != "" {
+		plan, err = updater.ResolveVersion(ctx, current, want)
+	} else {
+		plan, err = updater.Resolve(ctx, current)
+	}
+	if err != nil {
+		fail(err)
+	}
+
+	// Say what will happen before it happens (§41). --check stops here.
+	describeUpgrade(plan)
+	if check {
+		return
+	}
+	// An up-to-date machine is the routine outcome of `cux upgrade`, not
+	// an error. Exiting non-zero here breaks `cux upgrade && ...`, cron
+	// entries, Dockerfiles and CI steps that reasonably treat a failure
+	// as something to stop for.
+	if plan.Direction == updater.AlreadyCurrent && !plan.Explicit() {
+		return
+	}
+	if plan.Direction == updater.Downgrade && !plan.Explicit() {
+		fmt.Fprintf(os.Stderr,
+			"cux: the latest release (%s) is older than the installed version (%s). "+
+				"Run `cux upgrade --version %s` if that is really what you want.\n",
+			plan.Target, plan.Current, plan.Target)
+		os.Exit(1)
+	}
+	if plan.Direction == updater.Downgrade && plan.Explicit() {
+		fmt.Fprintf(os.Stderr,
+			"cux: WARNING: installing %s over %s moves backwards. cux state is "+
+				"written wholesale, so anything only a newer cux understands is "+
+				"erased on its next save.\n", plan.Target, plan.Current)
+	}
+	if err := updater.Apply(ctx, plan, exe); err != nil {
+		fail(err)
 	}
 	// Clear the on-disk cache so the next run re-fetches instead of
 	// immediately showing "update available" for the version just installed.
 	clearUpdateCache()
+}
+
+// npmInstalledVersion asks the binary on disk what it is now. Reading the
+// artefact beats trusting the installer that produced it.
+func npmInstalledVersion(exe string) string {
+	out, err := exec.Command(exe, "version").Output()
+	if err != nil {
+		return ""
+	}
+	f := strings.Fields(string(out))
+	if len(f) < 2 {
+		return ""
+	}
+	return f[1]
+}
+
+// describeUpgrade prints the resolved plan.
+//
+// Target, Tag and HTMLURL do come from the release JSON, and an earlier
+// version of this comment claimed otherwise. They are safe to print
+// because they are validated at the point they are parsed, not because
+// they are locally sourced: releaseTag refuses any tag that is not a
+// plain vMAJOR.MINOR.PATCH, and a browser link that is not an ordinary
+// github.com URL is dropped. Without that, a release could put ANSI
+// escapes on the terminal and rewrite cux's own output.
+func describeUpgrade(p updater.Plan) {
+	fmt.Printf("Installed: %s\n", p.Current)
+	fmt.Printf("Release:   %s (%s)\n", p.Target, p.Tag)
+	switch p.Direction {
+	case updater.Upgrade:
+		fmt.Printf("Action:    upgrade %s -> %s\n", p.Current, p.Target)
+	case updater.AlreadyCurrent:
+		if p.Explicit() {
+			fmt.Printf("Action:    reinstall %s\n", p.Target)
+		} else {
+			fmt.Printf("Action:    nothing to do — %s is the newest release\n", p.Target)
+		}
+	case updater.Downgrade:
+		if p.Explicit() {
+			fmt.Printf("Action:    DOWNGRADE %s -> %s\n", p.Current, p.Target)
+		} else {
+			fmt.Printf("Action:    none — the latest release is older than what is installed\n")
+		}
+	}
+	if p.HTMLURL != "" {
+		fmt.Printf("Notes:     %s\n", p.HTMLURL)
+	}
 }
 
 // clearUpdateCache removes the on-disk update cache so the next run
@@ -2279,7 +2412,7 @@ USAGE
   cux config set <key> <value>            update a single setting
   cux usage refresh                       fetch fresh usage for every account
   cux usage show                          print the on-disk usage cache (JSON)
-  cux upgrade                             update cux using npm or the installer
+  cux upgrade [--check] [--version X.Y.Z] update cux, or show what an update would do
   cux hook <event>                        internal: invoked by Claude Code
   cux version                             print version
 

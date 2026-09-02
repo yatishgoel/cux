@@ -933,8 +933,8 @@
       "id": "UPD-001",
       "area": "updater",
       "classification": "INTENDED",
-      "test": "internal/updater.TestVerifyChecksumRejectsMismatch, internal/updater.TestVerifyChecksumRejectsMissingSidecar, internal/updater.TestVerifyChecksumRejectsUnreachableSidecar, internal/updater.TestVerifyChecksumRejectsUnreadableDownload",
-      "source": "updater.verifyChecksum",
+      "test": "internal/updater.TestVerifyLocalChecksumRejectsMismatch, internal/updater.TestVerifyLocalChecksumRejectsMissingSidecar, internal/updater.TestVerifyLocalChecksumRejectsAnUnreadableSidecar, internal/updater.TestVerifyLocalChecksumRejectsUnreadableDownload, internal/updater.TestACorruptDownloadNeverReplacesAWorkingBinary",
+      "source": "updater.verifyLocalChecksum",
       "future_phase": 2,
       "resolved_in": 2
     },
@@ -942,7 +942,7 @@
       "id": "UPD-002",
       "area": "updater",
       "classification": "INTENDED",
-      "test": "internal/updater.TestVerifyChecksumRejectsEmptySidecarWithoutPanicking, internal/updater.TestVerifyChecksumRejectsMalformedSidecar, internal/updater.TestParseChecksumSidecar",
+      "test": "internal/updater.TestVerifyLocalChecksumRejectsEmptySidecarWithoutPanicking, internal/updater.TestVerifyLocalChecksumRejectsMalformedSidecar, internal/updater.TestParseChecksumSidecar",
       "source": "updater.parseChecksumSidecar",
       "future_phase": 2,
       "resolved_in": 2
