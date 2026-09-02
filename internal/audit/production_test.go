@@ -1,6 +1,7 @@
 package audit_test
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yatishgoel/cux/internal/buildinfo"
 )
 
 // A note on the git-grep guards below.
@@ -908,5 +911,60 @@ func TestNoProviderPackageKnowsAboutPullRequests(t *testing.T) {
 		}
 		t.Errorf("%s imports the remote integration layer. GitHub is not a provider "+
 			"concern (§53).", f)
+	}
+}
+
+// The working tree names no release.
+//
+// §4 wants one canonical release version, and the way this repository
+// gets one is by having the checkout declare none at all: a release
+// version exists only at a tag, stamped in by the release workflow. So
+// the property to guard is not "the versions agree" — it is "nothing
+// here is a version we could publish".
+//
+// The regression this exists for is specific. cmd/cux carried
+// `var version = "0.3.11"` and npm/package.json declared "0.3.11", and
+// v0.3.11 is a live published release of inulute/cux with the same five
+// artefact names this repository builds. Every build from a checkout
+// claimed to be a real binary that exists and is not it, and
+// npm/install.js built its download URL — releases/download/v${version}
+// — from that same borrowed identity.
+//
+// Anything that reintroduces a hard-coded release number in either place
+// fails here rather than at the moment a user downloads the wrong thing.
+func TestTheWorkingTreeDeclaresNoReleaseVersion(t *testing.T) {
+	root := repoRootFor(t)
+
+	// The Go side. Tests are never built with the release ldflags, so the
+	// value observed here is exactly the compiled-in default.
+	if got := buildinfo.Get(); got.Release {
+		t.Errorf("the compiled-in version %q is a release version; an unstamped "+
+			"build would claim to be a published release", got.Version)
+	}
+	if buildinfo.IsRelease(buildinfo.DevVersion) {
+		t.Errorf("IsRelease accepts the dev default %q, so the guard above can "+
+			"never fire", buildinfo.DevVersion)
+	}
+
+	// The npm side, which is a separate file in a separate language and
+	// has no compiler keeping it honest.
+	b, err := os.ReadFile(filepath.Join(root, "npm", "package.json"))
+	if err != nil {
+		t.Fatalf("reading npm/package.json: %v", err)
+	}
+	var pkg struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(b, &pkg); err != nil {
+		t.Fatalf("parsing npm/package.json: %v", err)
+	}
+	if buildinfo.IsRelease(pkg.Version) {
+		t.Errorf("npm/package.json declares version %q, a release version. "+
+			"npm/install.js downloads releases/download/v%s, so this string "+
+			"decides which repository's artefact a user gets.", pkg.Version, pkg.Version)
+	}
+	if pkg.Version != buildinfo.DevVersion {
+		t.Errorf("npm/package.json version is %q; the Go default is %q. "+
+			"They are the same fact and must not drift.", pkg.Version, buildinfo.DevVersion)
 	}
 }

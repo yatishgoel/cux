@@ -1,6 +1,6 @@
 {
   "name": "@yatishgoel/cux",
-  "version": "0.3.11",
+  "version": "0.0.0-dev",
   "description": "Run multiple Claude Code accounts as one",
   "keywords": [
     "claude",

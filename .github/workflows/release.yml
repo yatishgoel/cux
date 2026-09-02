@@ -9,7 +9,28 @@ permissions:
   contents: write
 
 jobs:
+  # The tag glob is `v*`, which matches far more than cux can publish.
+  # Without this gate a tag like v2.0.0-rc1 builds and publishes a real
+  # release whose binary reports Channel "dev" — because buildinfo
+  # rejects the same string the workflow accepted — and which
+  # updater.IsNewer offers to every stable user as a straight upgrade,
+  # since it ignores pre-release suffixes when comparing.
+  #
+  # relver runs the binary's own IsRelease so there is one definition of
+  # "release version" rather than a Go predicate and a shell regex that
+  # can drift apart.
+  guard:
+    name: The tag names a release version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+      - run: go run ./scripts/relver "${GITHUB_REF_NAME#v}"
+
   build:
+    needs: guard
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -35,13 +56,45 @@ jobs:
           # the GitHub release tag.
           VERSION="${GITHUB_REF_NAME#v}"
           out="cux-${GOOS}-${GOARCH}${{ matrix.suffix }}"
-          go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$out" ./cmd/cux
+          # The stamped symbol is pinned by cmd/cux/version_test.go. If it
+          # drifts, the build still succeeds and publishes a binary that
+          # calls itself 0.0.0-dev — every checksum matching, every asset
+          # uploading, the release silently mislabelled.
+          #
+          # The commit needs no flag: Go stamps vcs.revision into the
+          # binary and keeps doing so under -trimpath.
+          go build -trimpath \
+            -ldflags="-s -w -X github.com/yatishgoel/cux/internal/buildinfo.version=${VERSION}" \
+            -o "$out" ./cmd/cux
           # Format is load-bearing: updater.parseChecksumSidecar and
           # npm/install.js both read field[0] of this file. Do not switch
           # to `shasum --tag` or `openssl dgst`, whose output starts with
           # the algorithm name — every upgrade on every platform would
           # fail closed.
           sha256sum "$out" > "$out.sha256"
+
+      - name: The built artefact reports the version it was tagged with
+        # ci.yml runs on pull_request and push-to-main only, so nothing in
+        # the test suite executes on a tag push -- the one build whose
+        # bytes users run is the one nothing asks. A wrong ldflags path,
+        # a renamed symbol or a non-constant initializer all fail the same
+        # silent way: the build succeeds, checksums match, assets upload,
+        # and the release is labelled 0.0.0-dev. Asking the binary turns
+        # that into a failed release.
+        #
+        # Only the native leg can run its own output.
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          got=$(./cux-linux-amd64 version)
+          echo "artefact reports: $got"
+          case "$got" in
+            "cux $VERSION"*) ;;
+            *)
+              echo "::error::artefact reports '$got' but the tag is $VERSION"
+              exit 1
+              ;;
+          esac
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
