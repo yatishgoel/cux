@@ -3493,6 +3493,136 @@
       "packages": [
         "./internal/updater/"
       ]
+    },
+    {
+      "id": "S347",
+      "property": "The shell installer verifies the SHA-256 before installing",
+      "file": "scripts/install.sh",
+      "old": "if [ \"$expected\" != \"$actual\" ]; then",
+      "new": "if false; then",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S348",
+      "property": "The shell installer refuses to download an artefact with no checksum",
+      "file": "scripts/install.sh",
+      "old": "fetch \"${asset}.sha256\" \"${tmpdir}/${asset}.sha256\" \\\n    || die \"could not download ${asset}.sha256.\nThe checksum is not optional: refusing to install an unverifiable binary.\"",
+      "new": "fetch \"${asset}.sha256\" \"${tmpdir}/${asset}.sha256\" || true",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S349",
+      "property": "The shell installer does not silently downgrade",
+      "file": "scripts/install.sh",
+      "old": "        if [ \"$newest\" = \"$installed\" ] && [ -z \"$WANT_VERSION\" ]; then",
+      "new": "        if false; then",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S350",
+      "property": "The shell installer detects an existing install at the same version",
+      "file": "scripts/install.sh",
+      "old": "        if [ \"$installed\" = \"$version_of_tag\" ]; then\n            echo \"cux-install: ${version_of_tag} is already installed at ${target}\"\n            path_hint\n            exit 0\n        fi",
+      "new": "        if false; then\n            echo \"cux-install: ${version_of_tag} is already installed at ${target}\"\n            path_hint\n            exit 0\n        fi",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S351",
+      "property": "The shell installer refuses an artefact whose version disagrees with the release it came from",
+      "file": "scripts/install.sh",
+      "old": "if [ \"$got_version\" != \"$version_of_tag\" ]; then",
+      "new": "if false; then",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S352",
+      "property": "The shell installer refuses a malformed checksum sidecar",
+      "file": "scripts/install.sh",
+      "old": "    *) die \"checksum sidecar is malformed: expected a 64-character SHA-256 digest.\" ;;",
+      "new": "    *) ;;",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S353",
+      "property": "The shell installer stages inside the install directory so the replacement is atomic",
+      "file": "scripts/install.sh",
+      "old": "tmpdir=$(mktemp -d \"${INSTALL_DIR}/.cux-install.XXXXXX\")",
+      "new": "tmpdir=$(mktemp -d)",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S354",
+      "property": "The shell installer refuses a release tag that is not a plain vMAJOR.MINOR.PATCH",
+      "file": "scripts/install.sh",
+      "old": "        case \"$tag\" in\n            *[!v0-9.]*|*..*|*/*)\n                die \"the release tag is not a plain vMAJOR.MINOR.PATCH; refusing to use it.\" ;;\n        esac",
+      "new": "        case \"$tag\" in\n            zzz-never-matches)\n                die \"the release tag is not a plain vMAJOR.MINOR.PATCH; refusing to use it.\" ;;\n        esac",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S355",
+      "property": "An artefact that cannot report its version is refused, not installed",
+      "file": "scripts/install.sh",
+      "old": "if [ -z \"$got_version\" ]; then\n    die \"the artefact in ${tag} could not report its version.",
+      "new": "if false; then\n    die \"the artefact in ${tag} could not report its version.",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S356",
+      "property": "The rate limit is not reported as a private repository",
+      "file": "scripts/install.sh",
+      "old": "    403|429) anon_throttled=1 ;;",
+      "new": "    403|429) anon_throttled=0 ;;",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S357",
+      "property": "An account that cannot see the repository is told to switch accounts",
+      "file": "scripts/install.sh",
+      "old": "        die \"the GitHub account '${who}' cannot see ${REPO}.\nIf you have another account with access, run:\n    gh auth switch --user <account>\nOtherwise ask for access, or check CUX_REPO for a typo.\"",
+      "new": "        die \"could not resolve a release.\"",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S358",
+      "property": "A reachable repository with no releases says so, rather than asking for a credential",
+      "file": "scripts/install.sh",
+      "old": "    if [ \"$anon_ok\" = \"1\" ]; then\n        die \"${REPO} is reachable but has published no releases yet.\nThere is nothing to install.\"\n    fi",
+      "new": "    if [ \"$anon_ok\" = \"1\" ]; then\n        die \"could not resolve a release; run \\`gh auth login\\` first.\"\n    fi",
+      "packages": [
+        "./internal/installer/"
+      ]
+    },
+    {
+      "id": "S359",
+      "property": "A checksum sidecar must be hexadecimal, not merely 64 characters",
+      "file": "scripts/install.sh",
+      "old": "            *[!0-9a-f]*) die \"checksum sidecar is malformed: not hexadecimal.\" ;;",
+      "new": "            *[!0-9a-fzZ]*) die \"checksum sidecar is malformed: not hexadecimal.\" ;;",
+      "packages": [
+        "./internal/installer/"
+      ]
     }
   ]
 }
