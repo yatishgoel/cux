@@ -8,6 +8,22 @@ x64/arm64, Windows x64) from the
 [GitHub release matching its version](https://github.com/yatishgoel/cux/releases)
 and exposes it as the `cux` command on your `PATH`.
 
+> **This package is not published.** `@yatishgoel/cux` does not exist on the npm
+> registry, and its postinstall downloads a GitHub release asset that anonymous
+> callers cannot reach while `yatishgoel/cux` is private. Publishing it would put
+> a knowingly broken installer on a public registry.
+>
+> Install cux the supported way instead:
+>
+> ```sh
+> gh api repos/yatishgoel/cux/contents/scripts/install.sh \
+>   -H 'Accept: application/vnd.github.raw' | sh
+> ```
+>
+> The rest of this file describes how the package would work if it were
+> published. Its checksum gate is real and tested, and is kept working so the
+> path can be revived if this repository ever becomes public.
+
 ```bash
 npm install -g @yatishgoel/cux
 cux setup
@@ -45,12 +61,18 @@ swaps, strategies, history, configuration), see the main repository:
 3. Verifies the sidecar `<asset>.sha256` if present.
 4. `chmod +x` on POSIX, then exposes it as the `cux` command via `bin`.
 
+*(Reminder: this package **is not published** and its postinstall cannot reach a
+release asset while the repository is private, so this does not work today.)*
+
 Override the source repo with `CUX_RELEASE_REPO=<owner>/<repo>` if you
 maintain a fork. To skip the network entirely, install with
 `npm install -g @yatishgoel/cux --ignore-scripts` and drop the binary at
 `node_modules/@yatishgoel/cux/bin/cux` (or `cux.exe` on Windows) yourself.
 
 ## Troubleshooting
+
+*(Reminder: this package **is not published**, so none of the commands below
+work today. They describe how the package would behave if it were.)*
 
 **`cux` not recognized after install (Windows)**
 

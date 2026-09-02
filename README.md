@@ -70,63 +70,63 @@ cux: rate limit on alice@example.com → swapped to bob@example.com, resuming…
 
 ## Install
 
-Three install methods. Pick the one that fits your platform — they
-all install the same `cux` binary.
+`yatishgoel/cux` is a **private** repository, so its release assets are not
+anonymously downloadable and neither is the installer script. Installing uses
+your own GitHub credential, through [`gh`](https://cli.github.com):
 
-### Option 1 — npm
-
-Works on Linux, macOS and Windows. Requires Node.js 18 or newer.
-
-```bash
-npm install -g @yatishgoel/cux
+```sh
+gh api repos/yatishgoel/cux/contents/scripts/install.sh \
+  -H 'Accept: application/vnd.github.raw' | sh
 ```
 
-### Option 2 — shell installer
+Then:
 
-Works on Linux, macOS, WSL and Git Bash on Windows.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
+```sh
+cux version
+cux setup
 ```
 
-### Option 3 — manual binary
+You need `gh` installed, `gh auth login` done, and an account with read access.
 
-Works everywhere. Useful if you don't want Node.js and can't run
-shell scripts (e.g. native Windows PowerShell or cmd.exe).
+> **The pipeline's exit status is the shell's, not `gh`'s.** If `gh` fails, `sh`
+> reads empty input and exits 0. In a Dockerfile or CI step, check for the binary
+> rather than the exit code: `gh api … | sh && command -v cux`.
 
-1. Download the matching artefact from the
-   [releases page](https://github.com/yatishgoel/cux/releases):
-   - `cux-linux-amd64`, `cux-linux-arm64`
-   - `cux-darwin-amd64`, `cux-darwin-arm64`
-   - `cux-windows-amd64.exe`
-2. On Linux/macOS, `chmod +x cux-<os>-<arch>` and rename to `cux`.
-3. Move it somewhere on your `PATH`:
-   - Linux/macOS: `~/.local/bin/cux`
-   - Windows: any directory listed in your `Path` environment variable.
+The installer verifies the SHA-256 of what it downloads, requires the artefact to
+report the version of the release it came from, installs atomically, refuses to
+overwrite a newer version with an older one, and never uses `sudo` or edits a
+shell rc file. Full details, options and troubleshooting:
+[docs/installation.md](docs/installation.md).
 
-### After install
+### Platform support
 
-Run `cux setup` once. That installs the `/switch` and `/cux:*` slash
-commands plus the six Claude Code hooks. Restart Claude Code
-afterwards so it picks them up.
+Honest about what has been **run**, not about what compiles:
 
-### What works on which platform
+| Platform | State |
+|---|---|
+| `darwin/arm64` | **Supported** — developed on, full test suite |
+| `linux/amd64` | **Supported** — full test suite on every CI run |
+| `darwin/amd64` | Built, never executed |
+| `linux/arm64` | Built, never executed |
+| `windows/amd64` | **Experimental** — never executed, and [#16](https://github.com/yatishgoel/cux/issues/16) is an open Windows defect |
 
-| | Linux | macOS | WSL / Git Bash | native Windows |
-|---|:---:|:---:|:---:|:---:|
-| Account commands (`add`, `list`, `switch`, `status`, …) | ✅ | ✅ | ✅ | ✅ |
-| Credential storage | file (0600) | Keychain | file (0600) | Credential Manager |
-| Hooks + `/switch` and `/cux:*` slash commands | ✅ | ✅ | ✅ | ✅ |
-| Auto-resume on swap | ✅ | ✅ | ✅ | ✅ † |
-| `npm install -g @yatishgoel/cux` | ✅ | ✅ | ✅ | ✅ |
-| `curl … \| sh` shell installer | ✅ | ✅ | ✅ | ❌ |
-| Manual binary download | ✅ | ✅ | ✅ | ✅ |
+### npm
 
-† On native Windows the wrapper hard-terminates `claude` on swap (Go
-can't send `SIGINT` cross-process there). The `Stop` hook still
-flushes the transcript before the wrapper acts, so the resumed
-conversation is intact — but if you see anything unexpected, please
-[open an issue](https://github.com/yatishgoel/cux/issues).
+**Not published; `npm install -g @yatishgoel/cux` does not work.** The package
+downloads a GitHub release asset, which is not anonymously reachable while this
+repository is private — so publishing it would put a knowingly broken installer
+on a public registry. Deferred, not abandoned: its checksum gate is tested and
+kept working. See [docs/installation.md](docs/installation.md#npm).
+
+### Upgrading
+
+```sh
+cux upgrade --check   # what would happen
+cux upgrade           # do it
+```
+
+cux does not move backwards on its own, and an upgrade touches no credential, no
+project memory and no task ownership.
 
 ## Quick start
 

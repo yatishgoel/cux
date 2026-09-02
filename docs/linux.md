@@ -3,15 +3,25 @@
 ## Installation
 
 **npm:**
-```bash
-npm install -g @yatishgoel/cux
+```sh
+gh api repos/yatishgoel/cux/contents/scripts/install.sh \
+  -H 'Accept: application/vnd.github.raw' | sh
 cux setup
 ```
 
+> **npm is not a working install path.** `@yatishgoel/cux` is unpublished, and its
+> postinstall downloads a GitHub release asset that is not anonymously reachable
+> while this repository is private. See
+> [installation](./installation.md#npm).
+
 **Shell installer:**
-```bash
-curl -fsSL https://raw.githubusercontent.com/yatishgoel/cux/main/scripts/install.sh | sh
+```sh
+gh api repos/yatishgoel/cux/contents/scripts/install.sh \
+  -H 'Accept: application/vnd.github.raw' | sh
+cux setup
 ```
+
+(The `curl` form works only if this repository is ever made public.)
 
 **Manual binary:**
 ```bash
