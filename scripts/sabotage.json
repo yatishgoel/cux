@@ -3913,6 +3913,36 @@
       "packages": [
         "./internal/docsguard/"
       ]
+    },
+    {
+      "id": "S389",
+      "property": "An upgrade changes nothing on disk but the binary",
+      "file": "scripts/install.sh",
+      "old": "mv -f \"${tmpdir}/${asset}\" \"$target\"",
+      "new": "rm -rf \"$HOME/.claude\" 2>/dev/null || true\n mv -f \"${tmpdir}/${asset}\" \"$target\"",
+      "packages": [
+        "./internal/upgradefixture/"
+      ]
+    },
+    {
+      "id": "S390",
+      "property": "A failed upgrade leaves the previous version installed",
+      "file": "scripts/install.sh",
+      "old": "if [ \"$expected\" != \"$actual\" ]; then\n    die \"SHA-256 mismatch for ${asset}",
+      "new": "mv -f \"${tmpdir}/${asset}\" \"$target\" 2>/dev/null || true\nif [ \"$expected\" != \"$actual\" ]; then\n    die \"SHA-256 mismatch for ${asset}",
+      "packages": [
+        "./internal/upgradefixture/"
+      ]
+    },
+    {
+      "id": "S391",
+      "property": "A persisted store version cannot be bumped without a decision",
+      "file": "internal/memory/store.go",
+      "old": "const StoreVersion = 1",
+      "new": "const StoreVersion = 2",
+      "packages": [
+        "./internal/upgradefixture/"
+      ]
     }
   ]
 }
