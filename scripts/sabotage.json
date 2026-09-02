@@ -3215,6 +3215,114 @@
       "packages": [
         "./cmd/cux/"
       ]
+    },
+    {
+      "id": "S320",
+      "property": "An unstamped build does not claim a release version",
+      "file": "internal/buildinfo/buildinfo.go",
+      "old": "var version = DevVersion",
+      "new": "var version = \"0.4.0\"",
+      "packages": [
+        "./internal/buildinfo/",
+        "./internal/audit/",
+        "./cmd/cux/"
+      ]
+    },
+    {
+      "id": "S321",
+      "property": "IsRelease rejects pre-release and build metadata, so the dev default can never pass as a release",
+      "file": "internal/buildinfo/buildinfo.go",
+      "old": "\tparts := strings.Split(v, \".\")\n\tif len(parts) != 3 {\n\t\treturn false\n\t}",
+      "new": "\tif i := strings.IndexAny(v, \"-+\"); i >= 0 {\n\t\tv = v[:i]\n\t}\n\tparts := strings.Split(v, \".\")\n\tif len(parts) != 3 {\n\t\treturn false\n\t}",
+      "packages": [
+        "./internal/buildinfo/",
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S322",
+      "property": "npm/package.json declares no release version, so the postinstall cannot resolve a borrowed release identity",
+      "file": "npm/package.json",
+      "old": "\"version\": \"0.0.0-dev\"",
+      "new": "\"version\": \"0.3.11\"",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S323",
+      "property": "npm's declared version does not drift from the Go default",
+      "file": "npm/package.json",
+      "old": "\"version\": \"0.0.0-dev\"",
+      "new": "\"version\": \"0.0.1-dev\"",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S324",
+      "property": "The toolchain's commit stamp is read into the binary's identity",
+      "file": "internal/buildinfo/buildinfo.go",
+      "old": "\t\tcase \"vcs.revision\":\n\t\t\ti.Commit = s.Value",
+      "new": "\t\tcase \"vcs.revision\":\n\t\t\t_ = s.Value",
+      "packages": [
+        "./internal/buildinfo/"
+      ]
+    },
+    {
+      "id": "S325",
+      "property": "The release workflow stamps the ldflags path the binary actually reads",
+      "file": ".github/workflows/release.yml",
+      "old": "-ldflags=\"-s -w -X github.com/yatishgoel/cux/internal/buildinfo.version=${VERSION}\"",
+      "new": "-ldflags=\"-s -w -X main.version=${VERSION}\"",
+      "packages": [
+        "./cmd/cux/"
+      ]
+    },
+    {
+      "id": "S326",
+      "property": "The release workflow's version gate applies the binary's own IsRelease, not a looser rule",
+      "file": "scripts/relver/main.go",
+      "old": "\tif !buildinfo.IsRelease(v) {",
+      "new": "\tif false && !buildinfo.IsRelease(v) {",
+      "packages": [
+        "./scripts/relver/"
+      ]
+    },
+    {
+      "id": "S327",
+      "property": "The release build waits for the version gate",
+      "file": ".github/workflows/release.yml",
+      "old": "  build:\n    needs: guard\n    runs-on: ubuntu-latest",
+      "new": "  build:\n    runs-on: ubuntu-latest",
+      "packages": [
+        "./scripts/relver/"
+      ]
+    },
+    {
+      "id": "S328",
+      "property": "The commit a binary reports cannot be dictated at build time",
+      "file": "internal/buildinfo/buildinfo.go",
+      "old": "var version = DevVersion",
+      "new": "var (\n\tversion = DevVersion\n\tcommit  = \"\"\n)",
+      "also": {
+        "old": "\ti := Info{\n\t\tVersion: version,\n\t\tRelease: IsRelease(version),\n\t}\n\tif bi, ok := debug.ReadBuildInfo(); ok {\n\t\ti = withSettings(i, bi.Settings)\n\t}",
+        "new": "\ti := Info{\n\t\tVersion: version,\n\t\tCommit:  commit,\n\t\tRelease: IsRelease(version),\n\t}\n\tif bi, ok := debug.ReadBuildInfo(); ok && i.Commit == \"\" {\n\t\ti = withSettings(i, bi.Settings)\n\t}"
+      },
+      "packages": [
+        "./internal/buildinfo/",
+        "./cmd/cux/"
+      ]
+    },
+    {
+      "id": "S329",
+      "property": "The release refuses to publish an artefact whose reported version disagrees with the tag",
+      "file": ".github/workflows/release.yml",
+      "old": "          case \"$got\" in\n            \"cux $VERSION\"*) ;;",
+      "new": "          case \"$got\" in\n            *) ;;",
+      "packages": [
+        "./cmd/cux/"
+      ]
     }
   ]
 }

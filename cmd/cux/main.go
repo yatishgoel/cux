@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/yatishgoel/cux/internal/branding"
+	"github.com/yatishgoel/cux/internal/buildinfo"
 	"github.com/yatishgoel/cux/internal/config"
 	"github.com/yatishgoel/cux/internal/creds"
 	"github.com/yatishgoel/cux/internal/history"
@@ -47,14 +48,20 @@ import (
 	"golang.org/x/term"
 )
 
-// version is overridden at build time by the release workflow via:
+// There is deliberately no `version` var in this package.
 //
-//	-ldflags "-X main.version=X.Y.Z"
+// It used to be one — `var version = "0.3.11"` — which was not a
+// placeholder but a published release of the upstream project this one
+// is derived from, so every build from a checkout claimed to be a real
+// binary that exists and is not it. internal/buildinfo owns the value
+// now.
 //
-// It must be a var (not const) so -ldflags can inject the real release
-// tag. The fallback "0.2.6" is the development/unreleased default;
-// released binaries always get the tag stamped in.
-var version = "0.3.11"
+// A derived var (`var version = buildinfo.Get().Version`) would have been
+// worse than none: `-ldflags "-X main.version=X.Y.Z"` against a
+// non-constant initializer is silently ignored, so any out-of-tree build
+// recipe still using the old flag would exit 0 and ship a binary
+// labelled 0.0.0-dev. With the symbol gone, the stale flag targets
+// nothing at all.
 
 const (
 	// upstreamURL credits the original project this one is derived
@@ -984,8 +991,17 @@ func cmdVersion(args []string) {
 			verbose = true
 		}
 	}
-	fmt.Println("cux", version)
+	info := buildinfo.Get()
+	fmt.Println("cux", info)
 	if verbose {
+		// The commit is already in the line above; what --verbose adds is
+		// the provenance a bug report needs and the attribution the
+		// licence expects. No environment data (§6).
+		fmt.Println()
+		fmt.Println("Channel:  ", info.Channel())
+		if info.Commit != "" {
+			fmt.Println("Commit:   ", info.Commit)
+		}
 		fmt.Println()
 		fmt.Println("Derived from the cux project by inulute:", upstreamURL)
 	}
@@ -1750,7 +1766,7 @@ func startUpdateCheck() <-chan updater.Result {
 	}
 	done := make(chan updater.Result, 1)
 	go func() {
-		r, fresh, err := updater.CachedCheck(version, time.Duration(cadenceHours)*time.Hour)
+		r, fresh, err := updater.CachedCheck(buildinfo.Get().Version, time.Duration(cadenceHours)*time.Hour)
 		if err == nil && fresh && r.HasUpdate() {
 			done <- r
 		}
@@ -1764,7 +1780,7 @@ func printCachedUpdateNotice() {
 	if err != nil || !cfg.UpdateCheck.Enabled {
 		return
 	}
-	if r, ok := updater.CachedResult(version); ok && r.HasUpdate() {
+	if r, ok := updater.CachedResult(buildinfo.Get().Version); ok && r.HasUpdate() {
 		fmt.Fprintf(os.Stderr, "cux: %s available — run cux upgrade.\n", r.Latest)
 	}
 }
