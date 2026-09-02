@@ -14,10 +14,10 @@
 package updater
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -29,11 +29,10 @@ import (
 )
 
 const (
-	defaultRepo    = "yatishgoel/cux"
-	envRepo        = "CUX_RELEASE_REPO"
-	releasesAPIFmt = "https://api.github.com/repos/%s/releases/latest"
-	cacheFileName  = "update-cache.json"
-	httpTimeout    = 5 * time.Second
+	defaultRepo   = "yatishgoel/cux"
+	envRepo       = "CUX_RELEASE_REPO"
+	cacheFileName = "update-cache.json"
+	httpTimeout   = 5 * time.Second
 )
 
 // Result describes a newer release. Empty Latest means "no update".
@@ -106,53 +105,33 @@ func CachedCheck(current string, cadence time.Duration) (Result, bool, error) {
 	return r, true, nil
 }
 
-// fetchLatest makes the HTTP call. Exported only via CachedCheck so the
-// cache discipline can't be bypassed accidentally.
+// fetchLatest resolves the newest release through the same resolver the
+// upgrade path uses.
+//
+// It used to be a second, independent implementation: a bare anonymous
+// GET of /releases/latest with no authenticated fallback and no way to
+// tell "no releases" from "not visible". That made the startup notice
+// structurally unable to fire on a private repository — `cux upgrade
+// --check` would resolve a release through gh while the background check
+// silently swallowed a 404 — and, once public, the two could still
+// disagree about which release is latest.
 func fetchLatest(current string) (Result, error) {
-	repo := os.Getenv(envRepo)
-	if repo == "" {
-		repo = defaultRepo
-	}
-	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf(releasesAPIFmt, repo), nil)
-	if err != nil {
-		return Result{}, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "cux/"+stripV(current))
+	ctx, cancel := context.WithTimeout(context.Background(), httpTimeout)
+	defer cancel()
 
-	client := &http.Client{Timeout: httpTimeout}
-	resp, err := client.Do(req)
+	r, err := latestRelease(ctx, releaseRepo())
 	if err != nil {
-		return Result{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		// A 404 here is not a network problem, and reporting it as one
-		// sends the user looking at their connection. It means the
-		// configured repository has no releases — which is exactly what
-		// a fresh fork looks like before its first release is cut.
-		return Result{}, fmt.Errorf("updater: no releases found for %s; "+
-			"set CUX_RELEASE_REPO to point at a repository that has them", repo)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return Result{}, fmt.Errorf("updater: HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	if err != nil {
-		return Result{}, err
-	}
-	var raw struct {
-		TagName string `json:"tag_name"`
-		HTMLURL string `json:"html_url"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil {
+		if errors.Is(err, ErrNoRelease) || errors.Is(err, ErrNotFound) {
+			repo := releaseRepo()
+			return Result{}, fmt.Errorf("updater: no releases found for %s; "+
+				"set CUX_RELEASE_REPO to point at a repository that has them", repo)
+		}
 		return Result{}, err
 	}
 	return Result{
 		Current: stripV(current),
-		Latest:  stripV(raw.TagName),
-		HTMLURL: raw.HTMLURL,
+		Latest:  r.Version,
+		HTMLURL: r.HTMLURL,
 		Polled:  time.Now().UTC(),
 	}, nil
 }
@@ -197,15 +176,24 @@ func stripV(s string) string {
 	return s
 }
 
-// IsNewer reports whether a is a newer semver than b. Pre-release and
-// build metadata are ignored — sufficient for cux's release policy
-// (we ship plain MAJOR.MINOR.PATCH tags). Bad input falls back to
-// string comparison.
+// IsNewer reports whether a is a newer version than b.
+//
+// It FAILS CLOSED: input it cannot parse is not newer. That is the whole
+// point. This used to fall back to strings.Compare, and every non-numeric
+// tag sorts above every numeric one in ASCII — so a release tagged
+// `vlatest`, `vnightly` or `vstable` compared as newer than any version
+// whatsoever, and installed over it with no downgrade warning and no
+// explicit request. The §31 guard rests on this comparison, so a
+// comparison that returns true for input it could not read is no guard.
+//
+// Pre-release and build metadata are still ignored when comparing, which
+// is sufficient because cux publishes plain MAJOR.MINOR.PATCH tags and
+// releaseTag now refuses anything else before it can become a Plan.
 func IsNewer(a, b string) bool {
 	an, aOK := splitNums(a)
 	bn, bOK := splitNums(b)
 	if !aOK || !bOK {
-		return strings.Compare(a, b) > 0
+		return false
 	}
 	for i := 0; i < 3; i++ {
 		if an[i] != bn[i] {

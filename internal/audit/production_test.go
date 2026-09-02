@@ -968,3 +968,140 @@ func TestTheWorkingTreeDeclaresNoReleaseVersion(t *testing.T) {
 			"They are the same fact and must not drift.", pkg.Version, buildinfo.DevVersion)
 	}
 }
+
+// Installing or upgrading cux is not an AI operation, and must not be
+// able to become one.
+//
+// §42 states the rule and §43 states why it matters: an upgrade must not
+// modify Claude credentials, Codex auth, the active account, project
+// memory or task ownership. The cheapest way to guarantee that is for
+// the code that performs an upgrade to be structurally unable to reach
+// any of it — no import, no call, no accident.
+//
+// Direct imports only. internal/paths legitimately pulls in the provider
+// vocabulary, and a transitive check would forbid the updater from
+// knowing where its own cache lives.
+func TestTheUpdaterCannotReachCredentialsProvidersOrProjectState(t *testing.T) {
+	root := repoRootFor(t)
+
+	// Everything that owns something an upgrade must leave alone, plus
+	// the two provider runtimes an upgrade has no business starting.
+	forbidden := []string{
+		"internal/creds",        // Claude credential custody
+		"internal/codexstore",   // Codex slot custody
+		"internal/codexruntime", // the Codex app-server
+		"internal/codexsupervisor",
+		"internal/store",     // active account and state
+		"internal/switcher",  // account swapping
+		"internal/memory",    // shared project memory
+		"internal/task",      // task ownership
+		"internal/ownership", // the ownership registry
+		"internal/wrapper",   // the Claude run loop
+		"internal/monitor",   // usage polling
+		"internal/providers", // every provider adapter
+		"internal/handoff",
+		"internal/remote", // the code host is a separate concern from the release host
+	}
+
+	for _, pkg := range []string{"internal/updater", "scripts/relver"} {
+		dir := filepath.Join(root, pkg)
+		fset := token.NewFileSet()
+		pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool {
+			return !strings.HasSuffix(fi.Name(), "_test.go")
+		}, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parsing %s: %v", pkg, err)
+		}
+		for _, p := range pkgs {
+			for name, f := range p.Files {
+				for _, imp := range f.Imports {
+					path := strings.Trim(imp.Path.Value, `"`)
+					for _, bad := range forbidden {
+						if strings.Contains(path, "github.com/yatishgoel/cux/"+bad) {
+							t.Errorf("%s imports %s. Installing and upgrading cux must not "+
+								"be able to touch credentials, provider runtimes or project "+
+								"state (§42, §43).", filepath.Base(name), path)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// cux never holds a GitHub token.
+//
+// `gh auth token` prints one to stdout. The whole reason the release
+// resolver shells out to gh — the same reason internal/remote does — is
+// that authentication stays keyring-backed and the token never passes
+// through cux. A call to that subcommand would undo it in one line, and
+// whatever cux then did with the value (log it, cache it, put it in an
+// error) is exactly what §25 forbids.
+func TestNothingAsksGhForAToken(t *testing.T) {
+	root := repoRootFor(t)
+
+	// Match the invocation, not the words. A text search hits the comment
+	// in source.go that explains this very rule, and a guard that needs an
+	// exemption list is matching the wrong thing -- so this reads string
+	// literals out of the syntax tree, where a comment cannot reach.
+	err := filepath.Walk(root, func(path string, fi os.FileInfo, err error) error {
+		if err != nil || fi.IsDir() || !strings.HasSuffix(path, ".go") ||
+			strings.HasSuffix(path, "_test.go") || strings.Contains(path, "/.git/") {
+			return nil
+		}
+		f, perr := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if perr != nil {
+			return nil // not our business to police unparseable files here
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			var lits []string
+			for _, a := range call.Args {
+				if b, ok := a.(*ast.BasicLit); ok && b.Kind == token.STRING {
+					lits = append(lits, strings.Trim(b.Value, `"`))
+				}
+			}
+			for i := 0; i+1 < len(lits); i++ {
+				if lits[i] == "auth" && lits[i+1] == "token" {
+					rel, _ := filepath.Rel(root, path)
+					t.Errorf("%s calls `gh auth token`, which prints a GitHub token "+
+						"to stdout. cux must never hold, print or persist one (§25).", rel)
+				}
+			}
+			for _, l := range lits {
+				if strings.Contains(l, "auth token") {
+					rel, _ := filepath.Rel(root, path)
+					t.Errorf("%s passes %q to a command; `gh auth token` prints a "+
+						"GitHub token (§25).", rel, l)
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The shell installer has no syntax tree, so exclude comment lines by
+	// hand -- a `#` line cannot invoke anything.
+	for _, sh := range []string{"scripts/install.sh"} {
+		b, err := os.ReadFile(filepath.Join(root, sh))
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if strings.Contains(trimmed, "auth token") {
+				t.Errorf("%s:%d invokes `gh auth token`, which prints a GitHub "+
+					"token (§25): %s", sh, i+1, trimmed)
+			}
+		}
+	}
+}

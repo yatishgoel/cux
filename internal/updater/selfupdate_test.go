@@ -3,8 +3,6 @@ package updater
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,46 +27,59 @@ func writePayload(t *testing.T, content string) (path, digest string) {
 	return path, hex.EncodeToString(sum[:])
 }
 
-// sidecarServer serves body at "/sum" with the given status.
-func sidecarServer(t *testing.T, status int, body string) string {
+// sidecar writes a .sha256 file and returns its path.
+//
+// These cases used to be served over HTTP, against a verifyChecksum that
+// did its own fetching. That function is gone: the artefact and its
+// sidecar are now fetched through the same transport, so a private
+// repository does not have half its verification anonymous, and the gate
+// itself only reads files. Keeping the cases and moving them onto the
+// live function is the point -- a reviewer found ten tests still
+// exercising the retired path.
+func sidecar(t *testing.T, body string) string {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL + "/sum"
+	path := filepath.Join(t.TempDir(), "cux-download.sha256")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// missingSidecar returns a path with no file at it.
+func missingSidecar(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "absent.sha256")
 }
 
 // UPD-001: a valid sidecar verifies. This is the only path that may
 // return nil.
-func TestVerifyChecksumAcceptsAValidSidecar(t *testing.T) {
+func TestVerifyLocalChecksumAcceptsAValidSidecar(t *testing.T) {
 	path, digest := writePayload(t, "the real release binary")
 
 	t.Run("sha256sum format", func(t *testing.T) {
-		url := sidecarServer(t, http.StatusOK, digest+"  cux-darwin-arm64\n")
-		if err := verifyChecksum(path, url); err != nil {
+		url := sidecar(t, digest+"  cux-darwin-arm64\n")
+		if err := verifyLocalChecksum(path, url); err != nil {
 			t.Fatalf("valid sidecar rejected: %v", err)
 		}
 	})
 
 	t.Run("bare digest", func(t *testing.T) {
-		url := sidecarServer(t, http.StatusOK, digest)
-		if err := verifyChecksum(path, url); err != nil {
+		url := sidecar(t, digest)
+		if err := verifyLocalChecksum(path, url); err != nil {
 			t.Fatalf("bare digest rejected: %v", err)
 		}
 	})
 
 	t.Run("uppercase digest", func(t *testing.T) {
-		url := sidecarServer(t, http.StatusOK, strings.ToUpper(digest))
-		if err := verifyChecksum(path, url); err != nil {
+		url := sidecar(t, strings.ToUpper(digest))
+		if err := verifyLocalChecksum(path, url); err != nil {
 			t.Fatalf("uppercase digest rejected: %v", err)
 		}
 	})
 }
 
 // UPD-002: surrounding whitespace does not defeat an otherwise valid sum.
-func TestVerifyChecksumToleratesWhitespace(t *testing.T) {
+func TestVerifyLocalChecksumToleratesWhitespace(t *testing.T) {
 	path, digest := writePayload(t, "payload")
 
 	for _, c := range []struct{ name, body string }{
@@ -78,8 +89,8 @@ func TestVerifyChecksumToleratesWhitespace(t *testing.T) {
 		{"binary-mode marker", digest + " *cux-linux-amd64\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			url := sidecarServer(t, http.StatusOK, c.body)
-			if err := verifyChecksum(path, url); err != nil {
+			url := sidecar(t, c.body)
+			if err := verifyLocalChecksum(path, url); err != nil {
 				t.Errorf("whitespace variant %q rejected: %v", c.body, err)
 			}
 		})
@@ -88,12 +99,12 @@ func TestVerifyChecksumToleratesWhitespace(t *testing.T) {
 
 // UPD-003: a mismatch is an error. Previously the caller printed this as
 // a warning and installed the binary anyway.
-func TestVerifyChecksumRejectsMismatch(t *testing.T) {
+func TestVerifyLocalChecksumRejectsMismatch(t *testing.T) {
 	path, _ := writePayload(t, "the real release binary")
 	wrong := strings.Repeat("a", 64)
 
-	url := sidecarServer(t, http.StatusOK, wrong+"  cux\n")
-	err := verifyChecksum(path, url)
+	url := sidecar(t, wrong+"  cux\n")
+	err := verifyLocalChecksum(path, url)
 	if err == nil {
 		t.Fatal("a SHA-256 mismatch was accepted")
 	}
@@ -104,7 +115,7 @@ func TestVerifyChecksumRejectsMismatch(t *testing.T) {
 
 // UPD-004: an empty sidecar is an error, not a panic. This is the
 // `strings.Fields(body)[0]` index-out-of-range case.
-func TestVerifyChecksumRejectsEmptySidecarWithoutPanicking(t *testing.T) {
+func TestVerifyLocalChecksumRejectsEmptySidecarWithoutPanicking(t *testing.T) {
 	path, _ := writePayload(t, "payload")
 
 	for _, c := range []struct{ name, body string }{
@@ -113,8 +124,8 @@ func TestVerifyChecksumRejectsEmptySidecarWithoutPanicking(t *testing.T) {
 	} {
 		name, body := c.name, c.body
 		t.Run(name, func(t *testing.T) {
-			url := sidecarServer(t, http.StatusOK, body)
-			err := verifyChecksum(path, url) // must not panic
+			url := sidecar(t, body)
+			err := verifyLocalChecksum(path, url) // must not panic
 			if err == nil {
 				t.Fatal("an empty sidecar was accepted")
 			}
@@ -128,7 +139,7 @@ func TestVerifyChecksumRejectsEmptySidecarWithoutPanicking(t *testing.T) {
 // UPD-005: a body that is not a well-formed SHA-256 digest is an error.
 // Anything short, long, or non-hex is refused rather than silently
 // skipping verification.
-func TestVerifyChecksumRejectsMalformedSidecar(t *testing.T) {
+func TestVerifyLocalChecksumRejectsMalformedSidecar(t *testing.T) {
 	path, _ := writePayload(t, "payload")
 
 	cases := []struct{ name, body string }{
@@ -143,8 +154,8 @@ func TestVerifyChecksumRejectsMalformedSidecar(t *testing.T) {
 	for _, c := range cases {
 		name, body := c.name, c.body
 		t.Run(name, func(t *testing.T) {
-			url := sidecarServer(t, http.StatusOK, body)
-			err := verifyChecksum(path, url)
+			url := sidecar(t, body)
+			err := verifyLocalChecksum(path, url)
 			if err == nil {
 				t.Fatalf("malformed sidecar %q was accepted", body)
 			}
@@ -158,43 +169,40 @@ func TestVerifyChecksumRejectsMalformedSidecar(t *testing.T) {
 // UPD-006: a missing sidecar is an error. This is the behavior change
 // with the widest blast radius — a release with no .sha256 asset can no
 // longer be installed. The release workflow always publishes one.
-func TestVerifyChecksumRejectsMissingSidecar(t *testing.T) {
+func TestVerifyLocalChecksumRejectsMissingSidecar(t *testing.T) {
 	path, _ := writePayload(t, "payload")
 
-	url := sidecarServer(t, http.StatusNotFound, "Not Found")
-	err := verifyChecksum(path, url)
+	err := verifyLocalChecksum(path, missingSidecar(t))
 	if err == nil {
-		t.Fatal("a missing sidecar (404) skipped verification instead of failing")
+		t.Fatal("a missing sidecar skipped verification instead of failing")
 	}
-	if !strings.Contains(err.Error(), "404") {
-		t.Errorf("error = %v, want it to report the status", err)
+	if !strings.Contains(err.Error(), "reading checksum") {
+		t.Errorf("error = %v, want it to name the read failure", err)
 	}
 }
 
-// UPD-007: an unreachable sidecar host is an error, not a skipped check.
-func TestVerifyChecksumRejectsUnreachableSidecar(t *testing.T) {
+// UPD-007: a sidecar that is a directory, or otherwise unreadable, is an
+// error rather than a skipped check.
+func TestVerifyLocalChecksumRejectsAnUnreadableSidecar(t *testing.T) {
 	path, _ := writePayload(t, "payload")
 
-	// Port 1 is not bindable by an unprivileged process, so this URL is
-	// well-formed and reliably unreachable. Reusing a just-closed
-	// httptest port would race anything else binding it.
-	err := verifyChecksum(path, "http://127.0.0.1:1/sum")
-	if err == nil {
-		t.Fatal("an unreachable sidecar skipped verification instead of failing")
+	dir := filepath.Join(t.TempDir(), "sidecar-is-a-directory")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(err.Error(), "fetching checksum") {
-		t.Errorf("error = %v, want it to name the fetch failure", err)
+	if err := verifyLocalChecksum(path, dir); err == nil {
+		t.Fatal("an unreadable sidecar skipped verification instead of failing")
 	}
 }
 
 // UPD-008: an unreadable download is an error. Verification cannot
 // succeed on a file that cannot be hashed.
-func TestVerifyChecksumRejectsUnreadableDownload(t *testing.T) {
+func TestVerifyLocalChecksumRejectsUnreadableDownload(t *testing.T) {
 	_, digest := writePayload(t, "payload")
 	missing := filepath.Join(t.TempDir(), "does-not-exist")
 
-	url := sidecarServer(t, http.StatusOK, digest+"  cux\n")
-	if err := verifyChecksum(missing, url); err == nil {
+	url := sidecar(t, digest+"  cux\n")
+	if err := verifyLocalChecksum(missing, url); err == nil {
 		t.Fatal("verification succeeded against a nonexistent download")
 	}
 }

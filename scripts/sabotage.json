@@ -3323,6 +3323,176 @@
       "packages": [
         "./cmd/cux/"
       ]
+    },
+    {
+      "id": "S330",
+      "property": "The automatic resolver never installs an older release",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tcase Downgrade:\n\t\tif !p.explicit {",
+      "new": "\tcase Downgrade:\n\t\tif false {",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S331",
+      "property": "An upgrade to the version already installed is refused, not reinstalled",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tcase AlreadyCurrent:\n\t\tif !p.explicit {\n\t\t\treturn fmt.Errorf(\"%w: %s is already installed\", ErrRefused, p.Target)\n\t\t}",
+      "new": "\tcase AlreadyCurrent:\n\t\tif false {\n\t\t\treturn fmt.Errorf(\"%w: %s is already installed\", ErrRefused, p.Target)\n\t\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S332",
+      "property": "A download is verified before it can replace the running binary",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tif err := verifyLocalChecksum(tmpPath, sumPath); err != nil {",
+      "new": "\tif err := error(nil); err != nil {",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S333",
+      "property": "An error never carries what the remote wrote",
+      "file": "internal/updater/source.go",
+      "old": "\tvar ee *exec.ExitError\n\tif errors.As(err, &ee) {\n\t\treturn fmt.Errorf(\"updater: gh exited %d\", ee.ExitCode())\n\t}",
+      "new": "\tvar ee *exec.ExitError\n\tif errors.As(err, &ee) {\n\t\treturn fmt.Errorf(\"updater: gh exited %d: %s\", ee.ExitCode(), stderr)\n\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S334",
+      "property": "A public repository resolves a release without any credential",
+      "file": "internal/updater/source.go",
+      "old": "\tr, err := latestReleaseAnonymous(ctx, repo)\n\tif err == nil {\n\t\treturn r, nil\n\t}",
+      "new": "\tr, err := latestReleaseAnonymous(ctx, repo)\n\tif false {\n\t\treturn r, nil\n\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S335",
+      "property": "A release with no checksum for this platform is refused before anything is downloaded",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tif !r.HasAsset(asset + \".sha256\") {\n\t\treturn Plan{}, fmt.Errorf(\"%w: %s carries %s with no .sha256\", ErrChecksumMissing, r.Tag, asset)\n\t}",
+      "new": "\tif false {\n\t\treturn Plan{}, fmt.Errorf(\"%w: %s carries %s with no .sha256\", ErrChecksumMissing, r.Tag, asset)\n\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S336",
+      "property": "A public repository that has simply not released yet is told so, not told to authenticate",
+      "file": "internal/updater/source.go",
+      "old": "\t\tif visibleAnonymously(ctx, repo) {\n\t\t\treturn Release{}, ErrNoRelease\n\t\t}\n\t\treturn Release{}, ErrNotFound",
+      "new": "\t\treturn Release{}, ErrNotFound",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S337",
+      "property": "Nothing asks gh for a GitHub token",
+      "file": "internal/updater/source.go",
+      "old": "func runGH(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {",
+      "new": "func ghToken() ([]byte, error) { return exec.Command(ghBin, \"auth\", \"token\").Output() }\n\nfunc runGH(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S338",
+      "property": "The updater cannot reach credentials, provider runtimes or project state",
+      "file": "internal/updater/updater.go",
+      "old": "\t\"github.com/yatishgoel/cux/internal/atomicfile\"",
+      "new": "\t\"github.com/yatishgoel/cux/internal/atomicfile\"\n\t_ \"github.com/yatishgoel/cux/internal/creds\"",
+      "packages": [
+        "./internal/audit/"
+      ]
+    },
+    {
+      "id": "S339",
+      "property": "A release tag that is not a plain vMAJOR.MINOR.PATCH is refused before it can reach a URL",
+      "file": "internal/updater/source.go",
+      "old": "var releaseTag = regexp.MustCompile(`^v[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}$`)",
+      "new": "var releaseTag = regexp.MustCompile(`^v.+$`)",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S340",
+      "property": "An explicitly requested version is validated before it becomes a URL segment",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tif !releaseTag.MatchString(tag) {\n\t\treturn Plan{}, fmt.Errorf(\"%w: %q is not a release version (want MAJOR.MINOR.PATCH)\",\n\t\t\tErrNoSuchRelease, want)\n\t}",
+      "new": "\tif false {\n\t\treturn Plan{}, fmt.Errorf(\"%w: %q is not a release version (want MAJOR.MINOR.PATCH)\",\n\t\t\tErrNoSuchRelease, want)\n\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S341",
+      "property": "A version comparison fails closed on input it cannot parse",
+      "file": "internal/updater/updater.go",
+      "old": "\tif !aOK || !bOK {\n\t\treturn false\n\t}",
+      "new": "\tif !aOK || !bOK {\n\t\treturn strings.Compare(a, b) > 0\n\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S342",
+      "property": "The rate-limit header is counted, not substring-matched",
+      "file": "internal/updater/source.go",
+      "old": "\tif n, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get(\"X-RateLimit-Remaining\"))); err == nil && n == 0 {\n\t\treturn ErrRateLimit\n\t}",
+      "new": "\tif _ = strconv.Itoa(0); strings.Contains(resp.Header.Get(\"X-RateLimit-Remaining\"), \"0\") {\n\t\treturn ErrRateLimit\n\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S343",
+      "property": "An anonymous rate limit falls back to the authenticated transport",
+      "file": "internal/updater/source.go",
+      "old": "\treturn errors.Is(err, ErrNotFound) ||\n\t\terrors.Is(err, ErrNotAuthenticated) ||\n\t\terrors.Is(err, ErrRateLimit)",
+      "new": "\treturn errors.Is(err, ErrNotFound) ||\n\t\terrors.Is(err, ErrNotAuthenticated)",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S344",
+      "property": "A download is bounded by the size the caller expects",
+      "file": "internal/updater/source.go",
+      "old": "\tn, err := io.Copy(f, io.LimitReader(src, max+1))\n\tif err == nil && n > max {\n\t\terr = fmt.Errorf(\"the artefact is larger than %d bytes\", max)\n\t}",
+      "new": "\t_, err = io.Copy(f, src)",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S345",
+      "property": "The staging directory is private, so the verified bytes are the installed bytes",
+      "file": "internal/updater/selfupdate.go",
+      "old": "\tif err := os.Chmod(stage, 0o700); err != nil {\n\t\treturn fmt.Errorf(\"securing staging directory: %w\", err)\n\t}",
+      "new": "\tif err := os.Chmod(stage, 0o777); err != nil {\n\t\treturn fmt.Errorf(\"securing staging directory: %w\", err)\n\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
+    },
+    {
+      "id": "S346",
+      "property": "An asset name containing a path separator is dropped",
+      "file": "internal/updater/source.go",
+      "old": "\t\tif a.Name == \"\" || strings.ContainsAny(a.Name, \"/\\\\\") || strings.Contains(a.Name, \"..\") {\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tcontinue\n\t\t}",
+      "packages": [
+        "./internal/updater/"
+      ]
     }
   ]
 }
