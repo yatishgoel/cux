@@ -701,3 +701,56 @@ func TestApplyRefusesAnArtefactThatIsNotCux(t *testing.T) {
 		})
 	}
 }
+
+// The checksum is what binds an artefact to THIS release, and it must be
+// load-bearing on its own.
+//
+// The corruption cases above are all caught twice over now: the checksum
+// rejects them, and so would the identity check that runs after it,
+// because none of them is a runnable cux. That redundancy hid a gap — with
+// the checksum gate removed the whole suite stayed green, because identity
+// picked up every case.
+//
+// This is the case only the checksum can catch: a perfectly good cux
+// binary, reporting exactly the right version, whose bytes are not the
+// bytes this release published.
+func TestAValidBinaryWithTheWrongChecksumIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in artefact is a POSIX shell script")
+	}
+	asset, err := assetName()
+	if err != nil {
+		t.Skip(err)
+	}
+	// Runnable, identifies as cux, reports the version the plan wants.
+	payload := fakeCux("0.4.0")
+	// A digest of something else entirely.
+	other := sha256.Sum256([]byte("the bytes this release actually published"))
+
+	noGH(t)
+	serveGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".sha256") {
+			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(other[:]), asset)
+			return
+		}
+		fmt.Fprint(w, payload)
+	})
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "cux")
+	const original = "the working binary"
+	if err := os.WriteFile(exe, []byte(original), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := Plan{Current: "0.1.0", Target: "0.4.0", Tag: "v0.4.0", Asset: asset, Direction: Upgrade}
+
+	err = Apply(context.Background(), p, exe)
+	if err == nil {
+		t.Fatal("a binary whose checksum does not match the release was installed")
+	}
+	if !strings.Contains(err.Error(), "SHA-256 mismatch") {
+		t.Errorf("err = %v, want a checksum mismatch — if this now fails for another "+
+			"reason, the checksum gate is no longer what is stopping it", err)
+	}
+	assertUntouched(t, exe, original, dir)
+}
