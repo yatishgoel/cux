@@ -2361,9 +2361,37 @@ func renderSupport(useANSI bool) string {
 }
 
 func printHelp() {
-	fmt.Println(`cux — Run multiple Claude Code Pro/Max accounts as one
+	fmt.Println(`cux — Claude and Codex accounts, and the work they share
 
-USAGE
+Claude and Codex are separate products with separate logins. cux holds
+several accounts of each, runs work on them, and keeps one project's
+knowledge, tasks and reviews in a place both can see. It does NOT join
+their conversations: each turn happens in that provider's own session.
+
+GETTING STARTED
+  cux setup                               install /switch, /cux:* and hooks
+  cux add                                 add the Claude account you are logged in to
+  cux codex login --slot 1                give cux its own Codex login
+  cux status                              Claude accounts and usage
+  cux codex list                          Codex slots and custody
+  cux providers                           both providers, side by side
+
+RUNNING WORK
+  cux [claude-args...]                    run claude under the wrapper (default)
+  cux codex run "<prompt>"                send one turn to Codex
+  cux sessions                            what is running now, on either provider
+
+THE PROJECT
+  cux remember "..."                      record something worth keeping
+  cux memory                              what this project knows
+  cux tasks                               what needs doing and who owns it
+  cux review                              work waiting to be reviewed
+  cux integrate plan <candidate>          what would happen remotely
+
+  Project knowledge belongs to the project, not to an account: switching
+  Claude account or Codex slot does not change what cux remembers.
+
+FULL COMMAND LIST
   cux [claude-args...]                    run claude under the wrapper (default)
   cux run [claude-args...]                same, explicit
   cux add [--slot N] [--alias NAME] [--no-alias] [--force]
@@ -2392,6 +2420,7 @@ USAGE
                                           terminal (needs attach enabled; Ctrl+\ detaches)
   cux support                             show support URL
   cux docs                                show documentation URL
+  cux codex <command>                     manage and run Codex; run 'cux codex' for its commands
   cux setup                               install /switch, /cux:* + Claude Code hooks
   cux install-hooks                       install Claude Code hooks only
   cux uninstall-hooks                     remove cux's entries from settings.json

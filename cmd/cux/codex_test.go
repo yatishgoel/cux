@@ -182,11 +182,30 @@ func TestTwoCodexSlotsGetDistinctCacheKeys(t *testing.T) {
 // been built yet: `cux codex run <prompt>` is the shape that would send
 // an authenticated model turn from a home whose refresh custody nobody
 // has established. This fails if one appears.
-func TestThereIsNoCodexRunCommand(t *testing.T) {
-	for _, banned := range []string{"run", "turn", "prompt", "exec", "chat"} {
+// V1 closure gave Codex a turn. Until then this test asserted the
+// opposite -- that no command could send one -- which was true and was
+// the product's biggest gap: a Claude AND Codex tool that could only run
+// Claude.
+//
+// The property worth keeping is not "nothing sends a turn". It is that
+// exactly ONE thing does, and that everything else still says plainly
+// that it sends nothing. A second sender appearing quietly is the
+// regression this now guards.
+func TestExactlyOneCodexCommandSendsATurn(t *testing.T) {
+	if !strings.Contains(codexUsage, "\n  run ") {
+		t.Error("cux codex offers no run command; Codex cannot be given work")
+	}
+	for _, banned := range []string{"turn", "prompt", "exec", "chat"} {
 		if strings.Contains(codexUsage, "\n  "+banned+" ") {
-			t.Errorf("cux codex usage offers %q; no command may send a model turn", banned)
+			t.Errorf("cux codex usage offers %q as well as run; one sender, not several", banned)
 		}
+	}
+	if !strings.Contains(codexUsage, "run is the one command that sends anything") {
+		t.Error("the usage does not say which command is the one that sends something")
+	}
+	// It must not imply a resumed or shared conversation.
+	if !strings.Contains(codexUsage, "NEW") {
+		t.Error("the usage does not say that run starts a new Codex thread")
 	}
 	if !strings.Contains(codexUsage, "sessions") {
 		t.Error("the sessions surface is gone")

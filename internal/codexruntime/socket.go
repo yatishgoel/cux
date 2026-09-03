@@ -144,9 +144,10 @@ func dialUnixWebsocket(ctx context.Context, path string, wantPID int) (appserver
 				// the case this check exists for.
 				_ = conn.Close()
 				return nil, fmt.Errorf("%w: the peer could not be identified: %v", ErrForeignServer, pErr)
-			case pid != wantPID:
+			case !peerBelongsTo(pid, wantPID):
 				_ = conn.Close()
-				return nil, fmt.Errorf("%w: it belongs to pid %d, not %d", ErrForeignServer, pid, wantPID)
+				return nil, fmt.Errorf("%w: pid %d is neither the process cux started (%d) "+
+					"nor in its process group", ErrForeignServer, pid, wantPID)
 			}
 		}
 		cfg, cErr := websocket.NewConfig("ws://localhost/", "http://localhost/")
@@ -193,3 +194,35 @@ func (w *wsTransport) Recv() ([]byte, error) {
 }
 
 func (w *wsTransport) Close() error { return w.ws.Close() }
+
+// peerBelongsTo reports whether the process on the socket is the one cux
+// started, or a descendant of it.
+//
+// StartRuntime makes the spawned process a process-group leader, so its
+// group id equals its pid and every descendant inherits that group. The
+// question "is this peer ours" therefore has an OS answer that does not
+// depend on timing, on process names, or on trusting the peer.
+//
+// Fails CLOSED. If the group cannot be read, or the spawned process is
+// somehow not the leader -- which would mean setProcessGroup did not take
+// effect, as on a platform without process groups -- the only accepted
+// peer is the spawned pid itself. That is the pre-V1 rule: strict, and
+// the safe direction to be wrong in.
+func peerBelongsTo(peer, spawned int) bool {
+	if peer <= 0 || spawned <= 0 {
+		return false
+	}
+	if peer == spawned {
+		return true
+	}
+	// The spawned process must actually lead the group, or the group id
+	// proves nothing about who started what.
+	if leader, err := processGroupOf(spawned); err != nil || leader != spawned {
+		return false
+	}
+	group, err := processGroupOf(peer)
+	if err != nil {
+		return false
+	}
+	return group == spawned
+}

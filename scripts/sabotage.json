@@ -3943,6 +3943,86 @@
       "packages": [
         "./internal/upgradefixture/"
       ]
+    },
+    {
+      "id": "S392",
+      "property": "One reviewer identity is one approval, however many times it approves",
+      "file": "internal/integrate/review.go",
+      "old": "\t\t\tcase approved[r.Reviewer.Identity()]:\n\t\t\t\tst.Repeated++",
+      "new": "\t\t\tcase false:\n\t\t\t\tst.Repeated++",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S393",
+      "property": "Reviewer identity is the person, not the spelling",
+      "file": "internal/integrate/review.go",
+      "old": "\t\treturn \"human:\" + strings.ToLower(strings.TrimSpace(r.Name))",
+      "new": "\t\treturn \"human:\" + r.Name",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S394",
+      "property": "The author cannot satisfy the independent-review requirement",
+      "file": "internal/integrate/review.go",
+      "old": "\treturn r.Reviewer.Session != author\n}\n\n// provableIndependence",
+      "new": "\treturn true\n}\n\n// provableIndependence",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S395",
+      "property": "An unknown author is not proof that a model reviewer is independent",
+      "file": "internal/integrate/review.go",
+      "old": "\tif r.Reviewer.Kind != ReviewerModel {\n\t\treturn true\n\t}\n\treturn author.ID != \"\"\n}",
+      "new": "\tif r.Reviewer.Kind != ReviewerModel {\n\t\treturn true\n\t}\n\treturn true\n}",
+      "packages": [
+        "./internal/integrate/"
+      ]
+    },
+    {
+      "id": "S396",
+      "property": "The app-server peer must belong to the process group cux created",
+      "file": "internal/codexruntime/socket.go",
+      "old": "\tif leader, err := processGroupOf(spawned); err != nil || leader != spawned {\n\t\treturn false\n\t}",
+      "new": "\tif leader, err := processGroupOf(spawned); err != nil || leader != spawned {\n\t\treturn true\n\t}",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S397",
+      "property": "cux makes the app-server it starts a process-group leader",
+      "file": "internal/codexruntime/group_unix.go",
+      "old": "\tcmd.SysProcAttr.Setpgid = true",
+      "new": "\tcmd.SysProcAttr.Setpgid = false",
+      "packages": [
+        "./internal/codexruntime/"
+      ]
+    },
+    {
+      "id": "S398",
+      "property": "An unmeasured slot is usable; only safety reasons refuse",
+      "file": "internal/codexselect/select.go",
+      "old": "\t\tif c.Eligible() != ReasonQuotaUnknown {\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif c.Eligible() == ReasonQuotaUnknown {\n\t\t\tcontinue\n\t\t}",
+      "packages": [
+        "./internal/codexselect/"
+      ]
+    },
+    {
+      "id": "S399",
+      "property": "A choice made without a quota reading says so",
+      "file": "internal/codexselect/select.go",
+      "old": "\t\t\tdd := chosen(c, ReasonQuotaNotConsulted, d.Considered)",
+      "new": "\t\t\tdd := chosen(c, ReasonMoreHeadroom, d.Considered)",
+      "packages": [
+        "./internal/codexselect/"
+      ]
     }
   ]
 }

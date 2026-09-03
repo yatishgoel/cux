@@ -202,6 +202,19 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 	// An explicit working directory. Codex resolves project config and
 	// trust from cwd, so inheriting cux's would make a runtime's project
 	// context whatever directory cux happened to be launched from.
+	// A process group of its own, led by the process cux starts.
+	//
+	// This is what lets cux recognise the app-server later. `codex` on
+	// PATH may be a shim that FORKS the real server, so the process
+	// holding the socket is a descendant rather than the process cux
+	// started -- see group_unix.go. A descendant inherits the group, so
+	// the group id is a fact cux can check against something it chose.
+	//
+	// It also makes the whole tree killable, which the pre-V1 code could
+	// not do: signalling the shim left the forked server running and its
+	// socket occupied.
+	setProcessGroup(cmd)
+
 	cmd.Dir = cfg.WorkDir
 	if cmd.Dir == "" {
 		cmd.Dir = cfg.Home

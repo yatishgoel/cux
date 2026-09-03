@@ -120,18 +120,35 @@ func TestUnknownUsageNeverOutranksAFreshReading(t *testing.T) {
 //
 // Not "pick one and hope": §9 says a policy is required, and the
 // honest default is to refuse and say so.
-func TestWhenEverythingIsUnknownNothingIsSelected(t *testing.T) {
+// When nothing is measurable, cux chooses anyway -- deterministically,
+// and saying that quota was not consulted.
+//
+// This test used to require the opposite: no reading anywhere meant no
+// selection. That was defensible as a ranking rule and wrong as a
+// product rule. A fresh install has polled no usage, so `cux codex run`
+// without --slot refused every time while `--slot 1` ran perfectly. An
+// unknown reading must never OUTRANK a known one; when there are no
+// known ones there is nothing to outrank.
+func TestWhenEverythingIsUnknownAChoiceIsStillMadeAndLabelled(t *testing.T) {
 	a := cand(1, "user-a", 0)
 	a.Usage.Freshness = FreshnessUnknown
 	b := cand(2, "user-b", 0)
 	b.Usage.Freshness = FreshnessUnknown
 
 	d := Select([]Candidate{a, b}, Options{})
-	if d.Selected != 0 {
-		t.Fatalf("slot %d was chosen with no usable reading anywhere", d.Selected)
+	if d.Selected == 0 {
+		t.Fatalf("nothing was chosen (%v); both slots are usable, merely unmeasured", d.Err)
 	}
-	if d.Err == nil {
-		t.Error("no error explaining why nothing was chosen")
+	if d.Reason != ReasonQuotaNotConsulted {
+		t.Errorf("reason = %q, want %q", d.Reason, ReasonQuotaNotConsulted)
+	}
+	// Deterministic: the lowest slot, every time.
+	if d.Selected != 1 {
+		t.Errorf("selected %d; the choice must be deterministic (lowest slot)", d.Selected)
+	}
+	again := Select([]Candidate{b, a}, Options{})
+	if again.Selected != d.Selected {
+		t.Errorf("order changed the answer: %d then %d", d.Selected, again.Selected)
 	}
 }
 
@@ -341,11 +358,22 @@ func TestAnIdleSlotIsStillReachableWhenNothingBetterIsKnown(t *testing.T) {
 	idle.Usage.AuthRejected = true
 	idle.Usage.StaleAccessToken = true
 
-	// Alone and unmeasurable, it is still not selected -- unknown never
-	// outranks nothing, and §9 says a policy is required.
+	// Alone and unmeasurable, it IS now selected, and labelled as chosen
+	// without a quota reading.
+	//
+	// This assertion was inverted at V1 closure. Eligibility already
+	// classified a rejected-but-stale token as merely unmeasurable --
+	// "not known bad, only unmeasurable", and explicitly "a candidate for
+	// a selector that has nothing better" -- but the selector never was
+	// that selector, so `cux codex run` refused on a fresh install where
+	// no usage had been polled. The eligibility comment described a
+	// behaviour the selector did not have.
 	d := Select([]Candidate{idle}, Options{})
-	if d.Selected != 0 {
-		t.Errorf("an unmeasurable slot was auto-selected: %d", d.Selected)
+	if d.Selected != 1 {
+		t.Errorf("an unmeasurable but usable slot was refused: %v", d.Err)
+	}
+	if d.Reason != ReasonQuotaNotConsulted {
+		t.Errorf("reason = %q, want %q", d.Reason, ReasonQuotaNotConsulted)
 	}
 	// But EXPLICITLY named, it runs: the user asked, the credential is
 	// not known bad, and running it is what makes it measurable again.
@@ -381,5 +409,79 @@ func TestExplicitChoiceIsStillRefusedForSafety(t *testing.T) {
 				t.Error("no reason given")
 			}
 		})
+	}
+}
+
+// Unknown quota is not exhausted quota.
+//
+// Ranking needs a reading, so an unmeasured slot cannot join the
+// comparison -- and an unknown reading must never outrank a known one.
+// But when NOTHING is known there is no comparison to protect, and
+// refusing leaves a working slot unused.
+//
+// The product reproduction: on a fresh install no usage has been polled,
+// so `cux codex run` without --slot refused every time with "no eligible
+// Codex slot among 1 considered / quota-unknown", while `--slot 1` ran
+// perfectly.
+func TestUnknownQuotaIsNotExhaustedQuota(t *testing.T) {
+	c := cand(1, "acct-1", 0)
+	c.Usage.Freshness = FreshnessUnknown
+
+	d := Select([]Candidate{c}, Options{})
+	if d.Selected != 1 {
+		t.Fatalf("selected %d (%v); an unmeasured but usable slot must be chosen "+
+			"rather than refused", d.Selected, d.Err)
+	}
+	if d.Reason != ReasonQuotaNotConsulted {
+		t.Errorf("reason = %q, want %q — the user must be told the choice was not "+
+			"informed by quota", d.Reason, ReasonQuotaNotConsulted)
+	}
+}
+
+// A known reading still wins. The fallback applies only when there is
+// nothing to compare against.
+func TestAMeasuredSlotBeatsAnUnmeasuredOne(t *testing.T) {
+	un := cand(1, "acct-1", 0)
+	un.Usage.Freshness = FreshnessUnknown
+	known := cand(2, "acct-2", 40)
+
+	d := Select([]Candidate{un, known}, Options{})
+	if d.Selected != 2 {
+		t.Fatalf("selected %d; the measured slot must win", d.Selected)
+	}
+	if d.Reason == ReasonQuotaNotConsulted {
+		t.Error("reported quota-not-consulted while a reading existed")
+	}
+}
+
+// Safety reasons still refuse. Only "cux has not measured this" falls
+// through.
+func TestTheFallbackDoesNotRescueAnUnsafeSlot(t *testing.T) {
+	c := cand(1, "acct-1", 0)
+	c.Usage.Freshness = FreshnessUnknown
+	c.Slot.Custody = held() // held, not active: a safety reason
+
+	if d := Select([]Candidate{c}, Options{}); d.Selected != 0 {
+		t.Fatalf("selected held slot %d; only an unmeasured slot may fall through", d.Selected)
+	}
+}
+
+// A credential cux knows was refused is NOT merely unmeasurable, and the
+// fallback must not rescue it.
+//
+// The distinction is the one eligibility already draws: a token refused
+// after nothing refreshed it is unmeasurable; a token refused while
+// fresh is broken. Only the first may fall through.
+func TestTheFallbackDoesNotRescueABrokenCredential(t *testing.T) {
+	broken := cand(1, "user-a", 0)
+	broken.Usage.Freshness = FreshnessUnknown
+	broken.Usage.AuthRejected = true
+	broken.Usage.StaleAccessToken = false // refused while fresh: known bad
+
+	if got := broken.Eligible(); got != ReasonAuthBroken {
+		t.Fatalf("eligibility = %q, want %q", got, ReasonAuthBroken)
+	}
+	if d := Select([]Candidate{broken}, Options{}); d.Selected != 0 {
+		t.Fatalf("a slot with a refused credential was auto-selected: %d", d.Selected)
 	}
 }

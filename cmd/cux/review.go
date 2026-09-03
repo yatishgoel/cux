@@ -489,8 +489,21 @@ func reviewStatus(args []string) {
 		// Said plainly rather than passing silently: a project with no
 		// configured checks has not proved anything, and a "ready" that
 		// rested on zero checks would be the worst kind of green.
-		fmt.Printf("No required checks are configured for this project, so nothing has\n" +
-			"been proved about whether it builds. Run one with `cux review verify`.\n\n")
+		//
+		// But only when nothing has actually been run. This used to fire
+		// on the policy alone, so a candidate with a FAILING check was
+		// told "no required checks are configured" immediately above
+		// "required check ... failed" -- two true sentences that
+		// contradict each other, leaving a reader unable to tell which
+		// to believe.
+		if v := c.Verified(p.Checks); len(v.Fresh) == 0 {
+			fmt.Printf("No required checks are configured for this project, and none have\n" +
+				"been run, so nothing has been proved about whether it builds.\n" +
+				"Run one with `cux review verify`.\n\n")
+		} else {
+			fmt.Printf("No required checks are configured for this project. The results\n" +
+				"below are the checks that were actually run against this commit.\n\n")
+		}
 	}
 	drift := integrate.CheckDrift(cwd, c, integrate.Mergeable(cwd, c))
 	d := integrate.Decide(c, p, drift)

@@ -93,6 +93,28 @@ type Reviewer struct {
 	Name string `json:"name,omitempty"`
 }
 
+// Identity is what makes two reviews the same reviewer.
+//
+// One identity is one approval, however many times it approves. Before
+// V1 closure nothing compared reviewers at all: Reviewed appended every
+// fresh approving review, so `cux review approve <c> --as bob` three
+// times reported "3 independent approval(s)" and moved the candidate to
+// ready. Three calls from bob are one person's opinion stated three
+// times.
+//
+// A human with no name collapses to a single anonymous identity, which
+// is the honest reading: cux cannot tell two unnamed people apart, so it
+// must not count them as two.
+func (r Reviewer) Identity() string {
+	switch r.Kind {
+	case ReviewerHuman:
+		return "human:" + strings.ToLower(strings.TrimSpace(r.Name))
+	case ReviewerCux:
+		return "cux"
+	}
+	return "model:" + string(r.Session.Provider) + ":" + r.Session.ID
+}
+
 func (r Reviewer) Describe() string {
 	switch r.Kind {
 	case ReviewerHuman:
@@ -238,8 +260,20 @@ type ReviewState struct {
 	// Stale are reviews of a different commit. Shown, never counted.
 	Stale []Review
 
-	// Approvals are fresh, independent, approving reviews.
+	// Approvals are fresh, independent, approving reviews -- at most one
+	// per reviewer identity.
 	Approvals []Review
+
+	// Repeated is how many additional approvals were folded into
+	// Approvals because they came from an identity that had already
+	// approved. Reported so a reader can see that cux counted three
+	// approvals from bob as one, rather than silently dropping two.
+	Repeated int
+
+	// UnprovenIndependence is set when a fresh approval could not be
+	// shown to be independent, because the candidate records no author.
+	// The approval is not counted.
+	UnprovenIndependence int
 
 	// Blocking are fresh reviews asking for changes or rejecting.
 	Blocking []Review
@@ -257,6 +291,7 @@ func (s ReviewState) Blocked() bool { return len(s.Blocking) > 0 }
 // commit is history, not an approval of this one.
 func (c Candidate) Reviewed() ReviewState {
 	var st ReviewState
+	approved := map[string]bool{}
 	for _, r := range c.Reviews {
 		if r.Head != c.Facts.Head || r.Head == "" {
 			st.Stale = append(st.Stale, r)
@@ -265,9 +300,21 @@ func (c Candidate) Reviewed() ReviewState {
 		st.Fresh = append(st.Fresh, r)
 		switch {
 		case r.Verdict.Blocking():
+			// Blocking is unchanged: any fresh blocking review blocks,
+			// however many there are and whoever wrote them.
 			st.Blocking = append(st.Blocking, r)
-		case r.Verdict == Approve && independentOf(r, c.Author):
-			st.Approvals = append(st.Approvals, r)
+		case r.Verdict == Approve:
+			switch {
+			case !independentOf(r, c.Author):
+				// The author reviewing their own work.
+			case !provableIndependence(r, c.Author):
+				st.UnprovenIndependence++
+			case approved[r.Reviewer.Identity()]:
+				st.Repeated++
+			default:
+				approved[r.Reviewer.Identity()] = true
+				st.Approvals = append(st.Approvals, r)
+			}
 		}
 	}
 	sort.SliceStable(st.Fresh, func(i, j int) bool { return st.Fresh[i].At.Before(st.Fresh[j].At) })
@@ -287,10 +334,27 @@ func independentOf(r Review, author provider.SessionRef) bool {
 	if r.Reviewer.Kind != ReviewerModel {
 		return true
 	}
-	if author.ID == "" {
+	return r.Reviewer.Session != author
+}
+
+// provableIndependence reports whether cux can SHOW that this reviewer is
+// not the author, rather than merely failing to show that they are.
+//
+// A model reviewer needs an author to be compared against. When the
+// candidate records none -- which is every candidate captured from the
+// CLI, because ownership is taken by sessions and nothing claimed the
+// task -- there is nothing to compare, and "independent" would be a
+// label cux cannot justify. It is not counted, and ReviewState reports
+// why.
+//
+// A human is provable without an author: a person is not a provider
+// session, and Candidate.Author is always a session or nothing. That is
+// the one case where absence of an author still permits the claim.
+func provableIndependence(r Review, author provider.SessionRef) bool {
+	if r.Reviewer.Kind != ReviewerModel {
 		return true
 	}
-	return r.Reviewer.Session != author
+	return author.ID != ""
 }
 
 // Describe renders a review for a human.

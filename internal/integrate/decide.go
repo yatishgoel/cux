@@ -256,13 +256,37 @@ func protectedTouch(c Candidate, p Policy) (bool, []string) {
 	return len(hit) > 0, sortedCopy(hit)
 }
 
+// reviewCaveat says why the approval count is not simply the number of
+// approving reviews.
+//
+// Silence here would be the bug the count already had: three approvals
+// from one reviewer used to read as three independent approvals, and a
+// reader had no way to tell.
+func reviewCaveat(s ReviewState) string {
+	var parts []string
+	if s.Repeated == 1 {
+		parts = append(parts, "1 repeat approval from a reviewer who had already approved")
+	} else if s.Repeated > 1 {
+		parts = append(parts, fmt.Sprintf("%d repeat approvals from reviewers who had already approved", s.Repeated))
+	}
+	if s.UnprovenIndependence > 0 {
+		parts = append(parts, fmt.Sprintf("%d approval(s) whose independence cux cannot show, "+
+			"because this candidate records no author", s.UnprovenIndependence))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " — not counting " + strings.Join(parts, ", and ")
+}
+
 // Describe renders a decision the way §51 asks for: not "false".
 func (d Decision) Describe() string {
 	var b strings.Builder
 	if d.Ready {
 		fmt.Fprintf(&b, "%s is ready to propose into %s\n", short(d.Head), d.Target)
 		fmt.Fprintf(&b, "  checks   %d passed against this commit\n", d.Verification.Passed())
-		fmt.Fprintf(&b, "  reviews  %d independent approval(s)\n", d.Reviews.Independent())
+		fmt.Fprintf(&b, "  reviews  %d independent approval(s)%s\n",
+			d.Reviews.Independent(), reviewCaveat(d.Reviews))
 		fmt.Fprintf(&b, "  target   %s\n", d.Drift.Describe())
 		b.WriteString("\nReady to PROPOSE. Nothing has been pushed or merged.\n")
 		return b.String()
@@ -270,6 +294,9 @@ func (d Decision) Describe() string {
 	fmt.Fprintf(&b, "%s is not ready to propose into %s\n\n", short(d.Head), d.Target)
 	for _, x := range d.Blockers {
 		fmt.Fprintf(&b, "  ✗ %s\n", x.Detail)
+	}
+	if c := reviewCaveat(d.Reviews); c != "" {
+		fmt.Fprintf(&b, "\n  Approvals%s\n", c)
 	}
 	if n := len(d.Verification.Stale); n > 0 {
 		fmt.Fprintf(&b, "\n  %d check result(s) are from an earlier commit and do not count.\n", n)
