@@ -18,6 +18,11 @@ const (
 	ReasonMoreHeadroom Reason = "more-headroom"
 	ReasonOnlyOption   Reason = "only-eligible-slot"
 	ReasonNoneEligible Reason = "no-eligible-slot"
+
+	// ReasonQuotaNotConsulted: chosen without a quota reading, because
+	// cux has none for any slot. Says so rather than implying the choice
+	// was informed.
+	ReasonQuotaNotConsulted Reason = "quota-not-consulted"
 )
 
 // Decision is a selection, with everything needed to argue with it.
@@ -169,6 +174,25 @@ func Select(candidates []Candidate, opts Options) Decision {
 	}
 
 	if len(eligible) == 0 {
+		// Unknown quota is not exhausted quota.
+		//
+		// Ranking needs a reading, so a slot cux cannot measure is not
+		// eligible for the comparison above -- and an unknown reading
+		// must never outrank a known one. But when NOTHING is known,
+		// there is no comparison to protect, and refusing leaves the
+		// user with a slot that works and a selector that will not use
+		// it. That is the state a fresh install is in: no usage has been
+		// polled, so `cux codex run` without --slot refused every time
+		// while `--slot 1` ran perfectly.
+		//
+		// So: fall through to the slots whose ONLY problem is that cux
+		// has not measured them, choose deterministically, and say that
+		// quota was not consulted rather than implying it was.
+		if unmeasured := unmeasuredCandidates(sorted); len(unmeasured) > 0 {
+			c := unmeasured[0]
+			dd := chosen(c, ReasonQuotaNotConsulted, d.Considered)
+			return dd
+		}
 		d.Reason = ReasonNoneEligible
 		d.Err = &ErrNoneEligible{Considered: d.Considered}
 		return d
@@ -224,4 +248,28 @@ func consider(c Candidate, why Ineligible, collapsedInto int) Considered {
 		Headroom: c.Usage.Headroom, Freshness: c.Usage.Freshness,
 		CollapsedInto: collapsedInto,
 	}
+}
+
+// unmeasuredCandidates returns the slots that are usable in every way
+// except that cux has no quota reading for them, one per pool, in the
+// deterministic order the caller already sorted them into.
+//
+// Anything that blocks for a reason of SAFETY -- held, disabled, no
+// home, owned elsewhere, credential refused, or genuinely exhausted --
+// is not here. Only "cux has not measured this" is.
+func unmeasuredCandidates(sorted []Candidate) []Candidate {
+	seen := map[string]bool{}
+	var out []Candidate
+	for _, c := range sorted {
+		if c.Eligible() != ReasonQuotaUnknown {
+			continue
+		}
+		key := c.Pool.Key()
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, c)
+	}
+	return out
 }

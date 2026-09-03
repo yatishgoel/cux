@@ -4948,7 +4948,7 @@
       "id": "CODEXSLOT-034",
       "area": "cmd/cux",
       "classification": "INTENDED",
-      "test": "cmd/cux.TestThereIsNoCodexRunCommand",
+      "test": "cmd/cux.TestExactlyOneCodexCommandSendsATurn",
       "source": "cmd/cux.codexUsage",
       "future_phase": 8
     },
@@ -5132,7 +5132,7 @@
       "id": "CODEXSLOT-036",
       "area": "cmd/cux",
       "classification": "INTENDED",
-      "test": "cmd/cux.TestThereIsNoCodexRunCommand",
+      "test": "cmd/cux.TestExactlyOneCodexCommandSendsATurn",
       "source": "cmd/cux.codexUsage",
       "future_phase": 9
     },

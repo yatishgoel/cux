@@ -56,6 +56,8 @@ func cmdCodex(args []string) {
 		cmdCodexRemove(rest)
 	case "login":
 		cmdCodexLogin(args[1:])
+	case "run":
+		cmdCodexRun(rest)
 	case "watch":
 		cmdCodexWatch(args[1:])
 	case "sessions":
@@ -77,6 +79,9 @@ const codexUsage = `usage: cux codex <command>
   alias <slot> [name]  name a slot, or clear its name when name is omitted
   remove <slot>        delete cux's copy of a slot's login
   login --slot <n>     run the official Codex login into a slot's own home
+  run [--slot <n>] "<prompt>"
+                       send one turn to Codex and print what it said; without
+                       --slot, cux picks the slot with the most quota headroom
   watch [--slot <n>]   run an app-server against an active slot and publish its
                        state; without --slot, cux picks the slot with the most
                        quota headroom
@@ -94,7 +99,12 @@ watch starts a Codex app-server against an active slot so cux sessions can
 show what it is doing. It sends no prompt and starts no turn.
 
 sessions reads the rollout files Codex wrote; it starts nothing and sends
-nothing. There is no command that makes Codex take a turn.
+nothing.
+
+run is the one command that sends anything to the model. It starts a NEW
+Codex thread every time: cux does not resume a Codex conversation, and a
+turn on one slot has no relationship to a session on another slot or to
+any Claude session.
 
 Adding copies ~/.codex/auth.json; it never moves it, and you stay logged
 in to Codex. Removing deletes only the directory cux created for it.
