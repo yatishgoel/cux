@@ -58,8 +58,10 @@ func printTasksHelp() {
 	fmt.Print(`usage: cux tasks [subcommand]
 
 What needs doing in this project, who owns it, and what is stuck.
-Tasks belong to the project, so every session in every worktree sees
-the same list.
+Tasks belong to the project. In a repository with a remote that means
+every worktree sees the same list. A repository with NO remote is
+identified by where it sits, so a linked worktree of one is a separate
+project (#183).
 
   cux tasks                     what exists and who owns it
   cux tasks list [--all]        include finished tasks
