@@ -90,6 +90,29 @@ there (§8).
 - **npm is unpublished and unpublishable** while the repository is private. Deferred, not
   abandoned.
 
-## Not done, and deliberately
+## Outcome
 
-`#19` remains **UNRUN**. No tag exists. No release exists. Nothing has been published.
+**`v0.4.0` was approved and published** at `afd5b98e47142ac211ffdc97d33399432f9c5bb1` — the
+first release this repository has ever had, and the first tag ever pushed to it.
+
+Verified rather than assumed:
+
+- The tag dereferences to exactly the approved commit.
+- Eleven assets: five binaries, five `.sha256` sidecars, and a `SHA256SUMS` manifest with
+  five entries.
+- Installed through the **documented command**, into a temporary directory, on a machine
+  that already had a different cux — which was byte-identical afterwards.
+- The installed binary's digest matches the published sidecar and the manifest.
+- It reports `cux 0.4.0 (commit afd5b98e4714)` and `Channel: release`, so the ldflags stamp
+  and the toolchain's VCS stamp both survived the real build.
+- `cux upgrade --check` resolves the private release through `gh`; a real upgrade from an
+  isolated 0.3.0 build downloaded, verified, interrogated and replaced it, producing bytes
+  identical to the published artefact and leaving no debris.
+
+One thing worth recording because it happened for real: the first attempt at the documented
+install ran with an isolated `HOME`, so `gh` had no configuration — and **the pipeline
+exited 0 having installed nothing**, exactly as `docs/installation.md` warns. The warning
+is there because this is easy to do, and the answer is the one the doc gives: check for the
+binary, not the exit code.
+
+`#19` remains **UNRUN**.
